@@ -1,4 +1,4 @@
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowUpRight, Shuffle } from 'lucide-react';
 import { CHAPTERS, ORACLE_ANSWERS } from '../data/answers';
 import type { ChapterId } from '../types/oracle';
 import { toChineseUppercaseNumber } from '../utils/oracle';
@@ -39,7 +39,7 @@ function ChapterRow({
           <span>{toChineseUppercaseNumber(count)} 则</span>
         </div>
         <h3 className="font-oracle mt-0.5 text-[16px] font-semibold tracking-wide text-[#231d17] group-hover:text-[#6b4d21] dark:text-[#f2ede2] dark:group-hover:text-[#ead19c] [@media(max-height:540px)]:text-[14px]">
-          {title.replace(/^卷[一二三四五六]\s*·\s*/, '')}
+          {title.replace(/^卷[一二三四五六壹贰叁肆伍陆]\s*·\s*/, '')}
         </h3>
         <p className="mt-0.5 text-xs leading-snug text-[#695f52] dark:text-[#8f99ab] [@media(max-height:540px)]:text-[11px]">
           {subtitle}
@@ -76,10 +76,10 @@ export function BookIndexSpread({
 
         <div className="paper-scroll my-2.5 flex min-h-0 flex-1 flex-col justify-start overflow-y-auto pr-1 [@media(max-height:540px)]:my-1.5 [@media(min-height:541px)]:justify-center">
           <h2 className="font-oracle mb-1.5 text-xl font-semibold tracking-wider text-[#231d17] dark:text-[#f2ede2] [@media(max-height:540px)]:text-base">
-            六卷索引
+            陆卷索引
           </h2>
           <p className="mb-2.5 text-xs leading-relaxed text-[#6b6052] dark:text-[#8f99ab] [@media(max-height:540px)]:mb-1.5 [@media(max-height:540px)]:text-[11px]">
-            点任一卷，书页会翻到该卷中的一则答复。
+            轻点下方分卷，书页即翻至对应卷中答复。
           </p>
 
           <div className="border-t border-[#231d17]/10 dark:border-[#d7b982]/14">
@@ -113,9 +113,10 @@ export function BookIndexSpread({
           <button
             type="button"
             onClick={() => onDrawFromChapter(null)}
-            className="cursor-pointer font-medium text-[#705022] transition-colors hover:text-[#422e10] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#d7b982] dark:hover:text-[#fff1d0]"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#9b7439]/55 bg-gradient-to-b from-[#efe0be] to-[#e4cd9a] px-2.5 py-1 text-[11px] font-medium tracking-wider text-[#442d10] shadow-[inset_0_1px_0_rgba(255,252,245,0.7),0_1px_2px_rgba(116,84,36,0.12)] transition-colors hover:from-[#f5e8c9] hover:to-[#ebd5a4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:border-[#d7b982]/45 dark:bg-none dark:bg-[#d7b982]/14 dark:text-[#ead19c] dark:shadow-none dark:hover:border-[#d7b982]/75 dark:hover:bg-[#d7b982]/24"
           >
-            全书随机翻一页
+            <Shuffle className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span>随机壹页</span>
           </button>
         </div>
 
@@ -135,7 +136,7 @@ export function BookIndexSpread({
           </div>
 
           <p className="mt-4 text-xs leading-relaxed text-[#726658] dark:text-[#8993a6] [@media(max-height:540px)]:mt-2 [@media(max-height:540px)]:text-[11px]">
-            收自卡罗尔·博尔特《解答之书》去重条目，按主题重编六卷。
+            收录卡罗尔·博尔特《解答之书》全卷条目，按主题重编陆卷；翻页独立随机抽取，不设去重。
           </p>
         </div>
 

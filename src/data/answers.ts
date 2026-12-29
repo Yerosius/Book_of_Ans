@@ -4,7 +4,7 @@ export const CHAPTERS: ChapterMeta[] = [
   {
     id: 'choice',
     numeral: '壹',
-    title: '卷一 · 抉择与行止',
+    title: '卷壹 · 抉择与行止',
     subtitle: '关于进退、取舍与果断之问',
     description: '收束原书中涉及决断、行动、肯否与策略取向的简短答复。',
     pageRange: '捌 – 叁佰肆拾壹',
@@ -12,7 +12,7 @@ export const CHAPTERS: ChapterMeta[] = [
   {
     id: 'bond',
     numeral: '贰',
-    title: '卷二 · 心绪与因缘',
+    title: '卷贰 · 心绪与因缘',
     subtitle: '关于相处、沟通与关系之问',
     description: '收束原书中涉及家庭、合作、支持、边界与表达心意的条目。',
     pageRange: '拾贰 – 壹佰柒拾叁',
@@ -20,7 +20,7 @@ export const CHAPTERS: ChapterMeta[] = [
   {
     id: 'timing',
     numeral: '叁',
-    title: '卷三 · 时序与等待',
+    title: '卷叁 · 时序与等待',
     subtitle: '关于快慢、耐心与时机之问',
     description: '收束原书中涉及等待、顺势、暂缓、变数与行动火候的条目。',
     pageRange: '拾伍 – 贰佰柒拾玖',
@@ -28,7 +28,7 @@ export const CHAPTERS: ChapterMeta[] = [
   {
     id: 'letting',
     numeral: '肆',
-    title: '卷四 · 得失与执念',
+    title: '卷肆 · 得失与执念',
     subtitle: '关于放下、止损与分寸之问',
     description: '收束原书中涉及舍弃、克制、风险、代价与妥协权衡的条目。',
     pageRange: '拾壹 – 壹佰陆拾伍',
@@ -36,7 +36,7 @@ export const CHAPTERS: ChapterMeta[] = [
   {
     id: 'journey',
     numeral: '伍',
-    title: '卷五 · 远行与机遇',
+    title: '卷伍 · 远行与机遇',
     subtitle: '关于尝试、变化与新局之问',
     description: '收束原书中涉及探索、机会、计划、创造与突破困局的条目。',
     pageRange: '玖 – 贰佰陆拾陆',
@@ -44,7 +44,7 @@ export const CHAPTERS: ChapterMeta[] = [
   {
     id: 'reflection',
     numeral: '陆',
-    title: '卷六 · 静观与自省',
+    title: '卷陆 · 静观与自省',
     subtitle: '关于直觉、清醒与本心之问',
     description: '收束原书中涉及内省、情绪、冷静判断与倾听内心的条目。',
     pageRange: '贰拾玖 – 壹佰捌拾',
@@ -174,7 +174,7 @@ const RAW_ANSWERS: OracleAnswer[] = [
   { id: 't25', page: 142, chapterId: 'timing', answer: '极有可能出现意外', note: '', keyword: '变数', omen: '流萤' },
   { id: 't26', page: 143, chapterId: 'timing', answer: '尽快了结', note: '', keyword: '收束', omen: '落幕' },
   { id: 't27', page: 155, chapterId: 'timing', answer: '一年之后就不是问题了', note: '', keyword: '远望', omen: '四季' },
-  { id: 't28', page: 158, chapterId: 'timing', answer: '从 1 数到 10，再问一次', note: '', keyword: '复问', omen: '钟摆' },
+  { id: 't28', page: 158, chapterId: 'timing', answer: '从壹数到拾，再问一次', note: '', keyword: '复问', omen: '钟摆' },
   { id: 't29', page: 174, chapterId: 'timing', answer: '等你再年长几岁，可能会……', note: '', keyword: '历练', omen: '年轮' },
   { id: 't30', page: 181, chapterId: 'timing', answer: '那可不一定', note: '', keyword: '未定', omen: '风向' },
   { id: 't31', page: 241, chapterId: 'timing', answer: '以后再处理', note: '', keyword: '延后', omen: '书签' },

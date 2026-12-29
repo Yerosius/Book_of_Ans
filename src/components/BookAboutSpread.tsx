@@ -38,22 +38,22 @@ export function BookAboutSpread({
           <span className="tabular-nums text-[#8d6833] dark:text-[#d7b982]">版权页</span>
         </div>
 
-        <div className="paper-scroll my-3 flex min-h-0 flex-1 flex-col justify-center space-y-4 overflow-y-auto pr-1 text-sm leading-[1.8] text-[#3a332a] dark:text-[#cfd5e0] [@media(max-height:540px)]:space-y-2.5 [@media(max-height:540px)]:text-xs [@media(max-height:540px)]:leading-relaxed">
+        <div className="paper-scroll my-3 flex min-h-0 flex-1 flex-col justify-center space-y-3.5 overflow-y-auto pr-1 text-sm leading-[1.78] text-[#3a332a] dark:text-[#cfd5e0] [@media(max-height:540px)]:space-y-2 [@media(max-height:540px)]:text-xs [@media(max-height:540px)]:leading-relaxed">
           <h2 className="font-oracle text-2xl font-semibold tracking-wider text-[#231d17] dark:text-[#f2ede2] [@media(max-height:540px)]:text-lg">
             答案之书
           </h2>
           <p>
-            内页收录卡罗尔·博尔特《解答之书》去重后的{' '}
+            内页收录卡罗尔·博尔特《解答之书》共{' '}
             <span className="font-medium text-[#231d17] dark:text-[#f2ede2]">
               {toChineseUppercaseNumber(ORACLE_ANSWERS.length)}
             </span>{' '}
-            条答复，按主题重编六卷，页码与原书保持一致。
+            则答复，按主题重编陆卷，页码与原书对应；每次翻页独立随机抽取，不设去重，如实还原实体书翻阅之感。
           </p>
           <p>
-            在封面上写下心中所问或直接翻页，也可在内页题目下方点「再问一题」或答案下方点「再翻一页」继续寻问。
+            在封面写下心中所问或直接点右侧书签「翻开」见答；内页亦可点「再问一题」合卷重问，或点「再翻一页」续占此问。
           </p>
           <p className="text-xs leading-relaxed text-[#75695b] dark:text-[#8993a6] [@media(max-height:540px)]:text-[11px]">
-            书中内容仅作日常参考与灵感启发，不构成医疗、法律或财务建议，翻页记录与书签仅保存在当前浏览器本地。
+            原著《解答之书》（The Book of Answers）版权归原作者卡罗尔·博尔特（Carol Bolt）及原出版方所有。本页内容仅作个人研习与灵感启发，不构成医疗、法律或财务建议，问卜记录仅保存在当前浏览器本地。
           </p>
         </div>
 
@@ -137,7 +137,7 @@ export function BookAboutSpread({
                 声音与伴奏
               </p>
               <p className="mt-0.5 text-xs text-[#6b6052] dark:text-[#8f99ab] [@media(max-height:540px)]:text-[11px]">
-                翻页纸声与轻柔钢琴循环伴奏
+                翻页纸声与轻柔背景伴奏
               </p>
             </div>
 
@@ -175,9 +175,9 @@ export function BookAboutSpread({
               >
                 <span className="flex items-center gap-1.5 font-medium">
                   <Music className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>钢琴乐</span>
+                  <span>背景乐</span>
                 </span>
-                <span className="text-[11px] opacity-80">{musicEnabled ? '播' : '停'}</span>
+                <span className="text-[11px] opacity-80">{musicEnabled ? '开' : '关'}</span>
               </button>
             </div>
           </div>

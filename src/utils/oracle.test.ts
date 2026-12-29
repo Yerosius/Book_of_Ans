@@ -102,11 +102,16 @@ test('filterHistoryRecords filters by keyword, digits, uppercase numeral, and fa
   assert.equal(filterHistoryRecords([rec1, rec2], toChineseUppercaseNumber(ORACLE_ANSWERS[0].page), false)[0].id, rec1.id);
 });
 
-test('format helpers and share text produce 书 · uppercase numeral copy', () => {
+test('format helpers and share text produce 书 · uppercase numeral copy and TianGan-DiZhi time', () => {
   const rec = createReadingRecord(ORACLE_ANSWERS[0], '此刻该等待吗？', false, new Date(2026, 11, 29, 9, 5).getTime());
+  const beforeLiChun = new Date(2026, 1, 3, 12, 0).getTime();
+  const lateZiHour = new Date(2026, 11, 29, 23, 30).getTime();
+
   assert.equal(formatPageNumber(ORACLE_ANSWERS[0].page), '书 · 柒');
   assert.equal(formatPageNumber(17), '书 · 拾柒');
-  assert.equal(formatChineseDate(rec.createdAt), '贰零贰陆年拾贰月贰拾玖日 玖时零伍分');
+  assert.equal(formatChineseDate(rec.createdAt), '丙午年 庚子月 丁丑日 乙巳时');
+  assert.equal(formatChineseDate(beforeLiChun), '乙巳年 己丑月 戊申日 戊午时');
+  assert.equal(formatChineseDate(lateZiHour), '丙午年 庚子月 丁丑日 壬子时');
   assert.doesNotMatch(formatChineseDate(rec.createdAt), /[0-9]/);
 
   const text = buildShareText(rec);

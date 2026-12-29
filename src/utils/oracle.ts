@@ -152,21 +152,60 @@ export function filterHistoryRecords(
   });
 }
 
+const HEAVENLY_STEMS = ['甲', '乙', '丙', '丁', '戊', '己', '庚', '辛', '壬', '癸'];
+const EARTHLY_BRANCHES = ['子', '丑', '寅', '卯', '辰', '巳', '午', '未', '申', '酉', '戌', '亥'];
+
+function sunEclipticLongitudeDeg(date: Date): number {
+  const jd = date.getTime() / 86400000 + 2440587.5;
+  const n = jd - 2451545.0;
+  const meanLongitude = (280.46 + 0.9856474 * n) % 360;
+  const meanAnomalyRad = (((357.528 + 0.9856003 * n) % 360) * Math.PI) / 180;
+  const eclipticLongitude =
+    (meanLongitude +
+      1.915 * Math.sin(meanAnomalyRad) +
+      0.02 * Math.sin(2 * meanAnomalyRad)) %
+    360;
+  return (eclipticLongitude + 360) % 360;
+}
+
 export function formatChineseDate(timestamp: number): string {
   const date = new Date(timestamp);
-  const year = toChineseUppercaseDigits(date.getFullYear());
-  const month = toChineseUppercaseNumber(date.getMonth() + 1);
-  const day = toChineseUppercaseNumber(date.getDate());
-  const hourNum = date.getHours();
-  const minuteNum = date.getMinutes();
-  const hourStr = `${toChineseUppercaseNumber(hourNum)}时`;
-  const minuteStr =
-    minuteNum === 0
-      ? '整'
-      : minuteNum < 10
-        ? `零${toChineseUppercaseNumber(minuteNum)}分`
-        : `${toChineseUppercaseNumber(minuteNum)}分`;
-  return `${year}年${month}月${day}日 ${hourStr}${minuteStr}`;
+  const lon = sunEclipticLongitudeDeg(date);
+  const gregYear = date.getFullYear();
+  const gregMonth = date.getMonth() + 1;
+
+  // Metaphysical Sexagenary Year transitions at LiChun (315 deg solar longitude)
+  const ganzhiYear = gregMonth <= 2 && lon >= 270 && lon < 315 ? gregYear - 1 : gregYear;
+  const yearStemIdx = (((ganzhiYear - 4) % 10) + 10) % 10;
+  const yearBranchIdx = (((ganzhiYear - 4) % 12) + 12) % 12;
+
+  // Solar Month Pillar via 12 Jie solar terms + WuHuDun (五虎遁)
+  const shiftedLon = ((lon - 315) + 360) % 360;
+  const solarMonthIdx = Math.floor(shiftedLon / 30);
+  const monthBranchIdx = (2 + solarMonthIdx) % 12;
+  const monthStemIdx = ((yearStemIdx % 5) * 2 + 2 + solarMonthIdx) % 10;
+
+  // Day Pillar anchored to 2000-01-01 = 戊午 (stem 4, branch 6)
+  const utcDays = Math.floor(
+    Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000,
+  );
+  const refDays = Math.floor(Date.UTC(2000, 0, 1) / 86400000);
+  const dayDiff = utcDays - refDays;
+  const dayStemIdx = (((4 + dayDiff) % 10) + 10) % 10;
+  const dayBranchIdx = (((6 + dayDiff) % 12) + 12) % 12;
+
+  // Hour Pillar via 12 Earthly Branch double-hours + WuShuDun (五鼠遁)
+  const hour = date.getHours();
+  const hourBranchIdx = Math.floor((hour + 1) / 2) % 12;
+  const wuShuDayStem = hour === 23 ? (dayStemIdx + 1) % 10 : dayStemIdx;
+  const hourStemIdx = ((wuShuDayStem % 5) * 2 + hourBranchIdx) % 10;
+
+  const yearStr = `${HEAVENLY_STEMS[yearStemIdx]}${EARTHLY_BRANCHES[yearBranchIdx]}年`;
+  const monthStr = `${HEAVENLY_STEMS[monthStemIdx]}${EARTHLY_BRANCHES[monthBranchIdx]}月`;
+  const dayStr = `${HEAVENLY_STEMS[dayStemIdx]}${EARTHLY_BRANCHES[dayBranchIdx]}日`;
+  const hourStr = `${HEAVENLY_STEMS[hourStemIdx]}${EARTHLY_BRANCHES[hourBranchIdx]}时`;
+
+  return `${yearStr} ${monthStr} ${dayStr} ${hourStr}`;
 }
 
 export function formatPageNumber(page: number): string {

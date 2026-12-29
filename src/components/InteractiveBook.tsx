@@ -820,7 +820,7 @@ export function InteractiveBook({
                 className={`ribbon-tab flex h-11 w-11 cursor-pointer items-center justify-center rounded-r-xl border border-l-0 text-xs tracking-widest shadow-[4px_6px_14px_rgba(0,0,0,0.42)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d6b47c] ${
                   isToggleTab
                     ? isClosedVisual
-                      ? 'border-[#d6b47c]/60 bg-[#2b2016] text-[#f3dfb6] hover:bg-[#3b2c1d]'
+                      ? 'border-[#ebd09c]/95 bg-gradient-to-b from-[#e4c489] via-[#cfa86a] to-[#b58b49] font-semibold text-[#1b140c] shadow-[4px_6px_16px_rgba(0,0,0,0.5),0_0_16px_rgba(222,186,118,0.28)] hover:from-[#edd29d] hover:to-[#c29754]'
                       : 'border-[#8f683b]/55 bg-[#2d2119] text-[#e6cba7] hover:bg-[#3f2e22]'
                     : active
                       ? 'border-[#e0be82]/85 bg-gradient-to-b from-[#d8b67b] to-[#b48c50] font-medium text-[#1b140c]'
