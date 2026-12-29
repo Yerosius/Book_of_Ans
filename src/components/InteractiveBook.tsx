@@ -1,0 +1,875 @@
+import { useState, type FormEvent } from 'react';
+import {
+  Bookmark,
+  Check,
+  Copy,
+  Download,
+  PenLine,
+  Shuffle,
+} from 'lucide-react';
+import { CHAPTER_MAP } from '../data/answers';
+import type {
+  BookPhase,
+  ChapterId,
+  ReadingRecord,
+  SpreadKind,
+  ThemePreference,
+} from '../types/oracle';
+import {
+  buildPageStackShadow,
+  computeBookGeometry,
+  computeIntermediatePages,
+  LEAF_ANIM_MS,
+  type FlipPlan,
+} from '../utils/bookPhysics';
+import {
+  formatChineseDate,
+  formatPageNumber,
+  formatRecordPageLabel,
+  toChineseUppercaseNumber,
+} from '../utils/oracle';
+import { resolvePlateAsset } from '../utils/plates';
+import { BookAboutSpread } from './BookAboutSpread';
+import { BookHistorySpread } from './BookHistorySpread';
+import { BookIndexSpread } from './BookIndexSpread';
+import { BrandedQuestionInput } from './BrandedQuestionInput';
+
+const BOOK_COVER_SRC = './src/assets/images/tome_leather_cover_1798561316919.jpg';
+
+interface InteractiveBookProps {
+  isDarkMode: boolean;
+  phase: BookPhase;
+  spreadKind: SpreadKind;
+  flipPlan: FlipPlan;
+  fromPage: number;
+  toPage: number;
+  virtualPage: number;
+  flipTick: number;
+  question: string;
+  questionError: string | null;
+  selectedChapter: ChapterId | null;
+  currentRecord: ReadingRecord | null;
+  history: ReadingRecord[];
+  soundEnabled: boolean;
+  musicEnabled: boolean;
+  themePreference: ThemePreference;
+  copiedId: string | null;
+  onChangeQuestion: (value: string) => void;
+  onSubmitFlip: (e?: FormEvent) => void;
+  onRandomFlip: () => void;
+  onOpenFromCover: () => void;
+  onAskNext: () => void;
+  onFlipAgain: () => void;
+  onClearChapter: () => void;
+  onOpenSpread: (kind: SpreadKind) => void;
+  onCloseBook: () => void;
+  onDrawFromChapter: (chapterId: ChapterId | null) => void;
+  onReopenRecord: (record: ReadingRecord) => void;
+  onToggleFavorite: (id: string) => void;
+  onCopyRecord: (record: ReadingRecord) => void;
+  onOpenKeepsake: (record: ReadingRecord) => void;
+  onDeleteRecord: (id: string) => void;
+  onClearAllHistory: () => void;
+  onToggleSound: () => void;
+  onToggleMusic: () => void;
+  onChangeTheme: (pref: ThemePreference) => void;
+}
+
+function PlateFallbackOrnament() {
+  return (
+    <svg
+      viewBox="0 0 120 120"
+      className="h-24 w-24 text-[#8d6833]/75 dark:text-[#d7b982]/75"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1"
+      aria-hidden="true"
+    >
+      <circle cx="60" cy="60" r="44" strokeDasharray="2 3" />
+      <circle cx="60" cy="60" r="32" />
+      <path d="M56 30a30 30 0 1 0 0 60 23 23 0 1 1 0-60Z" />
+      <line x1="60" y1="10" x2="60" y2="110" strokeOpacity="0.45" />
+      <line x1="10" y1="60" x2="110" y2="60" strokeOpacity="0.45" />
+    </svg>
+  );
+}
+
+interface CoverFaceContentProps {
+  question: string;
+  questionError: string | null;
+  coverImgError: boolean;
+  onCoverImgError: () => void;
+  onChangeQuestion: (val: string) => void;
+  onSubmitFlip: (e?: FormEvent) => void;
+  onRandomFlip: () => void;
+  disabled: boolean;
+}
+
+function CoverFaceContent({
+  question,
+  questionError,
+  coverImgError,
+  onCoverImgError,
+  onChangeQuestion,
+  onSubmitFlip,
+  onRandomFlip,
+  disabled,
+}: CoverFaceContentProps) {
+  const hasQuestion = question.trim().length > 0;
+
+  return (
+    <div className="relative flex h-full w-full flex-col justify-between overflow-hidden rounded-l-[10px] rounded-r-[20px] border border-[#cfa86a]/28 bg-[#162336] text-[#f6eedb]">
+      {!coverImgError ? (
+        <img
+          src={BOOK_COVER_SRC}
+          alt=""
+          aria-hidden="true"
+          referrerPolicy="no-referrer"
+          onError={onCoverImgError}
+          className="pointer-events-none absolute inset-0 h-full w-full scale-[1.24] object-cover object-[52%_50%] opacity-95"
+        />
+      ) : null}
+
+      {/* Soft dark vignette across center band so embossed leather & gold foil glow cleanly */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_46%,rgba(9,14,22,0.72)_0%,rgba(10,16,26,0.48)_62%,rgba(7,10,16,0.68)_100%)]"
+      />
+      {/* Sculpted curved leather spine groove along left edge */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-y-0 left-0 w-9 bg-gradient-to-r from-[#060a10]/85 via-[#243247]/28 to-transparent"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-y-0 left-[22px] w-px bg-[#05080d]/55"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-y-0 left-[23px] w-px bg-[#e7cc98]/14"
+      />
+
+      {/* Interactive content gently inlaid on the embossed leather cover */}
+      <div className="book-cover-pad relative z-10 flex h-full flex-col justify-between">
+        {/* Top embossed Chinese title */}
+        <header className="pt-2 text-center [@media(max-height:540px)]:pt-0">
+          <div
+            className="mx-auto mb-3 h-px w-12 bg-gradient-to-r from-transparent via-[#d4b073]/80 to-transparent [@media(max-height:540px)]:mb-1.5"
+            aria-hidden="true"
+          />
+          <h1 className="font-oracle pl-[0.28em] text-[clamp(2.15rem,3.7vw,2.8rem)] font-semibold tracking-[0.28em] text-[#f8f0dc] drop-shadow-[0_3px_14px_rgba(0,0,0,0.85)] [@media(max-height:540px)]:text-[1.45rem]">
+            答案之书
+          </h1>
+          <p className="mt-2.5 text-xs tracking-[0.22em] text-[#e8d9bc]/90 drop-shadow-[0_1px_6px_rgba(0,0,0,0.75)] [@media(max-height:540px)]:mt-1">
+            静默片刻 · 翻页见答
+          </p>
+        </header>
+
+        {/* Boxless leather-engraved question branding surface (hidden in portrait mobile) */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (hasQuestion) {
+              onSubmitFlip(e);
+            } else {
+              onRandomFlip();
+            }
+          }}
+          noValidate
+          className="cover-question-form my-auto flex flex-col gap-3 pb-4 [@media(max-height:540px)]:gap-1.5 [@media(max-height:540px)]:pb-1"
+        >
+          <BrandedQuestionInput
+            value={question}
+            disabled={disabled}
+            onChange={onChangeQuestion}
+            onSubmit={() => {
+              if (hasQuestion) {
+                onSubmitFlip();
+              } else {
+                onRandomFlip();
+              }
+            }}
+          />
+
+          {questionError ? (
+            <p
+              role="alert"
+              className="text-center text-xs leading-relaxed text-[#f3b6a4] drop-shadow-[0_1px_4px_rgba(0,0,0,0.7)]"
+            >
+              {questionError}
+            </p>
+          ) : null}
+        </form>
+
+        {/* Portrait-only rotate-to-landscape guidance engraved directly onto the leather cover */}
+        <div
+          data-testid="portrait-rotate-gate"
+          aria-label="横屏浏览提示"
+          className="cover-rotate-prompt my-auto flex-col items-center pb-4 text-center"
+        >
+          <div
+            aria-hidden="true"
+            className="rotate-device-cue mb-4 flex h-12 w-12 items-center justify-center text-[#edd199] drop-shadow-[0_3px_12px_rgba(0,0,0,0.85)]"
+          >
+            <svg
+              viewBox="0 0 64 64"
+              className="h-11 w-11"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <rect x="20" y="10" width="24" height="42" rx="4" />
+              <line x1="29" y1="47" x2="35" y2="47" />
+              <path d="M12 24a20 20 0 0 1 8-12" strokeOpacity="0.88" />
+              <polyline points="11 19 12 25 17 22" strokeOpacity="0.88" />
+              <path d="M52 40a20 20 0 0 1-8 12" strokeOpacity="0.88" />
+              <polyline points="53 45 52 39 47 42" strokeOpacity="0.88" />
+            </svg>
+          </div>
+
+          <h2 className="font-oracle pl-[0.18em] text-lg font-semibold tracking-[0.18em] text-[#f8f0dc] drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
+            请横屏翻阅此书
+          </h2>
+
+          <div aria-hidden="true" className="mt-4 flex w-40 items-center justify-center">
+            <span className="h-1 w-1 rotate-45 bg-[#cfa86a]/70" />
+            <span className="h-px flex-1 bg-gradient-to-r from-transparent via-[#cfa86a]/75 to-transparent" />
+            <span className="h-1 w-1 rotate-45 bg-[#cfa86a]/70" />
+          </div>
+        </div>
+
+        {/* Quiet bottom ornamental rule on leather cover */}
+        <div
+          aria-hidden="true"
+          className="mx-auto h-px w-16 bg-gradient-to-r from-transparent via-[#d4b073]/48 to-transparent"
+        />
+      </div>
+    </div>
+  );
+}
+
+export function InteractiveBook({
+  isDarkMode,
+  phase,
+  spreadKind,
+  flipPlan,
+  fromPage,
+  toPage,
+  virtualPage,
+  flipTick,
+  question,
+  questionError,
+  selectedChapter,
+  currentRecord,
+  history,
+  soundEnabled,
+  musicEnabled,
+  themePreference,
+  copiedId,
+  onChangeQuestion,
+  onSubmitFlip,
+  onRandomFlip,
+  onOpenFromCover,
+  onAskNext,
+  onFlipAgain,
+  onClearChapter,
+  onOpenSpread,
+  onCloseBook,
+  onDrawFromChapter,
+  onReopenRecord,
+  onToggleFavorite,
+  onCopyRecord,
+  onOpenKeepsake,
+  onDeleteRecord,
+  onClearAllHistory,
+  onToggleSound,
+  onToggleMusic,
+  onChangeTheme,
+}: InteractiveBookProps) {
+  const [coverImgError, setCoverImgError] = useState(false);
+  const [plateImgErrors, setPlateImgErrors] = useState<Record<string, boolean>>({});
+  const [bookmarkPopTick, setBookmarkPopTick] = useState(0);
+
+  const isClosedVisual = phase === 'closed' || phase === 'closing';
+  const isTurning = phase === 'turning' || phase === 'opening';
+  const isTurningAnswer = isTurning && spreadKind === 'answer';
+  const chapter = currentRecord ? CHAPTER_MAP[currentRecord.chapterId] : null;
+  const activeChapterScope = selectedChapter ? CHAPTER_MAP[selectedChapter] : null;
+  const plateAsset = resolvePlateAsset(currentRecord?.plateIndex, currentRecord?.id);
+  const plateFailed = Boolean(plateImgErrors[plateAsset.src]);
+  const isBookmarked = Boolean(currentRecord?.isFavorite);
+
+  const geometry = computeBookGeometry(virtualPage);
+  const leftStackShadow = buildPageStackShadow('left', geometry.leftStackPx, isDarkMode);
+  const rightStackShadow = buildPageStackShadow('right', geometry.rightStackPx, isDarkMode);
+  const intermediatePages = computeIntermediatePages(
+    fromPage,
+    toPage,
+    flipPlan.leafCount,
+  );
+  const positionPercent = Math.round(geometry.normalizedRatio * 100);
+
+  const ribbonTabs: Array<{ id: SpreadKind | 'toggle'; label: string }> = [
+    { id: 'answer', label: '答案' },
+    { id: 'index', label: '目录' },
+    { id: 'history', label: '记录' },
+    { id: 'about', label: '关于' },
+    { id: 'toggle', label: isClosedVisual ? '翻开' : '合上' },
+  ];
+
+  const coverStateClass =
+    phase === 'closed'
+      ? 'book-cover-state-closed'
+      : phase === 'opening'
+        ? 'book-cover-state-opening'
+        : phase === 'closing'
+          ? 'book-cover-state-closing'
+          : 'book-cover-state-open';
+
+  const coverOuterClass =
+    phase === 'closed'
+      ? 'cover-outer-closed'
+      : phase === 'opening'
+        ? 'cover-outer-opening'
+        : phase === 'closing'
+          ? 'cover-outer-closing'
+          : 'cover-outer-open';
+
+  const coverInnerClass =
+    phase === 'closed'
+      ? 'cover-inner-closed'
+      : phase === 'opening'
+        ? 'cover-inner-opening'
+        : phase === 'closing'
+          ? 'cover-inner-closing'
+          : 'cover-inner-open';
+
+  const leftBoardStateClass =
+    phase === 'closed'
+      ? 'book-board-left-closed'
+      : phase === 'opening'
+        ? 'book-board-left-opening'
+        : phase === 'closing'
+          ? 'book-board-left-closing'
+          : 'book-board-left-open';
+
+  const spreadClipClass =
+    phase === 'closed'
+      ? 'spread-clip-closed'
+      : phase === 'opening'
+        ? 'spread-clip-opening'
+        : phase === 'closing'
+          ? 'spread-clip-closing'
+          : 'spread-clip-open';
+
+  const handleBookmarkClick = (recordId: string) => {
+    setBookmarkPopTick((prev) => prev + 1);
+    onToggleFavorite(recordId);
+  };
+
+  const renderSpreadContent = () => {
+    if (spreadKind === 'index') {
+      return (
+        <BookIndexSpread
+          selectedChapter={selectedChapter}
+          onDrawFromChapter={onDrawFromChapter}
+        />
+      );
+    }
+    if (spreadKind === 'history') {
+      return (
+        <BookHistorySpread
+          records={history}
+          onReopen={onReopenRecord}
+          onToggleFavorite={onToggleFavorite}
+          onDelete={onDeleteRecord}
+          onClearAll={onClearAllHistory}
+        />
+      );
+    }
+    if (spreadKind === 'about') {
+      return (
+        <BookAboutSpread
+          soundEnabled={soundEnabled}
+          musicEnabled={musicEnabled}
+          themePreference={themePreference}
+          onToggleSound={onToggleSound}
+          onToggleMusic={onToggleMusic}
+          onChangeTheme={onChangeTheme}
+        />
+      );
+    }
+
+    return (
+      <div className="contents">
+        {/* LEFT PAGE: Question folio & copperplate cameo with "再问一题" directly beneath question */}
+        <section
+          aria-label="提问之页"
+          className="paper-page-left book-page-pad flex min-h-0 flex-1 flex-col justify-between rounded-l-[12px] text-[#231d17] dark:text-[#ece6d9]"
+        >
+          <div className="book-bar-top flex shrink-0 items-center justify-between border-b border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
+            <span className="truncate tracking-wider">
+              {isTurningAnswer
+                ? '正在翻阅书卷'
+                : chapter
+                  ? chapter.title
+                  : '答案之书'}
+            </span>
+          </div>
+
+          <div className="paper-scroll my-auto flex min-h-0 flex-col items-center overflow-y-auto py-4 text-center [@media(max-height:540px)]:py-2">
+            {/* Circular blended copperplate bookplate */}
+            <div className="bookplate-frame book-plate-medallion flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#8d6833]/24 shadow-[inset_0_1px_10px_rgba(64,44,20,0.05)] dark:border-[#d7b982]/28 dark:shadow-[inset_0_1px_14px_rgba(0,0,0,0.3)]">
+              {!plateFailed ? (
+                <img
+                  key={plateAsset.src}
+                  src={plateAsset.src}
+                  alt={plateAsset.alt}
+                  referrerPolicy="no-referrer"
+                  onError={() =>
+                    setPlateImgErrors((prev) => ({ ...prev, [plateAsset.src]: true }))
+                  }
+                  className={`bookplate-etching h-full w-full object-cover opacity-90 transition-opacity duration-300 dark:opacity-95 ${plateAsset.scaleClass}`}
+                />
+              ) : (
+                <PlateFallbackOrnament />
+              )}
+            </div>
+
+            {isTurningAnswer ? (
+              <div className="space-y-2 [@media(max-height:540px)]:space-y-1">
+                <p className="text-xs tracking-widest text-[#7c6f60] dark:text-[#98a2b4]">
+                  书页翻动中…
+                </p>
+                <p className="font-oracle text-lg text-[#3a3128] dark:text-[#e6e0d2] [@media(max-height:540px)]:text-sm">
+                  {currentRecord?.isSilentQuestion
+                    ? '心中默念之问'
+                    : currentRecord?.question || '心中所问'}
+                </p>
+              </div>
+            ) : currentRecord ? (
+              <div className="reveal-ink flex max-w-xs flex-col items-center space-y-2.5 [@media(max-height:540px)]:space-y-1.5">
+                <p className="text-xs tracking-widest text-[#7c6f60] dark:text-[#8f99ab]">
+                  {currentRecord.isSilentQuestion ? '心中默念' : '所问'}
+                </p>
+                <p className="font-oracle text-balance text-lg leading-relaxed text-[#2a231c] dark:text-[#f2ede2] [@media(max-height:540px)]:text-sm [@media(max-height:540px)]:leading-snug">
+                  {currentRecord.question}
+                </p>
+                <p className="pt-0.5 text-[11px] tabular-nums text-[#776a5b] dark:text-[#8993a6] [@media(max-height:540px)]:text-[10px]">
+                  <span>{formatChineseDate(currentRecord.createdAt)}</span>
+                  <span
+                    aria-hidden="true"
+                    className="mx-1.5 text-[#c29b5f] dark:text-[#d7b982]"
+                  >
+                    ·
+                  </span>
+                  <span>意象：{currentRecord.omen}</span>
+                </p>
+                <div className="pt-2 [@media(max-height:540px)]:pt-1">
+                  <button
+                    type="button"
+                    disabled={isTurning}
+                    onClick={onAskNext}
+                    className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-[#8d6833]/28 px-3.5 text-xs tracking-wider text-[#785624] transition-colors hover:border-[#8d6833]/60 hover:bg-[#8d6833]/8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:opacity-45 dark:border-[#d7b982]/28 dark:text-[#d7b982] dark:hover:border-[#d7b982]/60 dark:hover:bg-[#d7b982]/10 [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:px-3 [@media(max-height:540px)]:text-[11px]"
+                  >
+                    <PenLine className="h-3.5 w-3.5 [@media(max-height:540px)]:h-3 [@media(max-height:540px)]:w-3" aria-hidden="true" />
+                    <span>再问一题</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-col items-center gap-3 [@media(max-height:540px)]:gap-2">
+                <p className="text-xs text-[#776a5b] dark:text-[#8993a6]">
+                  点击下方「再问一题」，或点右侧书签。
+                </p>
+                <button
+                  type="button"
+                  disabled={isTurning}
+                  onClick={onAskNext}
+                  className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-[#8d6833]/28 px-3.5 text-xs tracking-wider text-[#785624] transition-colors hover:border-[#8d6833]/60 hover:bg-[#8d6833]/8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:opacity-45 dark:border-[#d7b982]/28 dark:text-[#d7b982] dark:hover:border-[#d7b982]/60 dark:hover:bg-[#d7b982]/10 [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:px-3 [@media(max-height:540px)]:text-[11px]"
+                >
+                  <PenLine className="h-3.5 w-3.5 [@media(max-height:540px)]:h-3 [@media(max-height:540px)]:w-3" aria-hidden="true" />
+                  <span>再问一题</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div
+            data-testid="answer-footer-left"
+            className="book-bar-bottom flex shrink-0 items-center justify-between border-t border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#8993a6]"
+          >
+            <span className="tracking-wider opacity-80">答案之书</span>
+          </div>
+        </section>
+
+        {/* RIGHT PAGE: Answer revelation with "再翻一页" directly beneath the answer and "书 · XXX" in bottom-left */}
+        <section
+          aria-label="答案之页"
+          aria-live="polite"
+          className="paper-page-right book-page-pad flex min-h-0 flex-1 flex-col justify-between rounded-r-[12px] text-[#231d17] dark:text-[#ece6d9]"
+        >
+          <div className="book-bar-top flex shrink-0 items-center justify-between border-b border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
+            <span className="tracking-wider">
+              {isTurningAnswer
+                ? '寻页中'
+                : currentRecord
+                  ? `题眼 · ${currentRecord.keyword}`
+                  : '答案'}
+            </span>
+            <span className="text-[#8d6833] dark:text-[#d7b982]">
+              {isTurningAnswer || currentRecord
+                ? `书页位置 百分之${toChineseUppercaseNumber(positionPercent)}`
+                : ''}
+            </span>
+          </div>
+
+          <div className="paper-scroll my-auto flex min-h-0 flex-col items-center overflow-y-auto py-6 text-center [@media(max-height:540px)]:py-2">
+            {isTurningAnswer ? (
+              <div className="space-y-3 [@media(max-height:540px)]:space-y-2">
+                <div
+                  className="mx-auto h-px w-10 bg-[#c29b5f]/65 dark:bg-[#d7b982]/60"
+                  aria-hidden="true"
+                />
+                <div className="font-oracle text-3xl tracking-widest text-[#b6a68d] dark:text-[#6f798c] [@media(max-height:540px)]:text-2xl">
+                  {toChineseUppercaseNumber(toPage)}
+                </div>
+                <div
+                  className="mx-auto h-px w-10 bg-[#c29b5f]/65 dark:bg-[#d7b982]/60"
+                  aria-hidden="true"
+                />
+              </div>
+            ) : currentRecord ? (
+              <div
+                key={currentRecord.id}
+                className="reveal-ink flex max-w-[16rem] flex-col items-center space-y-5 sm:max-w-[20rem] [@media(max-height:540px)]:space-y-2.5"
+              >
+                <div
+                  className="mx-auto h-px w-12 bg-gradient-to-r from-transparent via-[#c29b5f] to-transparent dark:via-[#d7b982]"
+                  aria-hidden="true"
+                />
+                <h2 className="font-oracle text-balance text-[clamp(1.75rem,3vw,2.4rem)] font-semibold leading-[1.45] tracking-[0.04em] text-[#1e1812] dark:text-[#f2ede2] [@media(max-height:540px)]:text-xl [@media(max-height:540px)]:leading-[1.38]">
+                  {currentRecord.answer}
+                </h2>
+                <div
+                  className="mx-auto h-px w-12 bg-gradient-to-r from-transparent via-[#c29b5f] to-transparent dark:via-[#d7b982]"
+                  aria-hidden="true"
+                />
+                <div className="flex flex-col items-center gap-2 pt-1 [@media(max-height:540px)]:gap-1 [@media(max-height:540px)]:pt-0.5">
+                  <button
+                    type="button"
+                    disabled={isTurning}
+                    onClick={onFlipAgain}
+                    title="用当前问题随机再翻一页"
+                    className="inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-[#8d6833]/28 px-3.5 text-xs tracking-wider text-[#785624] transition-colors hover:border-[#8d6833]/60 hover:bg-[#8d6833]/8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:cursor-not-allowed disabled:opacity-45 dark:border-[#d7b982]/28 dark:text-[#d7b982] dark:hover:border-[#d7b982]/60 dark:hover:bg-[#d7b982]/10 [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:px-3 [@media(max-height:540px)]:text-[11px]"
+                  >
+                    <Shuffle className="h-3.5 w-3.5 [@media(max-height:540px)]:h-3 [@media(max-height:540px)]:w-3" aria-hidden="true" />
+                    <span>再翻一页</span>
+                  </button>
+
+                  {activeChapterScope ? (
+                    <div className="flex items-center gap-2 pt-0.5 text-[11px] text-[#7a6d5e] dark:text-[#8993a6] [@media(max-height:540px)]:text-[10px]">
+                      <span>限定：{activeChapterScope.title}</span>
+                      <button
+                        type="button"
+                        onClick={onClearChapter}
+                        className="cursor-pointer text-[#8d6833] underline-offset-4 hover:underline dark:text-[#d7b982]"
+                      >
+                        恢复全书随机
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+          </div>
+
+          <div
+            data-testid="answer-footer-right"
+            className="book-bar-bottom flex shrink-0 items-center justify-between gap-2 border-t border-[#231d17]/10 dark:border-[#d7b982]/14"
+          >
+            {/* 3 clean icon-only actions on bottom-left of right page */}
+            {currentRecord && !isTurningAnswer ? (
+              <div className="flex items-center gap-1 [@media(max-height:540px)]:gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => handleBookmarkClick(currentRecord.id)}
+                  aria-pressed={currentRecord.isFavorite}
+                  aria-label={currentRecord.isFavorite ? '移出书签' : '加上书签'}
+                  title={currentRecord.isFavorite ? '移出书签' : '加上书签'}
+                  className={`inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7 ${
+                    currentRecord.isFavorite
+                      ? 'bg-[#9d3a36]/14 text-[#8c2f2c] dark:bg-[#d2655d]/20 dark:text-[#f2a89f]'
+                      : 'text-[#615547] hover:bg-[#231d17]/8 hover:text-[#231d17] dark:text-[#9ea7b8] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2]'
+                  }`}
+                >
+                  <Bookmark
+                    key={`bm-${bookmarkPopTick}-${currentRecord.isFavorite ? '1' : '0'}`}
+                    className={`h-[17px] w-[17px] [@media(max-height:540px)]:h-[15px] [@media(max-height:540px)]:w-[15px] ${
+                      currentRecord.isFavorite ? 'fill-current bookmark-icon-pop' : ''
+                    }`}
+                    aria-hidden="true"
+                  />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onCopyRecord(currentRecord)}
+                  aria-label="复制答复"
+                  title="复制答复"
+                  className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[#615547] transition-colors hover:bg-[#231d17]/8 hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#9ea7b8] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
+                >
+                  {copiedId === currentRecord.id ? (
+                    <Check
+                      className="h-[17px] w-[17px] text-[#31633d] dark:text-[#86c796] [@media(max-height:540px)]:h-[15px] [@media(max-height:540px)]:w-[15px]"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Copy className="h-[17px] w-[17px] [@media(max-height:540px)]:h-[15px] [@media(max-height:540px)]:w-[15px]" aria-hidden="true" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenKeepsake(currentRecord)}
+                  aria-label="生成签卡图片"
+                  title="生成签卡图片"
+                  className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[#615547] transition-colors hover:bg-[#231d17]/8 hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#9ea7b8] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
+                >
+                  <Download className="h-[17px] w-[17px] [@media(max-height:540px)]:h-[15px] [@media(max-height:540px)]:w-[15px]" aria-hidden="true" />
+                </button>
+              </div>
+            ) : (
+              <span aria-hidden="true" />
+            )}
+
+            <span className="text-xs font-medium tracking-wider text-[#6a5e50] dark:text-[#d7b982] [@media(max-height:540px)]:text-[11px]">
+              {isTurningAnswer
+                ? formatPageNumber(toPage)
+                : currentRecord
+                  ? formatRecordPageLabel(currentRecord)
+                  : '—'}
+            </span>
+          </div>
+        </section>
+      </div>
+    );
+  };
+
+  return (
+    <div
+      className="book-stage relative flex w-full items-center justify-center"
+      data-testid="book-stage"
+      data-phase={phase}
+      data-spread={spreadKind}
+      data-left-stack={geometry.leftStackPx}
+      data-right-stack={geometry.rightStackPx}
+      data-page={virtualPage}
+      data-plate={plateAsset.src}
+      data-theme={isDarkMode ? 'dark' : 'light'}
+      data-bookmarked={isBookmarked ? 'true' : 'false'}
+    >
+      {/* ─── ANTIQUE LEATHER TOME (Portrait shows closed cover with rotate prompt; Landscape & Desktop open 2-page spread) ─── */}
+      <div
+        className={`book-assembly book-frame-size ${
+          isClosedVisual ? 'book-assembly-closed' : 'book-assembly-open'
+        }`}
+      >
+        {/* LEFT desk contact AO + soft diagonal walnut-table penumbra (reveals smoothly with left board) */}
+        <div
+          aria-hidden="true"
+          className={`book-open-only pointer-events-none absolute -top-2 right-1/2 -bottom-11 -left-8 z-0 transition-opacity duration-300 ${leftBoardStateClass}`}
+        >
+          <div className="book-table-penumbra absolute inset-0 translate-x-3 translate-y-4 rounded-[36px]" />
+          <div className="book-table-contact absolute top-3 right-0 bottom-9 left-7 rounded-l-[24px]" />
+        </div>
+
+        {/* RIGHT / CLOSED-BOOK desk contact AO + soft diagonal walnut-table penumbra */}
+        <div
+          aria-hidden="true"
+          className="book-cover-desk-shadow pointer-events-none absolute -top-2 -right-12 -bottom-12 left-[48%] z-0"
+        >
+          <div className="book-table-penumbra absolute inset-0 translate-x-4 translate-y-5 rounded-[36px]" />
+          <div className="book-table-contact absolute top-3 right-9 bottom-10 left-2 rounded-r-[24px]" />
+        </div>
+
+        {/* LEFT backing leather board & rounded stack */}
+        <div
+          aria-hidden="true"
+          className={`book-open-only pointer-events-none absolute inset-y-0 left-0 z-10 w-1/2 rounded-l-[22px] bg-[#1a2436] p-3 pr-0 book-desk-shadow-open ${leftBoardStateClass}`}
+        >
+          <div
+            style={{ boxShadow: leftStackShadow }}
+            className="h-full w-full rounded-l-[12px] bg-[#ece3d0] transition-[box-shadow,background-color] duration-500 dark:bg-[#1e2636]"
+          />
+        </div>
+
+        {/* RIGHT backing leather board & rounded stack */}
+        <div
+          aria-hidden="true"
+          className={`book-open-only pointer-events-none absolute inset-y-0 left-1/2 z-10 w-1/2 rounded-r-[22px] bg-[#1a2436] p-3 pl-0 transition-opacity duration-200 book-desk-shadow-open ${
+            phase === 'closed' ? 'opacity-0' : 'opacity-100'
+          }`}
+        >
+          <div
+            style={{ boxShadow: rightStackShadow }}
+            className="h-full w-full rounded-r-[12px] bg-[#ece3d0] transition-[box-shadow,background-color] duration-500 dark:bg-[#1e2636]"
+          />
+        </div>
+
+        {/* Resting under-book crimson silk tail tucked beneath the spine boards — exact same bottom Y as foreground cover */}
+        {phase !== 'closed' ? (
+          <div
+            data-testid="spine-ribbon-tail"
+            aria-hidden="true"
+            className={`book-open-only spine-silk-ribbon-under pointer-events-none absolute -bottom-[22px] left-1/2 z-[5] h-12 w-[16px] ${
+              isClosedVisual ? 'opacity-0' : 'opacity-100'
+            }`}
+          />
+        ) : null}
+
+        {/* Foreground single-piece silk bookmark ribbon draping down the crease and wrapping OVER the bottom book edge */}
+        {phase !== 'closed' && spreadKind === 'answer' ? (
+          <div
+            key={isBookmarked && !isTurningAnswer ? `fg-bm-${currentRecord?.id ?? 'none'}` : 'fg-bm-idle'}
+            data-testid="spine-ribbon-foreground"
+            aria-hidden="true"
+            className={`book-open-only spine-silk-ribbon-foreground pointer-events-none absolute top-[12px] -bottom-[22px] left-1/2 z-30 w-[16px] ${
+              !isClosedVisual && isBookmarked && !isTurningAnswer
+                ? 'spine-silk-ribbon-foreground-in'
+                : 'spine-silk-ribbon-foreground-out'
+            }`}
+          />
+        ) : null}
+
+        {/* Inner two-page curved cotton spread */}
+        <div
+          className={`book-open-only absolute inset-3 z-20 overflow-hidden rounded-[12px] ${spreadClipClass}`}
+        >
+          <div
+            aria-hidden="true"
+            style={{
+              left: `calc(50% + ${geometry.gutterShiftPct}%)`,
+              background: isDarkMode
+                ? `linear-gradient(to right, transparent 0%, rgba(2,4,10,${Math.min(0.68, geometry.leftShadowAlpha + 0.3)}) 47%, rgba(0,0,0,0.78) 50%, rgba(2,4,10,${Math.min(0.68, geometry.rightShadowAlpha + 0.3)}) 53%, transparent 100%)`
+                : `linear-gradient(to right, transparent 0%, rgba(44,30,16,${geometry.leftShadowAlpha}) 47%, rgba(26,17,8,0.36) 50%, rgba(44,30,16,${geometry.rightShadowAlpha}) 53%, transparent 100%)`,
+            }}
+            className="pointer-events-none absolute inset-y-0 z-20 w-16 -translate-x-1/2 transition-[left,background] duration-500"
+          />
+
+          <div className="grid h-full w-full grid-cols-2">
+            {renderSpreadContent()}
+          </div>
+
+          {phase === 'turning' ? (
+            <div
+              key={flipTick}
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-30"
+            >
+              {intermediatePages.map((pg, idx) => (
+                <div
+                  key={`${flipTick}-${idx}`}
+                  style={{
+                    animationDelay: `${idx * flipPlan.staggerMs}ms`,
+                    ['--leaf-duration' as string]: `${LEAF_ANIM_MS}ms`,
+                  }}
+                  className={`absolute inset-y-0 w-1/2 border border-[#d6c8ae]/75 shadow-[-10px_0_24px_rgba(22,14,6,0.22)] dark:border-[#2a3448]/85 ${
+                    flipPlan.direction === 'forward'
+                      ? 'flip-leaf-forward'
+                      : 'flip-leaf-backward'
+                  }`}
+                >
+                  <div className="flex h-full items-end justify-start px-8 py-7 text-[11px] tracking-wider text-[#94836c]/65 dark:text-[#7c889e]/65">
+                    {toChineseUppercaseNumber(pg)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </div>
+
+        {/* Always-present 5 right-edge silk bookmark tabs ("翻开" when closed, "合上" when open) */}
+        <nav
+          aria-label="书页书签"
+          className={`book-tabs-nav absolute z-50 flex flex-col gap-2 transition-[right] duration-300 [@media(max-height:540px)]:gap-1.5 ${
+            isClosedVisual
+              ? '-right-[52px] [@media(max-height:540px)]:-right-[42px]'
+              : '-right-[44px] [@media(max-height:540px)]:-right-[38px]'
+          }`}
+        >
+          {ribbonTabs.map((tab) => {
+            const isToggleTab = tab.id === 'toggle';
+            const active = !isClosedVisual && tab.id === spreadKind;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  if (tab.id === 'toggle') {
+                    if (isClosedVisual) {
+                      onOpenFromCover();
+                    } else {
+                      onCloseBook();
+                    }
+                  } else {
+                    onOpenSpread(tab.id);
+                  }
+                }}
+                aria-current={active ? 'page' : undefined}
+                className={`ribbon-tab flex h-11 w-11 cursor-pointer items-center justify-center rounded-r-xl border border-l-0 text-xs tracking-widest shadow-[4px_6px_14px_rgba(0,0,0,0.42)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d6b47c] ${
+                  isToggleTab
+                    ? isClosedVisual
+                      ? 'border-[#d6b47c]/60 bg-[#2b2016] text-[#f3dfb6] hover:bg-[#3b2c1d]'
+                      : 'border-[#8f683b]/55 bg-[#2d2119] text-[#e6cba7] hover:bg-[#3f2e22]'
+                    : active
+                      ? 'border-[#e0be82]/85 bg-gradient-to-b from-[#d8b67b] to-[#b48c50] font-medium text-[#1b140c]'
+                      : 'border-[#33425a] bg-[#172235] text-[#cbd0da] hover:text-[#f8f0de]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Single-clock 3D Front Leather Cover Leaf pivoting smoothly on the spine */}
+        <div
+          className={`book-front-cover-leaf absolute inset-y-0 left-1/2 w-1/2 ${coverStateClass}`}
+        >
+          <div
+            className={`book-cover-face book-desk-shadow-closed absolute inset-0 rounded-l-[10px] rounded-r-[20px] ${coverOuterClass}`}
+          >
+            <div
+              aria-hidden="true"
+              className={`closed-page-edge pointer-events-none absolute top-[10px] -right-[8px] bottom-[10px] w-[9px] rounded-r-[10px] transition-opacity duration-200 ${
+                phase === 'closed' ? 'opacity-95' : 'opacity-0'
+              }`}
+            />
+            <CoverFaceContent
+              question={question}
+              questionError={questionError}
+              coverImgError={coverImgError}
+              onCoverImgError={() => setCoverImgError(true)}
+              onChangeQuestion={onChangeQuestion}
+              onSubmitFlip={onSubmitFlip}
+              onRandomFlip={onRandomFlip}
+              disabled={phase === 'opening' || phase === 'closing'}
+            />
+          </div>
+
+          <div
+            aria-hidden="true"
+            className={`book-open-only book-cover-inside absolute inset-0 rounded-l-[20px] rounded-r-[10px] border border-[#c29b5f]/28 bg-[#182436] p-4 shadow-inner ${coverInnerClass}`}
+          >
+            <div className="flex h-full w-full items-center justify-center rounded-[12px] border border-[#c29b5f]/24 bg-[radial-gradient(circle_at_50%_40%,rgba(194,155,95,0.14),transparent_72%)]">
+              <span className="font-oracle text-sm tracking-[0.38em] text-[#d9bb87]/50">
+                答案之书
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

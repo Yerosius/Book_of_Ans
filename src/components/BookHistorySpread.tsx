@@ -1,0 +1,277 @@
+import { useId, useMemo, useState } from 'react';
+import { Bookmark, BookOpen, Search, Trash2 } from 'lucide-react';
+import { CHAPTER_MAP } from '../data/answers';
+import type { ReadingRecord } from '../types/oracle';
+import {
+  filterHistoryRecords,
+  formatChineseDate,
+  formatRecordPageLabel,
+  toChineseUppercaseNumber,
+} from '../utils/oracle';
+
+interface BookHistorySpreadProps {
+  records: ReadingRecord[];
+  onReopen: (record: ReadingRecord) => void;
+  onToggleFavorite: (id: string) => void;
+  onDelete: (id: string) => void;
+  onClearAll: () => void;
+}
+
+export function BookHistorySpread({
+  records,
+  onReopen,
+  onToggleFavorite,
+  onDelete,
+  onClearAll,
+}: BookHistorySpreadProps) {
+  const searchInputId = useId();
+  const [query, setQuery] = useState('');
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(records[0]?.id ?? null);
+  const [confirmClear, setConfirmClear] = useState(false);
+
+  const visibleRecords = useMemo(
+    () => filterHistoryRecords(records, query, favoritesOnly),
+    [records, query, favoritesOnly],
+  );
+
+  const activeRecord =
+    visibleRecords.find((r) => r.id === selectedId) ?? visibleRecords[0] ?? null;
+
+  const favoriteCount = records.filter((r) => r.isFavorite).length;
+
+  return (
+    <div className="contents">
+      {/* LEFT PAGE: Scrollable list & filters */}
+      <section
+        aria-label="记录左页"
+        className="paper-page-left book-page-pad flex min-h-0 flex-1 flex-col justify-between rounded-l-[12px] text-[#231d17] dark:text-[#ece6d9]"
+      >
+        <div className="book-bar-top flex shrink-0 items-center justify-between border-b border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
+          <span className="tracking-widest">问卜记录</span>
+          <span className="text-[#8d6833] dark:text-[#d7b982]">
+            {toChineseUppercaseNumber(records.length)} 则 · 书签 {toChineseUppercaseNumber(favoriteCount)}
+          </span>
+        </div>
+
+        <div className="my-3 flex min-h-0 flex-1 flex-col [@media(max-height:540px)]:my-2">
+          <div className="mb-2.5 flex items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-1 rounded-xl border border-[#8d6833]/22 bg-[#fbf7ee]/65 p-0.5 text-xs dark:border-[#d7b982]/20 dark:bg-transparent">
+              <button
+                type="button"
+                aria-pressed={!favoritesOnly}
+                onClick={() => setFavoritesOnly(false)}
+                className={`cursor-pointer rounded-lg px-2.5 py-1 transition-colors ${
+                  !favoritesOnly
+                    ? 'bg-gradient-to-b from-[#efe0be] to-[#e4cd9a] font-medium text-[#442d10] shadow-[inset_0_1px_0_rgba(255,252,245,0.7)] dark:bg-none dark:bg-[#d7b982] dark:text-[#121722] dark:shadow-none'
+                    : 'text-[#5c5043] hover:text-[#231d17] dark:text-[#9ea7b8] dark:hover:text-[#f2ede2]'
+                }`}
+              >
+                全部
+              </button>
+              <button
+                type="button"
+                aria-pressed={favoritesOnly}
+                onClick={() => setFavoritesOnly(true)}
+                className={`cursor-pointer rounded-lg px-2.5 py-1 transition-colors ${
+                  favoritesOnly
+                    ? 'bg-gradient-to-b from-[#efe0be] to-[#e4cd9a] font-medium text-[#442d10] shadow-[inset_0_1px_0_rgba(255,252,245,0.7)] dark:bg-none dark:bg-[#d7b982] dark:text-[#121722] dark:shadow-none'
+                    : 'text-[#5c5043] hover:text-[#231d17] dark:text-[#9ea7b8] dark:hover:text-[#f2ede2]'
+                }`}
+              >
+                书签
+              </button>
+            </div>
+
+            <div className="relative max-w-[180px] flex-1">
+              <label htmlFor={searchInputId} className="sr-only">
+                搜索记录
+              </label>
+              <Search
+                className="pointer-events-none absolute top-1/2 left-2 h-3.5 w-3.5 -translate-y-1/2 text-[#807363] dark:text-[#7e889b]"
+                aria-hidden="true"
+              />
+              <input
+                id={searchInputId}
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="搜问题 / 答案…"
+                className="h-8 w-full rounded-xl border border-[#231d17]/16 bg-[#fbf8f1] pr-2 pl-7 text-xs text-[#231d17] placeholder:text-[#8e8273] focus:border-[#8d6833] focus:outline-none dark:border-[#d7b982]/18 dark:bg-[#10151f] dark:text-[#f2ede2] dark:placeholder:text-[#6f798c] dark:focus:border-[#d7b982]"
+              />
+            </div>
+          </div>
+
+          {visibleRecords.length === 0 ? (
+            <div className="my-auto py-6 text-center text-xs text-[#756a5d] dark:text-[#8993a6]">
+              {records.length === 0 ? '还没有翻过书页。' : '没有找到匹配的记录。'}
+            </div>
+          ) : (
+            <ul className="paper-scroll min-h-0 flex-1 space-y-0.5 overflow-y-auto pr-1">
+              {visibleRecords.map((rec) => {
+                const isSelected = activeRecord?.id === rec.id;
+                return (
+                  <li key={rec.id}>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedId(rec.id)}
+                      className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border-b border-[#231d17]/8 px-3 py-2.5 text-left transition-colors dark:border-[#d7b982]/10 [@media(max-height:540px)]:py-1.5 ${
+                        isSelected
+                          ? 'bg-[#c29b5f]/18 text-[#231d17] dark:bg-[#d7b982]/16 dark:text-[#f2ede2]'
+                          : 'text-[#3a3128] hover:bg-[#8d6833]/7 dark:text-[#c7cfdc] dark:hover:bg-[#d7b982]/8'
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="font-oracle truncate text-sm font-semibold">
+                          {rec.answer}
+                        </p>
+                        <p className="truncate text-[11px] text-[#736759] dark:text-[#8993a6]">
+                          {rec.isSilentQuestion ? '心中默念' : rec.question}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5 text-[11px] tabular-nums text-[#8d6833] dark:text-[#d7b982]">
+                        {rec.isFavorite ? (
+                          <Bookmark
+                            className="h-3 w-3 fill-[#9d3a36] text-[#9d3a36] dark:fill-[#d2655d] dark:text-[#d2655d]"
+                            aria-label="已加书签"
+                          />
+                        ) : null}
+                        <span>{toChineseUppercaseNumber(rec.page)}</span>
+                      </div>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+
+        <div className="book-bar-bottom flex shrink-0 items-center justify-between border-t border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#8993a6]">
+          <div className="flex items-center">
+            {records.length > 0 ? (
+              !confirmClear ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmClear(true)}
+                  className="cursor-pointer text-[#8a5d4f] transition-colors hover:text-[#6e3628] dark:text-[#d9a093] dark:hover:text-[#f2bab0]"
+                >
+                  清空记录
+                </button>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClearAll();
+                      setConfirmClear(false);
+                    }}
+                    className="cursor-pointer font-medium text-[#8b3827] hover:underline dark:text-[#f2aa9a]"
+                  >
+                    确认清空
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClear(false)}
+                    className="cursor-pointer text-[#6a5e50] hover:text-[#231d17] dark:text-[#98a2b4] dark:hover:text-[#f2ede2]"
+                  >
+                    取消
+                  </button>
+                </div>
+              )
+            ) : null}
+          </div>
+
+          <span className="tracking-wider opacity-80">录 · 壹</span>
+        </div>
+      </section>
+
+      {/* RIGHT PAGE: Selected record detail */}
+      <section
+        aria-label="记录右页"
+        className="paper-page-right book-page-pad flex min-h-0 flex-1 flex-col justify-between rounded-r-[12px] text-[#231d17] dark:text-[#ece6d9]"
+      >
+        <div className="book-bar-top flex shrink-0 items-center justify-between border-b border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
+          <span className="tracking-widest">页签回看</span>
+          {activeRecord ? (
+            <span className="tabular-nums text-[#8d6833] dark:text-[#d7b982]">
+              {formatRecordPageLabel(activeRecord)}
+            </span>
+          ) : null}
+        </div>
+
+        <div className="paper-scroll my-3 flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto text-center">
+          {activeRecord ? (
+            <div className="reveal-ink flex w-full max-w-sm flex-col items-center">
+              <p className="text-xs text-[#7c7060] dark:text-[#98a2b4]">
+                {CHAPTER_MAP[activeRecord.chapterId]?.title}
+              </p>
+              <div
+                className="my-3.5 h-px w-12 bg-[#c29b5f] dark:bg-[#d7b982] [@media(max-height:540px)]:my-2"
+                aria-hidden="true"
+              />
+              <h2 className="font-oracle text-balance text-2xl font-semibold leading-snug tracking-wide text-[#231d17] dark:text-[#f2ede2] sm:text-[26px] [@media(max-height:540px)]:text-xl">
+                {activeRecord.answer}
+              </h2>
+              <div
+                className="my-3.5 h-px w-12 bg-[#c29b5f] dark:bg-[#d7b982] [@media(max-height:540px)]:my-2"
+                aria-hidden="true"
+              />
+              <p className="text-balance text-sm text-[#4a4138] dark:text-[#c7cfdc] [@media(max-height:540px)]:text-xs">
+                {activeRecord.isSilentQuestion
+                  ? '心中默念之问'
+                  : activeRecord.question}
+              </p>
+              <p className="mt-1.5 text-xs tabular-nums text-[#7b7063] dark:text-[#8993a6] [@media(max-height:540px)]:text-[11px]">
+                {formatChineseDate(activeRecord.createdAt)} · {activeRecord.keyword} ·{' '}
+                {activeRecord.omen}
+              </p>
+
+              <div className="mt-5 flex items-center gap-2 [@media(max-height:540px)]:mt-3">
+                <button
+                  type="button"
+                  onClick={() => onReopen(activeRecord)}
+                  className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-xl border border-[#9b7439] bg-gradient-to-b from-[#d8b67b] to-[#b98f4d] px-4 py-1.5 text-xs font-medium tracking-wider text-[#211509] shadow-[0_2px_8px_rgba(110,78,32,0.18),inset_0_1px_0_rgba(255,248,228,0.5)] transition-colors hover:from-[#e0bf86] hover:to-[#c29958] dark:border-[#d7b982] dark:bg-none dark:bg-[#d7b982] dark:text-[#121722] dark:shadow-none dark:hover:bg-[#e5ca95] [@media(max-height:540px)]:min-h-[32px]"
+                >
+                  <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                  翻到这页
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onToggleFavorite(activeRecord.id)}
+                  aria-label={activeRecord.isFavorite ? '移出书签' : '加上书签'}
+                  className={`inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border transition-colors [@media(max-height:540px)]:h-8 [@media(max-height:540px)]:w-8 ${
+                    activeRecord.isFavorite
+                      ? 'border-[#9d3a36]/60 bg-[#9d3a36]/14 text-[#8c2f2c] dark:border-[#d2655d]/60 dark:bg-[#d2655d]/18 dark:text-[#f0a59c]'
+                      : 'border-[#231d17]/18 text-[#5c5043] hover:bg-[#231d17]/6 dark:border-[#d7b982]/20 dark:text-[#9ea7b8] dark:hover:bg-[#d7b982]/10'
+                  }`}
+                >
+                  <Bookmark
+                    className="h-3.5 w-3.5"
+                    fill={activeRecord.isFavorite ? 'currentColor' : 'none'}
+                    aria-hidden="true"
+                  />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onDelete(activeRecord.id)}
+                  aria-label="删除此条记录"
+                  className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-[#231d17]/18 text-[#7d5245] transition-colors hover:bg-[#8b3827]/10 dark:border-[#d7b982]/20 dark:text-[#d9a093] dark:hover:bg-[#8b3827]/25 [@media(max-height:540px)]:h-8 [@media(max-height:540px)]:w-8"
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          ) : (
+            <p className="text-xs text-[#756a5d] dark:text-[#8993a6]">
+              所有翻页记录仅存在当前浏览器本地。
+            </p>
+          )}
+        </div>
+
+        <div className="book-bar-bottom flex shrink-0 items-center justify-end border-t border-[#231d17]/10 text-xs text-[#7b7164] dark:border-[#d7b982]/14 dark:text-[#8993a6]">
+          <span className="tabular-nums">录 · 贰</span>
+        </div>
+      </section>
+    </div>
+  );
+}

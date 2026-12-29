@@ -1,0 +1,153 @@
+import { ArrowUpRight } from 'lucide-react';
+import { CHAPTERS, ORACLE_ANSWERS } from '../data/answers';
+import type { ChapterId } from '../types/oracle';
+import { toChineseUppercaseNumber } from '../utils/oracle';
+
+interface BookIndexSpreadProps {
+  selectedChapter: ChapterId | null;
+  onDrawFromChapter: (chapterId: ChapterId | null) => void;
+}
+
+function ChapterRow({
+  chapterId,
+  numeral,
+  title,
+  subtitle,
+  isSelected,
+  onSelect,
+}: {
+  chapterId: ChapterId;
+  numeral: string;
+  title: string;
+  subtitle: string;
+  isSelected: boolean;
+  onSelect: (id: ChapterId) => void;
+}) {
+  const count = ORACLE_ANSWERS.filter((item) => item.chapterId === chapterId).length;
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(chapterId)}
+      className={`group flex w-full cursor-pointer items-start justify-between gap-3 border-b border-[#231d17]/10 py-3.5 text-left transition-colors hover:bg-[#8d6833]/6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:border-[#d7b982]/14 dark:hover:bg-[#d7b982]/8 [@media(max-height:540px)]:py-1.5 ${
+        isSelected ? '-mx-2.5 rounded-xl bg-[#c29b5f]/12 px-2.5 dark:bg-[#d7b982]/14' : ''
+      }`}
+    >
+      <div className="min-w-0">
+        <div className="flex items-center gap-2 text-[11px] text-[#7c7060] dark:text-[#98a2b4]">
+          <span className="tracking-widest text-[#8d6833] dark:text-[#d7b982]">卷 {numeral}</span>
+          <span aria-hidden="true">·</span>
+          <span>{toChineseUppercaseNumber(count)} 则</span>
+        </div>
+        <h3 className="font-oracle mt-0.5 text-[16px] font-semibold tracking-wide text-[#231d17] group-hover:text-[#6b4d21] dark:text-[#f2ede2] dark:group-hover:text-[#ead19c] [@media(max-height:540px)]:text-[14px]">
+          {title.replace(/^卷[一二三四五六]\s*·\s*/, '')}
+        </h3>
+        <p className="mt-0.5 text-xs leading-snug text-[#695f52] dark:text-[#8f99ab] [@media(max-height:540px)]:text-[11px]">
+          {subtitle}
+        </p>
+      </div>
+      <ArrowUpRight
+        className="mt-2 h-4 w-4 shrink-0 text-[#8d6833]/75 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#6b4d21] dark:text-[#d7b982]/75 dark:group-hover:text-[#f0d8a4]"
+        aria-hidden="true"
+      />
+    </button>
+  );
+}
+
+export function BookIndexSpread({
+  selectedChapter,
+  onDrawFromChapter,
+}: BookIndexSpreadProps) {
+  const leftChapters = CHAPTERS.slice(0, 3);
+  const rightChapters = CHAPTERS.slice(3, 6);
+
+  return (
+    <div className="contents">
+      {/* LEFT PAGE: Volumes I - III */}
+      <section
+        aria-label="目录左页"
+        className="paper-page-left book-page-pad flex min-h-0 flex-1 flex-col justify-between rounded-l-[12px] text-[#231d17] dark:text-[#ece6d9]"
+      >
+        <div className="book-bar-top flex shrink-0 items-center justify-between border-b border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
+          <span className="tracking-widest">目录</span>
+          <span className="text-[#8d6833] dark:text-[#d7b982]">
+            共 {toChineseUppercaseNumber(ORACLE_ANSWERS.length)} 则
+          </span>
+        </div>
+
+        <div className="paper-scroll my-2.5 flex min-h-0 flex-1 flex-col justify-start overflow-y-auto pr-1 [@media(max-height:540px)]:my-1.5 [@media(min-height:541px)]:justify-center">
+          <h2 className="font-oracle mb-1.5 text-xl font-semibold tracking-wider text-[#231d17] dark:text-[#f2ede2] [@media(max-height:540px)]:text-base">
+            六卷索引
+          </h2>
+          <p className="mb-2.5 text-xs leading-relaxed text-[#6b6052] dark:text-[#8f99ab] [@media(max-height:540px)]:mb-1.5 [@media(max-height:540px)]:text-[11px]">
+            点任一卷，书页会翻到该卷中的一则答复。
+          </p>
+
+          <div className="border-t border-[#231d17]/10 dark:border-[#d7b982]/14">
+            {leftChapters.map((ch) => (
+              <ChapterRow
+                key={ch.id}
+                chapterId={ch.id}
+                numeral={ch.numeral}
+                title={ch.title}
+                subtitle={ch.subtitle}
+                isSelected={selectedChapter === ch.id}
+                onSelect={onDrawFromChapter}
+              />
+            ))}
+          </div>
+        </div>
+
+        <div className="book-bar-bottom flex shrink-0 items-center justify-between border-t border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#8993a6]">
+          <span className="tracking-wider opacity-80">答案之书</span>
+          <span className="tabular-nums">目 · 壹</span>
+        </div>
+      </section>
+
+      {/* RIGHT PAGE: Volumes IV - VI */}
+      <section
+        aria-label="目录右页"
+        className="paper-page-right book-page-pad flex min-h-0 flex-1 flex-col justify-between rounded-r-[12px] text-[#231d17] dark:text-[#ece6d9]"
+      >
+        <div className="book-bar-top flex shrink-0 items-center justify-between border-b border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
+          <span className="tracking-widest">分卷寻页</span>
+          <button
+            type="button"
+            onClick={() => onDrawFromChapter(null)}
+            className="cursor-pointer font-medium text-[#705022] transition-colors hover:text-[#422e10] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#d7b982] dark:hover:text-[#fff1d0]"
+          >
+            全书随机翻一页
+          </button>
+        </div>
+
+        <div className="paper-scroll my-2.5 flex min-h-0 flex-1 flex-col justify-start overflow-y-auto pr-1 [@media(max-height:540px)]:my-1.5 [@media(min-height:541px)]:justify-center">
+          <div className="border-t border-[#231d17]/10 dark:border-[#d7b982]/14">
+            {rightChapters.map((ch) => (
+              <ChapterRow
+                key={ch.id}
+                chapterId={ch.id}
+                numeral={ch.numeral}
+                title={ch.title}
+                subtitle={ch.subtitle}
+                isSelected={selectedChapter === ch.id}
+                onSelect={onDrawFromChapter}
+              />
+            ))}
+          </div>
+
+          <p className="mt-4 text-xs leading-relaxed text-[#726658] dark:text-[#8993a6] [@media(max-height:540px)]:mt-2 [@media(max-height:540px)]:text-[11px]">
+            收自卡罗尔·博尔特《解答之书》去重条目，按主题重编六卷。
+          </p>
+        </div>
+
+        <div className="book-bar-bottom flex shrink-0 items-center justify-between border-t border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#8993a6]">
+          <span className="truncate">
+            {selectedChapter
+              ? `当前范围：${CHAPTERS.find((c) => c.id === selectedChapter)?.title ?? ''}`
+              : '当前范围：全书'}
+          </span>
+          <span className="shrink-0 tabular-nums">目 · 贰</span>
+        </div>
+      </section>
+    </div>
+  );
+}

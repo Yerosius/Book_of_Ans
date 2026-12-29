@@ -1,0 +1,46 @@
+export type ChapterId =
+  | 'choice'
+  | 'bond'
+  | 'timing'
+  | 'letting'
+  | 'journey'
+  | 'reflection';
+
+export interface ChapterMeta {
+  id: ChapterId;
+  numeral: string;
+  title: string;
+  subtitle: string;
+  description: string;
+  pageRange: string;
+}
+
+export interface OracleAnswer {
+  id: string;
+  page: number;
+  chapterId: ChapterId;
+  answer: string;
+  note: string;
+  keyword: string;
+  omen: string;
+}
+
+export interface ReadingRecord {
+  id: string;
+  question: string;
+  isSilentQuestion: boolean;
+  answerId: string;
+  page: number;
+  chapterId: ChapterId;
+  answer: string;
+  note: string;
+  keyword: string;
+  omen: string;
+  createdAt: number;
+  isFavorite: boolean;
+  plateIndex?: number;
+}
+
+export type SpreadKind = 'answer' | 'index' | 'history' | 'about';
+export type BookPhase = 'closed' | 'opening' | 'open' | 'turning' | 'closing';
+export type ThemePreference = 'auto' | 'light' | 'dark';
