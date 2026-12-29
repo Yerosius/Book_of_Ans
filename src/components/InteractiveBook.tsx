@@ -26,6 +26,7 @@ import {
   formatChineseDate,
   formatPageNumber,
   formatRecordPageLabel,
+  getGanzhiDateInfo,
   toChineseUppercaseNumber,
 } from '../utils/oracle';
 import { resolvePlateAsset } from '../utils/plates';
@@ -33,6 +34,7 @@ import { BookAboutSpread } from './BookAboutSpread';
 import { BookHistorySpread } from './BookHistorySpread';
 import { BookIndexSpread } from './BookIndexSpread';
 import { BrandedQuestionInput } from './BrandedQuestionInput';
+import { CelestialAstrolabe } from './CelestialAstrolabe';
 
 const BOOK_COVER_SRC = './src/assets/images/tome_leather_cover_1798561316919.jpg';
 
@@ -116,6 +118,7 @@ function CoverFaceContent({
   disabled,
 }: CoverFaceContentProps) {
   const hasQuestion = question.trim().length > 0;
+  const coverGanzhi = getGanzhiDateInfo(Date.now());
 
   return (
     <div className="relative flex h-full w-full flex-col justify-between overflow-hidden rounded-l-[10px] rounded-r-[20px] border border-[#cfa86a]/28 bg-[#162336] text-[#f6eedb]">
@@ -149,6 +152,13 @@ function CoverFaceContent({
         className="pointer-events-none absolute inset-y-0 left-[23px] w-px bg-[#e7cc98]/14"
       />
 
+      {/* Celestial 12-branch lunar astrolabe inlaid quietly across the cover */}
+      <CelestialAstrolabe
+        activeBranchIdx={coverGanzhi.hourBranchIdx}
+        variant="cover"
+        className="pointer-events-none absolute top-[54%] left-1/2 z-[1] w-[82%] max-w-[300px] -translate-x-1/2 -translate-y-1/2 text-[#b8c8ea]/28 drop-shadow-[0_0_18px_rgba(148,176,228,0.14)] [@media(max-height:540px)]:w-[64%] [@media(max-height:540px)]:opacity-70"
+      />
+
       {/* Interactive content gently inlaid on the embossed leather cover */}
       <div className="book-cover-pad relative z-10 flex h-full flex-col justify-between">
         {/* Top embossed Chinese title */}
@@ -158,10 +168,13 @@ function CoverFaceContent({
             aria-hidden="true"
           />
           <h1 className="font-oracle pl-[0.28em] text-[clamp(2.15rem,3.7vw,2.8rem)] font-semibold tracking-[0.28em] text-[#f8f0dc] drop-shadow-[0_3px_14px_rgba(0,0,0,0.85)] [@media(max-height:540px)]:text-[1.45rem]">
-            答案之书
+            答案之書
           </h1>
           <p className="mt-2.5 text-xs tracking-[0.22em] text-[#e8d9bc]/90 drop-shadow-[0_1px_6px_rgba(0,0,0,0.75)] [@media(max-height:540px)]:mt-1">
             静默片刻 · 翻页见答
+          </p>
+          <p className="mt-1.5 text-[11px] tracking-[0.2em] text-[#bccae6]/76 drop-shadow-[0_1px_6px_rgba(0,0,0,0.85)] [@media(max-height:540px)]:hidden">
+            {coverGanzhi.yearStr} · {coverGanzhi.hourStr}
           </p>
         </header>
 
@@ -230,7 +243,7 @@ function CoverFaceContent({
           </div>
 
           <h2 className="font-oracle pl-[0.18em] text-lg font-semibold tracking-[0.18em] text-[#f8f0dc] drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
-            请横屏翻阅此书
+            请横屏翻阅此書
           </h2>
 
           <div aria-hidden="true" className="mt-4 flex w-40 items-center justify-center">
@@ -310,6 +323,7 @@ export function InteractiveBook({
     flipPlan.leafCount,
   );
   const positionPercent = Math.round(geometry.normalizedRatio * 100);
+  const activeGanzhi = getGanzhiDateInfo(currentRecord?.createdAt ?? Date.now());
 
   const ribbonTabs: Array<{ id: SpreadKind | 'toggle'; label: string }> = [
     { id: 'answer', label: '答案' },
@@ -407,7 +421,7 @@ export function InteractiveBook({
         {/* LEFT PAGE: Question folio & copperplate cameo with "再问一题" directly beneath question */}
         <section
           aria-label="提问之页"
-          className="paper-page-left book-page-pad flex min-h-0 flex-1 flex-col justify-between rounded-l-[12px] text-[#231d17] dark:text-[#ece6d9]"
+          className="paper-page-left book-page-pad flex h-full min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-l-[12px] text-[#231d17] dark:text-[#ece6d9]"
         >
           <div className="book-bar-top flex shrink-0 items-center justify-between border-b border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
             <span className="truncate tracking-wider">
@@ -415,27 +429,35 @@ export function InteractiveBook({
                 ? '正在翻阅书卷'
                 : chapter
                   ? chapter.title
-                  : '答案之书'}
+                  : '答案之書'}
             </span>
           </div>
 
-          <div className="paper-scroll my-auto flex min-h-0 flex-col items-center overflow-y-auto py-4 text-center [@media(max-height:540px)]:py-2">
-            {/* Circular blended copperplate bookplate */}
-            <div className="bookplate-frame book-plate-medallion flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#8d6833]/24 shadow-[inset_0_1px_10px_rgba(64,44,20,0.05)] dark:border-[#d7b982]/28 dark:shadow-[inset_0_1px_14px_rgba(0,0,0,0.3)]">
-              {!plateFailed ? (
-                <img
-                  key={plateAsset.src}
-                  src={plateAsset.src}
-                  alt={plateAsset.alt}
-                  referrerPolicy="no-referrer"
-                  onError={() =>
-                    setPlateImgErrors((prev) => ({ ...prev, [plateAsset.src]: true }))
-                  }
-                  className={`bookplate-etching h-full w-full object-cover opacity-90 transition-opacity duration-300 dark:opacity-95 ${plateAsset.scaleClass}`}
-                />
-              ) : (
-                <PlateFallbackOrnament />
-              )}
+          <div className="paper-scroll my-2 flex min-h-0 flex-1 flex-col overflow-y-auto py-2 text-center">
+            <div className="my-auto flex w-full flex-col items-center">
+            {/* Circular blended copperplate bookplate framed by celestial lunar-branch bezel */}
+            <div className="relative mb-6 flex shrink-0 items-center justify-center [@media(max-height:540px)]:mb-2.5">
+              <CelestialAstrolabe
+                activeBranchIdx={activeGanzhi.hourBranchIdx}
+                variant="medallion"
+                className="pointer-events-none absolute -inset-4 h-[calc(100%+2rem)] w-[calc(100%+2rem)] text-[#8d744a]/48 dark:text-[#a6bce2]/48 [@media(max-height:540px)]:-inset-2.5 [@media(max-height:540px)]:h-[calc(100%+1.25rem)] [@media(max-height:540px)]:w-[calc(100%+1.25rem)]"
+              />
+              <div className="bookplate-frame book-plate-medallion !mb-0 relative z-10 flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#8d6833]/24 shadow-[inset_0_1px_10px_rgba(64,44,20,0.05)] dark:border-[#d7b982]/28 dark:shadow-[inset_0_1px_14px_rgba(0,0,0,0.3)]">
+                {!plateFailed ? (
+                  <img
+                    key={plateAsset.src}
+                    src={plateAsset.src}
+                    alt={plateAsset.alt}
+                    referrerPolicy="no-referrer"
+                    onError={() =>
+                      setPlateImgErrors((prev) => ({ ...prev, [plateAsset.src]: true }))
+                    }
+                    className={`bookplate-etching h-full w-full object-cover opacity-90 transition-opacity duration-300 dark:opacity-95 ${plateAsset.scaleClass}`}
+                  />
+                ) : (
+                  <PlateFallbackOrnament />
+                )}
+              </div>
             </div>
 
             {isTurningAnswer ? (
@@ -495,21 +517,22 @@ export function InteractiveBook({
                 </button>
               </div>
             )}
+            </div>
           </div>
 
           <div
             data-testid="answer-footer-left"
             className="book-bar-bottom flex shrink-0 items-center justify-between border-t border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#8993a6]"
           >
-            <span className="tracking-wider opacity-80">答案之书</span>
+            <span className="tracking-wider opacity-80">答案之書</span>
           </div>
         </section>
 
-        {/* RIGHT PAGE: Answer revelation with "再翻一页" directly beneath the answer and "书 · XXX" in bottom-left */}
+        {/* RIGHT PAGE: Answer revelation with "再翻一页" directly beneath the answer and "籤 · XXX" in bottom-right */}
         <section
           aria-label="答案之页"
           aria-live="polite"
-          className="paper-page-right book-page-pad flex min-h-0 flex-1 flex-col justify-between rounded-r-[12px] text-[#231d17] dark:text-[#ece6d9]"
+          className="paper-page-right book-page-pad flex h-full min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-r-[12px] text-[#231d17] dark:text-[#ece6d9]"
         >
           <div className="book-bar-top flex shrink-0 items-center justify-between border-b border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
             <span className="tracking-wider">
@@ -521,12 +544,13 @@ export function InteractiveBook({
             </span>
             <span className="text-[#8d6833] dark:text-[#d7b982]">
               {isTurningAnswer || currentRecord
-                ? `书页位置 百分之${toChineseUppercaseNumber(positionPercent)}`
+                ? `书页位置 佰分之${toChineseUppercaseNumber(positionPercent)}`
                 : ''}
             </span>
           </div>
 
-          <div className="paper-scroll my-auto flex min-h-0 flex-col items-center overflow-y-auto py-6 text-center [@media(max-height:540px)]:py-2">
+          <div className="paper-scroll my-2 flex min-h-0 flex-1 flex-col overflow-y-auto py-2 text-center">
+            <div className="my-auto flex w-full flex-col items-center">
             {isTurningAnswer ? (
               <div className="space-y-3 [@media(max-height:540px)]:space-y-2">
                 <div
@@ -584,6 +608,7 @@ export function InteractiveBook({
                 </div>
               </div>
             ) : null}
+            </div>
           </div>
 
           <div
@@ -678,19 +703,19 @@ export function InteractiveBook({
         {/* LEFT desk contact AO + soft diagonal walnut-table penumbra (reveals smoothly with left board) */}
         <div
           aria-hidden="true"
-          className={`book-open-only pointer-events-none absolute -top-2 right-1/2 -bottom-11 -left-8 z-0 transition-opacity duration-300 ${leftBoardStateClass}`}
+          className={`book-open-only pointer-events-none absolute -top-10 right-[48%] -bottom-24 -left-16 z-0 transition-opacity duration-300 ${leftBoardStateClass}`}
         >
-          <div className="book-table-penumbra absolute inset-0 translate-x-3 translate-y-4 rounded-[36px]" />
-          <div className="book-table-contact absolute top-3 right-0 bottom-9 left-7 rounded-l-[24px]" />
+          <div className="book-table-penumbra absolute inset-0" />
+          <div className="book-table-contact absolute top-8 right-0 bottom-16 left-12" />
         </div>
 
         {/* RIGHT / CLOSED-BOOK desk contact AO + soft diagonal walnut-table penumbra */}
         <div
           aria-hidden="true"
-          className="book-cover-desk-shadow pointer-events-none absolute -top-2 -right-12 -bottom-12 left-[48%] z-0"
+          className="book-cover-desk-shadow pointer-events-none absolute -top-10 -right-28 -bottom-24 left-[42%] z-0"
         >
-          <div className="book-table-penumbra absolute inset-0 translate-x-4 translate-y-5 rounded-[36px]" />
-          <div className="book-table-contact absolute top-3 right-9 bottom-10 left-2 rounded-r-[24px]" />
+          <div className="book-table-penumbra absolute inset-0" />
+          <div className="book-table-contact absolute top-8 right-20 bottom-16 left-4" />
         </div>
 
         {/* LEFT backing leather board & rounded stack */}
@@ -757,7 +782,7 @@ export function InteractiveBook({
             className="pointer-events-none absolute inset-y-0 z-20 w-16 -translate-x-1/2 transition-[left,background] duration-500"
           />
 
-          <div className="grid h-full w-full grid-cols-2">
+          <div className="grid h-full w-full grid-cols-2 grid-rows-[minmax(0,1fr)]">
             {renderSpreadContent()}
           </div>
 
@@ -864,7 +889,7 @@ export function InteractiveBook({
           >
             <div className="flex h-full w-full items-center justify-center rounded-[12px] border border-[#c29b5f]/24 bg-[radial-gradient(circle_at_50%_40%,rgba(194,155,95,0.14),transparent_72%)]">
               <span className="font-oracle text-sm tracking-[0.38em] text-[#d9bb87]/50">
-                答案之书
+                答案之書
               </span>
             </div>
           </div>

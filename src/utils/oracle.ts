@@ -168,7 +168,16 @@ function sunEclipticLongitudeDeg(date: Date): number {
   return (eclipticLongitude + 360) % 360;
 }
 
-export function formatChineseDate(timestamp: number): string {
+export interface GanzhiDateInfo {
+  yearStr: string;
+  monthStr: string;
+  dayStr: string;
+  hourStr: string;
+  hourBranchIdx: number;
+  fullText: string;
+}
+
+export function getGanzhiDateInfo(timestamp: number): GanzhiDateInfo {
   const date = new Date(timestamp);
   const lon = sunEclipticLongitudeDeg(date);
   const gregYear = date.getFullYear();
@@ -205,11 +214,22 @@ export function formatChineseDate(timestamp: number): string {
   const dayStr = `${HEAVENLY_STEMS[dayStemIdx]}${EARTHLY_BRANCHES[dayBranchIdx]}日`;
   const hourStr = `${HEAVENLY_STEMS[hourStemIdx]}${EARTHLY_BRANCHES[hourBranchIdx]}时`;
 
-  return `${yearStr} ${monthStr} ${dayStr} ${hourStr}`;
+  return {
+    yearStr,
+    monthStr,
+    dayStr,
+    hourStr,
+    hourBranchIdx,
+    fullText: `${yearStr} ${monthStr} ${dayStr} ${hourStr}`,
+  };
+}
+
+export function formatChineseDate(timestamp: number): string {
+  return getGanzhiDateInfo(timestamp).fullText;
 }
 
 export function formatPageNumber(page: number): string {
-  return `书 · ${toChineseUppercaseNumber(page > 0 ? page : 1)}`;
+  return `籤 · ${toChineseUppercaseNumber(page > 0 ? page : 1)}`;
 }
 
 export function formatRecordPageLabel(record: Pick<ReadingRecord, 'page'>): string {
@@ -221,7 +241,7 @@ export function buildShareText(record: ReadingRecord): string {
     ? '所问：心中默念之问'
     : `所问：${record.question}`;
   const lines = [
-    '《答案之书》',
+    '《答案之書》',
     qLine,
     '',
     `「${record.answer}」`,

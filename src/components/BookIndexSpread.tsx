@@ -65,7 +65,7 @@ export function BookIndexSpread({
       {/* LEFT PAGE: Volumes I - III */}
       <section
         aria-label="目录左页"
-        className="paper-page-left book-page-pad flex min-h-0 flex-1 flex-col justify-between rounded-l-[12px] text-[#231d17] dark:text-[#ece6d9]"
+        className="paper-page-left book-page-pad flex h-full min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-l-[12px] text-[#231d17] dark:text-[#ece6d9]"
       >
         <div className="book-bar-top flex shrink-0 items-center justify-between border-b border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
           <span className="tracking-widest">目录</span>
@@ -74,13 +74,14 @@ export function BookIndexSpread({
           </span>
         </div>
 
-        <div className="paper-scroll my-2.5 flex min-h-0 flex-1 flex-col justify-start overflow-y-auto pr-1 [@media(max-height:540px)]:my-1.5 [@media(min-height:541px)]:justify-center">
-          <h2 className="font-oracle mb-1.5 text-xl font-semibold tracking-wider text-[#231d17] dark:text-[#f2ede2] [@media(max-height:540px)]:text-base">
-            陆卷索引
-          </h2>
-          <p className="mb-2.5 text-xs leading-relaxed text-[#6b6052] dark:text-[#8f99ab] [@media(max-height:540px)]:mb-1.5 [@media(max-height:540px)]:text-[11px]">
-            轻点下方分卷，书页即翻至对应卷中答复。
-          </p>
+        <div className="paper-scroll my-2.5 flex min-h-0 flex-1 flex-col overflow-y-auto pr-1 [@media(max-height:540px)]:my-1.5">
+          <div className="my-auto w-full">
+            <h2 className="font-oracle mb-1.5 text-xl font-semibold tracking-wider text-[#231d17] dark:text-[#f2ede2] [@media(max-height:540px)]:text-base">
+              陆卷索引
+            </h2>
+            <p className="mb-2.5 text-xs leading-relaxed text-[#6b6052] dark:text-[#8f99ab] [@media(max-height:540px)]:mb-1.5 [@media(max-height:540px)]:text-[11px]">
+              轻点下方分卷，书页即翻至对应卷中答复。
+            </p>
 
           <div className="border-t border-[#231d17]/10 dark:border-[#d7b982]/14">
             {leftChapters.map((ch) => (
@@ -95,18 +96,19 @@ export function BookIndexSpread({
               />
             ))}
           </div>
+          </div>
         </div>
 
         <div className="book-bar-bottom flex shrink-0 items-center justify-between border-t border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#8993a6]">
-          <span className="tracking-wider opacity-80">答案之书</span>
-          <span className="tabular-nums">目 · 壹</span>
+          <span className="tracking-wider opacity-80">答案之書</span>
+          <span className="tabular-nums">引 · 壹</span>
         </div>
       </section>
 
       {/* RIGHT PAGE: Volumes IV - VI */}
       <section
         aria-label="目录右页"
-        className="paper-page-right book-page-pad flex min-h-0 flex-1 flex-col justify-between rounded-r-[12px] text-[#231d17] dark:text-[#ece6d9]"
+        className="paper-page-right book-page-pad flex h-full min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-r-[12px] text-[#231d17] dark:text-[#ece6d9]"
       >
         <div className="book-bar-top flex shrink-0 items-center justify-between border-b border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
           <span className="tracking-widest">分卷寻页</span>
@@ -120,24 +122,26 @@ export function BookIndexSpread({
           </button>
         </div>
 
-        <div className="paper-scroll my-2.5 flex min-h-0 flex-1 flex-col justify-start overflow-y-auto pr-1 [@media(max-height:540px)]:my-1.5 [@media(min-height:541px)]:justify-center">
-          <div className="border-t border-[#231d17]/10 dark:border-[#d7b982]/14">
-            {rightChapters.map((ch) => (
-              <ChapterRow
-                key={ch.id}
-                chapterId={ch.id}
-                numeral={ch.numeral}
-                title={ch.title}
-                subtitle={ch.subtitle}
-                isSelected={selectedChapter === ch.id}
-                onSelect={onDrawFromChapter}
-              />
-            ))}
-          </div>
+        <div className="paper-scroll my-2.5 flex min-h-0 flex-1 flex-col overflow-y-auto pr-1 [@media(max-height:540px)]:my-1.5">
+          <div className="my-auto w-full">
+            <div className="border-t border-[#231d17]/10 dark:border-[#d7b982]/14">
+              {rightChapters.map((ch) => (
+                <ChapterRow
+                  key={ch.id}
+                  chapterId={ch.id}
+                  numeral={ch.numeral}
+                  title={ch.title}
+                  subtitle={ch.subtitle}
+                  isSelected={selectedChapter === ch.id}
+                  onSelect={onDrawFromChapter}
+                />
+              ))}
+            </div>
 
-          <p className="mt-4 text-xs leading-relaxed text-[#726658] dark:text-[#8993a6] [@media(max-height:540px)]:mt-2 [@media(max-height:540px)]:text-[11px]">
-            收录卡罗尔·博尔特《解答之书》全卷条目，按主题重编陆卷；翻页独立随机抽取，不设去重。
-          </p>
+            <p className="mt-4 text-xs leading-relaxed text-[#726658] dark:text-[#8993a6] [@media(max-height:540px)]:mt-2 [@media(max-height:540px)]:text-[11px]">
+              收录卡罗尔·博尔特《解答之書》全卷条目，按主题重编陆卷；每次翻页皆为独立随机抽取。
+            </p>
+          </div>
         </div>
 
         <div className="book-bar-bottom flex shrink-0 items-center justify-between border-t border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#8993a6]">
@@ -146,7 +150,7 @@ export function BookIndexSpread({
               ? `当前范围：${CHAPTERS.find((c) => c.id === selectedChapter)?.title ?? ''}`
               : '当前范围：全书'}
           </span>
-          <span className="shrink-0 tabular-nums">目 · 贰</span>
+          <span className="shrink-0 tabular-nums">引 · 贰</span>
         </div>
       </section>
     </div>

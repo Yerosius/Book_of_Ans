@@ -45,7 +45,7 @@ export function BookHistorySpread({
       {/* LEFT PAGE: Scrollable list & filters */}
       <section
         aria-label="记录左页"
-        className="paper-page-left book-page-pad flex min-h-0 flex-1 flex-col justify-between rounded-l-[12px] text-[#231d17] dark:text-[#ece6d9]"
+        className="paper-page-left book-page-pad flex h-full min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-l-[12px] text-[#231d17] dark:text-[#ece6d9]"
       >
         <div className="book-bar-top flex shrink-0 items-center justify-between border-b border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
           <span className="tracking-widest">问卜记录</span>
@@ -181,14 +181,14 @@ export function BookHistorySpread({
             ) : null}
           </div>
 
-          <span className="tracking-wider opacity-80">录 · 壹</span>
+          <span className="tracking-wider opacity-80">誌 · 壹</span>
         </div>
       </section>
 
       {/* RIGHT PAGE: Selected record detail */}
       <section
         aria-label="记录右页"
-        className="paper-page-right book-page-pad flex min-h-0 flex-1 flex-col justify-between rounded-r-[12px] text-[#231d17] dark:text-[#ece6d9]"
+        className="paper-page-right book-page-pad flex h-full min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-r-[12px] text-[#231d17] dark:text-[#ece6d9]"
       >
         <div className="book-bar-top flex shrink-0 items-center justify-between border-b border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
           <span className="tracking-widest">页签回看</span>
@@ -199,7 +199,8 @@ export function BookHistorySpread({
           ) : null}
         </div>
 
-        <div className="paper-scroll my-3 flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto text-center">
+        <div className="paper-scroll my-3 flex min-h-0 flex-1 flex-col overflow-y-auto text-center">
+          <div className="my-auto flex w-full flex-col items-center">
           {activeRecord ? (
             <div className="reveal-ink flex w-full max-w-sm flex-col items-center">
               <p className="text-xs text-[#7c7060] dark:text-[#98a2b4]">
@@ -266,10 +267,11 @@ export function BookHistorySpread({
               所有翻页记录仅存在当前浏览器本地。
             </p>
           )}
+          </div>
         </div>
 
         <div className="book-bar-bottom flex shrink-0 items-center justify-end border-t border-[#231d17]/10 text-xs text-[#7b7164] dark:border-[#d7b982]/14 dark:text-[#8993a6]">
-          <span className="tabular-nums">录 · 贰</span>
+          <span className="tabular-nums">誌 · 贰</span>
         </div>
       </section>
     </div>

@@ -31,35 +31,37 @@ export function BookAboutSpread({
       {/* LEFT PAGE: Colophon */}
       <section
         aria-label="关于左页"
-        className="paper-page-left book-page-pad flex min-h-0 flex-1 flex-col justify-between rounded-l-[12px] text-[#231d17] dark:text-[#ece6d9]"
+        className="paper-page-left book-page-pad flex h-full min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-l-[12px] text-[#231d17] dark:text-[#ece6d9]"
       >
         <div className="book-bar-top flex shrink-0 items-center justify-between border-b border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
-          <span className="tracking-widest">关于此书</span>
+          <span className="tracking-widest">关于此書</span>
           <span className="tabular-nums text-[#8d6833] dark:text-[#d7b982]">版权页</span>
         </div>
 
-        <div className="paper-scroll my-3 flex min-h-0 flex-1 flex-col justify-center space-y-3.5 overflow-y-auto pr-1 text-sm leading-[1.78] text-[#3a332a] dark:text-[#cfd5e0] [@media(max-height:540px)]:space-y-2 [@media(max-height:540px)]:text-xs [@media(max-height:540px)]:leading-relaxed">
-          <h2 className="font-oracle text-2xl font-semibold tracking-wider text-[#231d17] dark:text-[#f2ede2] [@media(max-height:540px)]:text-lg">
-            答案之书
-          </h2>
-          <p>
-            内页收录卡罗尔·博尔特《解答之书》共{' '}
-            <span className="font-medium text-[#231d17] dark:text-[#f2ede2]">
-              {toChineseUppercaseNumber(ORACLE_ANSWERS.length)}
-            </span>{' '}
-            则答复，按主题重编陆卷，页码与原书对应；每次翻页独立随机抽取，不设去重，如实还原实体书翻阅之感。
-          </p>
-          <p>
-            在封面写下心中所问或直接点右侧书签「翻开」见答；内页亦可点「再问一题」合卷重问，或点「再翻一页」续占此问。
-          </p>
-          <p className="text-xs leading-relaxed text-[#75695b] dark:text-[#8993a6] [@media(max-height:540px)]:text-[11px]">
-            原著《解答之书》（The Book of Answers）版权归原作者卡罗尔·博尔特（Carol Bolt）及原出版方所有。本页内容仅作个人研习与灵感启发，不构成医疗、法律或财务建议，问卜记录仅保存在当前浏览器本地。
-          </p>
+        <div className="paper-scroll my-2.5 flex min-h-0 flex-1 flex-col overflow-y-auto pr-1 text-sm leading-[1.78] text-[#3a332a] dark:text-[#cfd5e0] [@media(max-height:540px)]:my-1.5 [@media(max-height:540px)]:text-xs [@media(max-height:540px)]:leading-relaxed">
+          <div className="my-auto w-full space-y-3.5 [@media(max-height:540px)]:space-y-2">
+            <h2 className="font-oracle text-2xl font-semibold tracking-wider text-[#231d17] dark:text-[#f2ede2] [@media(max-height:540px)]:text-lg">
+              答案之書
+            </h2>
+            <p>
+              内页收录卡罗尔·博尔特《解答之書》共{' '}
+              <span className="font-medium text-[#231d17] dark:text-[#f2ede2]">
+                {toChineseUppercaseNumber(ORACLE_ANSWERS.length)}
+              </span>{' '}
+              则答复，按主题重编陆卷，页码与原书对应；每次翻页皆为独立随机抽取，如实还原实体书翻阅之感。
+            </p>
+            <p>
+              在封面写下心中所问或直接点右侧书签「翻开」见答；内页亦可点「再问一题」合卷重问，或点「再翻一页」续占此问。
+            </p>
+            <p className="text-xs leading-relaxed text-[#75695b] dark:text-[#8993a6] [@media(max-height:540px)]:text-[11px]">
+              原著《解答之書》（The Book of Answers）版权归原作者卡罗尔·博尔特（Carol Bolt）及原出版方所有。本页内容仅作个人研习与灵感启发，不构成医疗、法律或财务建议，问卜记录仅保存在当前浏览器本地。
+            </p>
+          </div>
         </div>
 
         <div className="book-bar-bottom flex shrink-0 items-center justify-between border-t border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#8993a6]">
           <div className="flex items-center gap-2.5">
-            <span className="tracking-wider opacity-80">答案之书</span>
+            <span className="tracking-wider opacity-80">答案之書</span>
             <a
               href="https://github.com/Yerosius/Book_of_Ans"
               target="_blank"
@@ -82,17 +84,18 @@ export function BookAboutSpread({
         </div>
       </section>
 
-      {/* RIGHT PAGE: Reading Preferences (Theme, Flip Sound, Piano Music) */}
+      {/* RIGHT PAGE: Reading Preferences (Theme, Flip Sound, Background Music) */}
       <section
         aria-label="设置右页"
-        className="paper-page-right book-page-pad flex min-h-0 flex-1 flex-col justify-between rounded-r-[12px] text-[#231d17] dark:text-[#ece6d9]"
+        className="paper-page-right book-page-pad flex h-full min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-r-[12px] text-[#231d17] dark:text-[#ece6d9]"
       >
         <div className="book-bar-top flex shrink-0 items-center justify-between border-b border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
           <span className="tracking-widest">阅读设置</span>
           <span className="text-[#8d6833] dark:text-[#d7b982]">偏好</span>
         </div>
 
-        <div className="paper-scroll my-3 flex min-h-0 flex-1 flex-col justify-center space-y-5 overflow-y-auto pr-1 [@media(max-height:540px)]:space-y-3">
+        <div className="paper-scroll my-2.5 flex min-h-0 flex-1 flex-col overflow-y-auto pr-1 [@media(max-height:540px)]:my-1.5">
+          <div className="my-auto w-full space-y-5 [@media(max-height:540px)]:space-y-3">
           {/* Theme Mode: Auto / Light / Dark */}
           <div className="space-y-2.5 border-b border-[#231d17]/10 pb-4 dark:border-[#d7b982]/14 [@media(max-height:540px)]:pb-3">
             <div>
@@ -180,6 +183,7 @@ export function BookAboutSpread({
                 <span className="text-[11px] opacity-80">{musicEnabled ? '开' : '关'}</span>
               </button>
             </div>
+          </div>
           </div>
         </div>
 

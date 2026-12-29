@@ -1,16 +1,16 @@
 import type { SpreadKind } from '../types/oracle';
 
 export const BOOK_MIN_PAGE = 7;
-export const BOOK_MAX_PAGE = 341;
+export const BOOK_MAX_PAGE = 354;
 export const SPREAD_VIRTUAL_PAGES: Record<Exclude<SpreadKind, 'answer'>, number> = {
-  index: 4,
-  history: 344,
-  about: 350,
+  index: 6,
+  history: 355,
+  about: 356,
 };
 
-export const DEFAULT_VIRTUAL_PAGE = 174;
+export const DEFAULT_VIRTUAL_PAGE = 180;
 const TOTAL_SPAN_MIN = 1;
-const TOTAL_SPAN_MAX = 354;
+const TOTAL_SPAN_MAX = 357;
 
 export interface BookGeometry {
   normalizedRatio: number;
@@ -33,7 +33,7 @@ export function clampNumber(value: number, min: number, max: number): number {
 }
 
 /**
- * Returns a real page position (1..354) used for computing physical paper stack thickness
+ * Returns a real page position (1..357) used for computing physical paper stack thickness
  * and forward/backward turn animations across both answer pages and inner utility spreads.
  */
 export function resolveVirtualPage(

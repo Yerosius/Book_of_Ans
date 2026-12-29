@@ -11,8 +11,8 @@ import {
 
 test('computeBookGeometry shifts thickness proportionally from front to back', () => {
   const early = computeBookGeometry(7);
-  const middle = computeBookGeometry(178);
-  const late = computeBookGeometry(341);
+  const middle = computeBookGeometry(180);
+  const late = computeBookGeometry(354);
 
   assert.ok(early.leftStackPx < early.rightStackPx);
   assert.ok(late.leftStackPx > late.rightStackPx);
@@ -21,7 +21,7 @@ test('computeBookGeometry shifts thickness proportionally from front to back', (
 
 test('computeFlipPlan chooses direction and scales leaf count by page distance', () => {
   const shortForward = computeFlipPlan(10, 22);
-  const longForward = computeFlipPlan(7, 320);
+  const longForward = computeFlipPlan(7, 354);
   const backward = computeFlipPlan(300, 45);
 
   assert.equal(shortForward.direction, 'forward');
@@ -46,11 +46,11 @@ test('computeIntermediatePages interpolates pages between start and end', () => 
 });
 
 test('resolveVirtualPage maps inner spreads and answer pages to expected positions', () => {
-  assert.ok(resolveVirtualPage('index', null) < 10);
-  assert.ok(resolveVirtualPage('history', null) > 330);
+  assert.ok(resolveVirtualPage('index', null) < 7);
+  assert.ok(resolveVirtualPage('history', null) > 354);
   assert.ok(resolveVirtualPage('about', null) > resolveVirtualPage('history', null));
   assert.equal(resolveVirtualPage('answer', 44), 44);
-  assert.equal(resolveVirtualPage('answer', 0), 174);
+  assert.equal(resolveVirtualPage('answer', 0), 180);
 });
 
 test('buildPageStackShadow formats multi-layer shadows matching side sign', () => {

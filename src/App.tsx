@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { CandleLighting } from './components/CandleLighting';
 import { InteractiveBook } from './components/InteractiveBook';
 import { KeepsakeDialog } from './components/KeepsakeDialog';
 import { ORACLE_ANSWERS } from './data/answers';
@@ -82,6 +83,7 @@ export default function App() {
   );
   const isDarkMode = themePreference === 'auto' ? systemIsDark : themePreference === 'dark';
 
+  const deskStageRef = useRef<HTMLDivElement>(null);
   const phaseTimerRef = useRef<number | null>(null);
   const copyTimerRef = useRef<number | null>(null);
 
@@ -398,8 +400,11 @@ export default function App() {
   };
 
   return (
-    <div className="relative flex min-h-screen w-full items-center justify-center overflow-hidden bg-[#140d08] text-[#f0e9dd]">
-      {/* Blurred overhead walnut reading table with soft luminous golden halo */}
+    <div
+      ref={deskStageRef}
+      className="relative flex min-h-screen w-full items-center justify-center overflow-hidden bg-[#140d08] text-[#f0e9dd]"
+    >
+      {/* Blurred overhead walnut reading table with nocturnal vignette */}
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
         <img
           src={DESK_BACKDROP_SRC}
@@ -409,6 +414,9 @@ export default function App() {
         />
         <div className="desk-ambient-halo absolute inset-0" />
       </div>
+
+      {/* Off-screen upper-left candlelight background wash & dynamic shadow projection */}
+      <CandleLighting stageRef={deskStageRef} />
 
       {/* Single centered antique leather book */}
       <main className="relative z-10 flex w-full flex-1 items-center justify-center px-3 py-3 sm:px-6 md:px-14 md:py-6 [@media(max-height:540px)]:py-1.5">

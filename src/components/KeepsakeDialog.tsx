@@ -257,7 +257,7 @@ export function KeepsakeDialog({
     ctx.textAlign = 'center';
     ctx.fillStyle = theme.titleInk;
     ctx.font = '400 20px "Noto Sans SC", system-ui, sans-serif';
-    ctx.fillText('答案之书', width / 2, 120);
+    ctx.fillText('答案之書', width / 2, 120);
 
     ctx.fillStyle = theme.metaInk;
     ctx.font = '400 16px "Noto Sans SC", system-ui, sans-serif';
@@ -335,7 +335,7 @@ export function KeepsakeDialog({
   const handleDownload = () => {
     if (!canvasRef.current || !record) return;
     const link = document.createElement('a');
-    link.download = `答案之书-第${String(record.page).padStart(3, '0')}页-${selectedThemeId}.png`;
+    link.download = `答案之書-第${String(record.page).padStart(3, '0')}页-${selectedThemeId}.png`;
     link.href = canvasRef.current.toDataURL('image/png');
     link.click();
   };
@@ -376,7 +376,7 @@ export function KeepsakeDialog({
         <canvas
           ref={canvasRef}
           className="block h-auto w-full"
-          aria-label={`可下载的答案之书签卡预览图（${activeTheme.label}）`}
+          aria-label={`可下载的答案之書签卡预览图（${activeTheme.label}）`}
         />
       </div>
 

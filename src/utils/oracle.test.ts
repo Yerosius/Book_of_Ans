@@ -68,23 +68,29 @@ test('pickOracleAnswer falls back cleanly if all answers are excluded', () => {
   assert.equal(picked.id, subset[1].id);
 });
 
-test('ORACLE_ANSWERS has 176 deduplicated entries across all 6 chapters with unique ids and pages', () => {
+test('ORACLE_ANSWERS has all 348 consecutive PDF pages (7..354) across all 6 chapters with unique ids', () => {
   const ids = new Set(ORACLE_ANSWERS.map((a) => a.id));
   const pages = new Set(ORACLE_ANSWERS.map((a) => a.page));
-  const answers = new Set(ORACLE_ANSWERS.map((a) => a.answer.trim()));
 
-  assert.equal(ORACLE_ANSWERS.length, 176);
+  assert.equal(ORACLE_ANSWERS.length, 348);
   assert.equal(ids.size, ORACLE_ANSWERS.length);
   assert.equal(pages.size, ORACLE_ANSWERS.length);
-  assert.equal(answers.size, ORACLE_ANSWERS.length);
+  assert.equal(ORACLE_ANSWERS[0].page, 7);
+  assert.equal(ORACLE_ANSWERS[ORACLE_ANSWERS.length - 1].page, 354);
 
-  for (let i = 1; i < ORACLE_ANSWERS.length; i += 1) {
-    assert.ok(ORACLE_ANSWERS[i].page > ORACLE_ANSWERS[i - 1].page);
+  for (let i = 0; i < ORACLE_ANSWERS.length; i += 1) {
+    assert.equal(ORACLE_ANSWERS[i].page, 7 + i);
   }
 
   for (const ch of CHAPTERS) {
-    const count = ORACLE_ANSWERS.filter((a) => a.chapterId === ch.id).length;
-    assert.ok(count > 0, `Chapter ${ch.id} should not be empty`);
+    const entries = ORACLE_ANSWERS.filter((a) => a.chapterId === ch.id);
+    assert.ok(entries.length > 0, `Chapter ${ch.id} should not be empty`);
+    const minPage = entries[0].page;
+    const maxPage = entries[entries.length - 1].page;
+    assert.equal(
+      ch.pageRange,
+      `${toChineseUppercaseNumber(minPage)} – ${toChineseUppercaseNumber(maxPage)}`,
+    );
   }
 });
 
@@ -102,21 +108,21 @@ test('filterHistoryRecords filters by keyword, digits, uppercase numeral, and fa
   assert.equal(filterHistoryRecords([rec1, rec2], toChineseUppercaseNumber(ORACLE_ANSWERS[0].page), false)[0].id, rec1.id);
 });
 
-test('format helpers and share text produce 书 · uppercase numeral copy and TianGan-DiZhi time', () => {
+test('format helpers and share text produce 籤 · uppercase numeral copy and TianGan-DiZhi time', () => {
   const rec = createReadingRecord(ORACLE_ANSWERS[0], '此刻该等待吗？', false, new Date(2026, 11, 29, 9, 5).getTime());
   const beforeLiChun = new Date(2026, 1, 3, 12, 0).getTime();
   const lateZiHour = new Date(2026, 11, 29, 23, 30).getTime();
 
-  assert.equal(formatPageNumber(ORACLE_ANSWERS[0].page), '书 · 柒');
-  assert.equal(formatPageNumber(17), '书 · 拾柒');
+  assert.equal(formatPageNumber(ORACLE_ANSWERS[0].page), '籤 · 柒');
+  assert.equal(formatPageNumber(17), '籤 · 拾柒');
   assert.equal(formatChineseDate(rec.createdAt), '丙午年 庚子月 丁丑日 乙巳时');
   assert.equal(formatChineseDate(beforeLiChun), '乙巳年 己丑月 戊申日 戊午时');
   assert.equal(formatChineseDate(lateZiHour), '丙午年 庚子月 丁丑日 壬子时');
   assert.doesNotMatch(formatChineseDate(rec.createdAt), /[0-9]/);
 
   const text = buildShareText(rec);
-  assert.match(text, /《答案之书》/);
+  assert.match(text, /《答案之書》/);
   assert.match(text, /此刻该等待吗？/);
-  assert.match(text, /书 · 柒/);
+  assert.match(text, /籤 · 柒/);
   assert.doesNotMatch(text, /注：/);
 });
