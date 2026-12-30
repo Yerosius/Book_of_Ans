@@ -29,7 +29,11 @@ import {
   getGanzhiDateInfo,
   toChineseUppercaseNumber,
 } from '../utils/oracle';
-import { resolvePlateAsset } from '../utils/plates';
+import {
+  preloadAllBookPlates,
+  preloadPlateSrc,
+  resolvePlateAsset,
+} from '../utils/plates';
 import { BookAboutSpread } from './BookAboutSpread';
 import { BookHistorySpread } from './BookHistorySpread';
 import { BookIndexSpread } from './BookIndexSpread';
@@ -430,6 +434,24 @@ export function InteractiveBook({
     currentRecord ?? undefined,
   );
   const plateFailed = Boolean(plateImgErrors[plateAsset.src]);
+
+  // Eagerly decode the current plate immediately and warm all 17 engravings during idle time
+  useEffect(() => {
+    preloadPlateSrc(plateAsset.src);
+  }, [plateAsset.src]);
+
+  useEffect(() => {
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      const id = win.requestIdleCallback(() => preloadAllBookPlates(), { timeout: 1200 });
+      return () => win.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(() => preloadAllBookPlates(), 450);
+    return () => window.clearTimeout(timer);
+  }, []);
   const isBookmarked = Boolean(currentRecord?.isFavorite);
 
   const geometry = computeBookGeometry(virtualPage);

@@ -50,3 +50,20 @@ test('resolvePlateAsset respects metadata matching even with older plateIndex', 
   const asset = resolvePlateAsset(0, 'old-id', { omen: '沙漏', keyword: '忍耐', chapterId: 'timing' });
   assert.match(asset.src, /plate_hourglass_flora/);
 });
+
+test('pickMatchingPlateIndex prioritizes exact 2-character omen matches over single-character overlaps', () => {
+  const cases: Array<[string, string, RegExp]> = [
+    ['定音', 'choice', /plate_lyre_breeze/],
+    ['折笔', 'choice', /plate_ink_scroll/],
+    ['执笔', 'choice', /plate_ink_scroll/],
+    ['砚台', 'reflection', /plate_ink_scroll/],
+    ['半月', 'letting', /plate_tide_moon/],
+    ['暗流', 'choice', /plate_tide_moon/],
+    ['石阶', 'choice', /plate_mountain_pine/],
+    ['青云', 'journey', /plate_mountain_pine/],
+  ];
+  for (const [omen, chapterId, expected] of cases) {
+    const idx = pickMatchingPlateIndex({ omen, chapterId: chapterId as 'choice' });
+    assert.match(BOOK_PLATES[idx].src, expected, `Expected ${omen} to match ${expected}`);
+  }
+});
