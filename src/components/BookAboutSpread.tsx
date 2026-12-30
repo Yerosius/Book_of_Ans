@@ -57,7 +57,7 @@ export function BookAboutSpread({
                   : 'text-[#5c5043] hover:text-[#231d17] dark:text-[#98a2b4] dark:hover:text-[#f2ede2]'
               }`}
             >
-              版权与无障碍
+              著作权与隐私
             </button>
             <span aria-hidden="true" className="opacity-35">/</span>
             <button
@@ -77,8 +77,8 @@ export function BookAboutSpread({
         </div>
 
         {leftTab === 'colophon' ? (
-          <div className="paper-scroll my-2.5 flex min-h-0 flex-1 flex-col overflow-y-auto pr-1 text-sm leading-[1.78] text-[#3a332a] dark:text-[#cfd5e0] [@media(max-height:540px)]:my-1.5 [@media(max-height:540px)]:text-xs [@media(max-height:540px)]:leading-relaxed">
-            <div className="my-auto w-full space-y-3.5 [@media(max-height:540px)]:space-y-2">
+          <div className="paper-scroll my-2 flex min-h-0 flex-1 flex-col overflow-y-auto pr-1 text-[13px] leading-[1.65] text-[#3a332a] dark:text-[#cfd5e0] [@media(max-height:540px)]:my-1.5 [@media(max-height:540px)]:text-xs [@media(max-height:540px)]:leading-relaxed">
+            <div className="my-auto w-full space-y-2.5 [@media(max-height:540px)]:space-y-1.5">
               <h2 className="font-oracle text-2xl font-semibold tracking-wider text-[#231d17] dark:text-[#f2ede2] [@media(max-height:540px)]:text-lg">
                 答案之書
               </h2>
@@ -92,9 +92,14 @@ export function BookAboutSpread({
               <p>
                 在封面写下心中所问或直接点{isPortrait ? '下方' : '右侧'}书签「翻开」见答；内页亦可点「再问一题」合卷重问，或点「再翻一页」续占此问。
               </p>
-              <div className="space-y-2 border-t border-[#231d17]/10 pt-2.5 text-xs leading-relaxed text-[#5c5043] dark:border-[#d7b982]/14 dark:text-[#98a2b4] [@media(max-height:540px)]:space-y-1.5 [@media(max-height:540px)]:pt-2 [@media(max-height:540px)]:text-[11px]">
+              <div className="space-y-1.5 border-t border-[#231d17]/10 pt-2 text-[11.5px] leading-[1.58] text-[#5c5043] dark:border-[#d7b982]/14 dark:text-[#98a2b4] [@media(max-height:540px)]:space-y-1 [@media(max-height:540px)]:pt-1.5 [@media(max-height:540px)]:text-[11px]">
                 <p>
-                  原著《解答之書》（The Book of Answers）版权归原作者卡罗尔·博尔特（Carol Bolt）及原出版方所有。本页内容仅作个人研习与灵感启发，不构成医疗、法律或财务建议，问卜记录仅保存在当前浏览器本地。
+                  <span className="font-medium text-[#3a332a] dark:text-[#cfd5e0]">著作权：</span>
+                  原著《解答之書》（The Book of Answers）著作权归原作者卡罗尔·博尔特（Carol Bolt）及原出版方所有。本页内容仅作个人研习与灵感启发，不构成医疗、法律或财务建议。
+                </p>
+                <p>
+                  <span className="font-medium text-[#3a332a] dark:text-[#cfd5e0]">隐私政策：</span>
+                  纯前端离线运行，不设账号、Cookie 或第三方追踪；字体与资源全部本地自托管，不向外部字体服务器发送请求或暴露 IP（符合欧盟 GDPR 原则）。提问记录、书签与批注仅保存在当前浏览器本地，可随时删除或清空。
                 </p>
                 <p>
                   <span className="font-medium text-[#3a332a] dark:text-[#cfd5e0]">开源许可：</span>
@@ -111,7 +116,7 @@ export function BookAboutSpread({
                 </p>
                 <p>
                   <span className="font-medium text-[#3a332a] dark:text-[#cfd5e0]">无障碍：</span>
-                  参照欧盟 EAA / EN 301 549 与 WCAG 2.1 AA 标准适配键盘导航、焦点隔离、读屏播报、高对比度与减弱动态效果；竖屏每次打开封面短暂提示「横屏体验更佳」，内页以单页镜头平移阅览并配有底部书签与左右页切换。详见{' '}
+                  参照欧盟 EAA / EN 301 549 与 WCAG 2.1 AA 适配键盘、读屏与减弱动态效果；竖屏单页平移并配底部切换。详见{' '}
                   <a
                     href="https://github.com/Yerosius/Book_of_Ans/blob/main/ACCESSIBILITY.md"
                     target="_blank"

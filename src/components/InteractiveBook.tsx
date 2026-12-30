@@ -1481,7 +1481,7 @@ export function InteractiveBook({
                           ? '前卷'
                           : spreadKind === 'history'
                             ? '列表'
-                            : '版权',
+                            : '说明',
                   },
                   {
                     id: 'right' as const,
