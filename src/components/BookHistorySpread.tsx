@@ -16,6 +16,8 @@ import {
 import { BurningPageOverlay } from './BurningPageOverlay';
 import { CelestialAstrolabe } from './CelestialAstrolabe';
 
+const EMPTY_PLATE_SRC = './src/assets/images/oracle_plate_sun_1798557575233.jpg';
+
 interface ActiveBurnState {
   key: number;
   seed: number;
@@ -48,7 +50,8 @@ export function BookHistorySpread({
   const [confirmClear, setConfirmClear] = useState(false);
   const [burnSeq, setBurnSeq] = useState(1);
   const [burningRight, setBurningRight] = useState<ActiveBurnState | null>(null);
-  const [burningLeft, setBurningLeft] = useState<ActiveBurnState | null>(null);
+  const [burningSpread, setBurningSpread] = useState<ActiveBurnState | null>(null);
+  const spreadRef = useRef<HTMLDivElement>(null);
   const leftPageRef = useRef<HTMLElement>(null);
   const rightPageRef = useRef<HTMLElement>(null);
 
@@ -78,7 +81,7 @@ export function BookHistorySpread({
       setBurnSeq(nextKey);
       setBurningRight({
         key: nextKey,
-        seed: Math.random() * 1000 + Date.now() % 97,
+        seed: Math.random() * 1000 + (Date.now() % 97),
         snapshot,
         originX: 0.96,
         originY: 0.96,
@@ -89,32 +92,20 @@ export function BookHistorySpread({
   };
 
   const handleBurnClearAll = () => {
-    if (!prefersReducedMotion()) {
+    if (!prefersReducedMotion() && spreadRef.current) {
       const nextKey = burnSeq + 1;
-      const baseSeed = Math.random() * 1000 + Date.now() % 97;
+      const baseSeed = Math.random() * 1000 + (Date.now() % 97);
       setBurnSeq(nextKey);
-      // Right page ignites first at its bottom-right corner; left page catches from the spine-bottom seam slightly after
-      if (rightPageRef.current && activeRecord) {
-        setBurningRight({
-          key: nextKey,
-          seed: baseSeed,
-          snapshot: captureElementToCanvas(rightPageRef.current, 'right'),
-          originX: 0.96,
-          originY: 0.96,
-          durationMs: 2150,
-        });
-      }
-      if (leftPageRef.current) {
-        setBurningLeft({
-          key: nextKey,
-          seed: baseSeed + 53.7,
-          snapshot: captureElementToCanvas(leftPageRef.current, 'left'),
-          originX: 0.96,
-          originY: 0.96,
-          delayMs: activeRecord ? 240 : 0,
-          durationMs: 2150,
-        });
-      }
+      setBurningRight(null);
+      // Ignite the entire open book as one sheet from the bottom-center spine outward
+      setBurningSpread({
+        key: nextKey,
+        seed: baseSeed,
+        snapshot: captureElementToCanvas(spreadRef.current, 'spread'),
+        originX: 0.5,
+        originY: 0.96,
+        durationMs: 2350,
+      });
     }
     onClearAll();
     setConfirmClear(false);
@@ -146,7 +137,10 @@ export function BookHistorySpread({
   );
 
   return (
-    <div className="contents">
+    <div
+      ref={spreadRef}
+      className="relative col-span-2 grid h-full w-full grid-cols-2 grid-rows-[minmax(0,1fr)]"
+    >
       {/* LEFT PAGE: Scrollable list & filters */}
       <section
         ref={leftPageRef}
@@ -287,20 +281,6 @@ export function BookHistorySpread({
           <span className="tracking-wider opacity-80">誌 · 壹</span>
         </div>
 
-        {/* Physically modeled burning-paper simulation consuming the left page */}
-        {burningLeft ? (
-          <BurningPageOverlay
-            key={`burn-left-${burningLeft.key}`}
-            snapshot={burningLeft.snapshot}
-            roundedClassName="rounded-l-[12px]"
-            seed={burningLeft.seed}
-            originX={burningLeft.originX}
-            originY={burningLeft.originY}
-            delayMs={burningLeft.delayMs}
-            durationMs={burningLeft.durationMs}
-            onComplete={() => setBurningLeft((curr) => (curr?.key === burningLeft.key ? null : curr))}
-          />
-        ) : null}
       </section>
 
       {/* RIGHT PAGE: Selected record detail */}
@@ -309,15 +289,17 @@ export function BookHistorySpread({
         aria-label="记录右页"
         className="paper-page-right book-page-pad relative flex h-full min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-r-[12px] text-[#231d17] dark:text-[#ece6d9]"
       >
-        {/* Restrained concentric astrolabe watermark synced to the selected record's moment */}
-        <CelestialAstrolabe
-          activeBranchIdx={rightAstrolabeGanzhi.hourBranchIdx}
-          lunarPhaseIdx={rightAstrolabeGanzhi.lunarPhaseIdx}
-          solarDialDeg={rightAstrolabeGanzhi.branchDialAngleDeg}
-          eclipticLonDeg={rightAstrolabeGanzhi.solarLongitudeDeg}
-          variant="medallion"
-          className="pointer-events-none absolute top-1/2 left-1/2 z-0 h-[17.5rem] w-[17.5rem] -translate-x-1/2 -translate-y-1/2 text-[#8d744a]/16 dark:text-[#b4c6e6]/14 [@media(max-height:540px)]:h-[10.5rem] [@media(max-height:540px)]:w-[10.5rem]"
-        />
+        {/* Restrained concentric astrolabe watermark when viewing an active record */}
+        {activeRecord ? (
+          <CelestialAstrolabe
+            activeBranchIdx={rightAstrolabeGanzhi.hourBranchIdx}
+            lunarPhaseIdx={rightAstrolabeGanzhi.lunarPhaseIdx}
+            solarDialDeg={rightAstrolabeGanzhi.branchDialAngleDeg}
+            eclipticLonDeg={rightAstrolabeGanzhi.solarLongitudeDeg}
+            variant="medallion"
+            className="pointer-events-none absolute top-1/2 left-1/2 z-0 h-[17.5rem] w-[17.5rem] -translate-x-1/2 -translate-y-1/2 text-[#8d744a]/16 dark:text-[#b4c6e6]/14 [@media(max-height:540px)]:h-[10.5rem] [@media(max-height:540px)]:w-[10.5rem]"
+          />
+        ) : null}
 
         <div className="book-bar-top relative z-10 flex shrink-0 items-center justify-between border-b border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
           <span className="tracking-widest">页签回看</span>
@@ -370,9 +352,32 @@ export function BookHistorySpread({
               </div>
             </div>
           ) : (
-            <p className="text-xs text-[#756a5d] dark:text-[#8993a6]">
-              所有翻页记录仅存在当前浏览器本地。
-            </p>
+            <div className="flex flex-col items-center gap-2">
+              <div className="relative my-3 mb-7 flex shrink-0 items-center justify-center [@media(max-height:540px)]:my-1 [@media(max-height:540px)]:mb-3">
+                <CelestialAstrolabe
+                  activeBranchIdx={rightAstrolabeGanzhi.hourBranchIdx}
+                  lunarPhaseIdx={rightAstrolabeGanzhi.lunarPhaseIdx}
+                  solarDialDeg={rightAstrolabeGanzhi.branchDialAngleDeg}
+                  eclipticLonDeg={rightAstrolabeGanzhi.solarLongitudeDeg}
+                  variant="medallion"
+                  className="pointer-events-none absolute top-1/2 left-1/2 h-[15.25rem] w-[15.25rem] -translate-x-1/2 -translate-y-1/2 text-[#8d744a]/26 dark:text-[#b4c6e6]/22 [@media(max-height:540px)]:h-[7.75rem] [@media(max-height:540px)]:w-[7.75rem]"
+                />
+                <div className="bookplate-frame book-plate-medallion !mb-0 relative z-10 flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#8d6833]/20 shadow-[inset_0_1px_10px_rgba(64,44,20,0.04)] dark:border-[#d7b982]/22 dark:shadow-[inset_0_1px_14px_rgba(0,0,0,0.28)]">
+                  <img
+                    src={EMPTY_PLATE_SRC}
+                    alt="铜版蚀刻星盘占位纹样"
+                    referrerPolicy="no-referrer"
+                    className="bookplate-etching h-full w-full scale-[1.48] object-cover opacity-52 dark:opacity-55"
+                  />
+                </div>
+              </div>
+              <p className="font-oracle text-base tracking-widest text-[#4a4138] dark:text-[#d6d0c4] [@media(max-height:540px)]:text-sm">
+                当前无记录
+              </p>
+              <p className="max-w-[220px] text-xs leading-relaxed text-[#7c7060] dark:text-[#8993a6]">
+                合卷写下心中之问，或轻点右侧书签翻开一页。
+              </p>
+            </div>
           )}
           </div>
         </div>
@@ -396,6 +401,20 @@ export function BookHistorySpread({
           />
         ) : null}
       </section>
+
+      {/* Full-spread unified burning-paper simulation igniting from the bottom-center spine when clearing all */}
+      {burningSpread ? (
+        <BurningPageOverlay
+          key={`burn-spread-${burningSpread.key}`}
+          snapshot={burningSpread.snapshot}
+          roundedClassName="rounded-[12px]"
+          seed={burningSpread.seed}
+          originX={burningSpread.originX}
+          originY={burningSpread.originY}
+          durationMs={burningSpread.durationMs}
+          onComplete={() => setBurningSpread((curr) => (curr?.key === burningSpread.key ? null : curr))}
+        />
+      ) : null}
     </div>
   );
 }

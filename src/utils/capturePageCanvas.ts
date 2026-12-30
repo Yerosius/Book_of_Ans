@@ -208,8 +208,8 @@ export interface CapturedPageSnapshot {
  */
 export function captureElementToCanvas(
   root: HTMLElement,
-  side: 'left' | 'right',
-  maxSimWidth: number = 340,
+  side: 'left' | 'right' | 'spread',
+  maxSimWidth: number = side === 'spread' ? 460 : 340,
 ): CapturedPageSnapshot {
   const rootRect = root.getBoundingClientRect();
   const cssW = Math.max(1, rootRect.width);
@@ -232,8 +232,44 @@ export function captureElementToCanvas(
   ctx.save();
   ctx.scale(scale, scale);
 
-  // 1. Authentic paper base & fiber grain
-  drawPaperSurface(ctx, cssW, cssH, side, isDark);
+  // 1. Authentic paper base & fiber grain (split left/right + spine crease for full-spread burn)
+  if (side === 'spread') {
+    const halfW = cssW / 2;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, halfW, cssH);
+    ctx.clip();
+    drawPaperSurface(ctx, halfW, cssH, 'left', isDark);
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(halfW, 0);
+    ctx.beginPath();
+    ctx.rect(0, 0, halfW, cssH);
+    ctx.clip();
+    drawPaperSurface(ctx, halfW, cssH, 'right', isDark);
+    ctx.restore();
+
+    // Soft center spine gutter crease shadow
+    const gutter = ctx.createLinearGradient(halfW - 28, 0, halfW + 28, 0);
+    if (isDark) {
+      gutter.addColorStop(0, 'rgba(0,0,0,0)');
+      gutter.addColorStop(0.47, 'rgba(2,4,10,0.48)');
+      gutter.addColorStop(0.5, 'rgba(0,0,0,0.78)');
+      gutter.addColorStop(0.53, 'rgba(2,4,10,0.48)');
+      gutter.addColorStop(1, 'rgba(0,0,0,0)');
+    } else {
+      gutter.addColorStop(0, 'rgba(44,30,16,0)');
+      gutter.addColorStop(0.47, 'rgba(44,30,16,0.18)');
+      gutter.addColorStop(0.5, 'rgba(26,17,8,0.36)');
+      gutter.addColorStop(0.53, 'rgba(44,30,16,0.18)');
+      gutter.addColorStop(1, 'rgba(44,30,16,0)');
+    }
+    ctx.fillStyle = gutter;
+    ctx.fillRect(halfW - 28, 0, 56, cssH);
+  } else {
+    drawPaperSurface(ctx, cssW, cssH, side, isDark);
+  }
 
   // 2. Paint visible element fills, borders, rules, and inputs
   const elements = root.querySelectorAll('*');
