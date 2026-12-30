@@ -190,7 +190,11 @@ export function playPaperBurnSound(durationMs = 2150, dualPage = false): void {
 }
 
 /**
- * Synthesizes a restrained silk-ribbon rustle + delicate brass chime when toggling a bookmark.
+ * Synthesizes authentic physical bookmark foley (no synthetic chimes):
+ * - Adding: woven silk ribbon sliding smoothly across cotton rag paper,
+ *   fine paper-edge friction, and a soft damped fingertip press to settle it.
+ * - Removing: dry sliding draw-out whisper sweeping downward, finishing with
+ *   a light crisp flick as the ribbon clears the page margin.
  */
 export function playBookmarkSound(added: boolean): void {
   try {
@@ -199,63 +203,164 @@ export function playBookmarkSound(added: boolean): void {
     resumeContext(ctx);
 
     const now = ctx.currentTime;
+    const sampleRate = ctx.sampleRate;
 
-    // 1. Soft silk ribbon slip
-    const rustleDur = 0.085;
-    const rustleSamples = Math.floor(ctx.sampleRate * rustleDur);
-    const rustleBuf = ctx.createBuffer(1, rustleSamples, ctx.sampleRate);
-    const rData = rustleBuf.getChannelData(0);
-    for (let i = 0; i < rustleSamples; i += 1) {
-      const p = i / rustleSamples;
-      rData[i] = (Math.random() * 2 - 1) * Math.sin(p * Math.PI) * 0.7;
-    }
-    const rSrc = ctx.createBufferSource();
-    rSrc.buffer = rustleBuf;
-    const rFilter = ctx.createBiquadFilter();
-    rFilter.type = 'bandpass';
-    rFilter.frequency.setValueAtTime(added ? 1900 : 2300, now);
-    rFilter.frequency.exponentialRampToValueAtTime(added ? 2800 : 1200, now + rustleDur);
-    rFilter.Q.setValueAtTime(1.6, now);
-    const rGain = ctx.createGain();
-    rGain.gain.setValueAtTime(0.045, now);
-    rGain.gain.exponentialRampToValueAtTime(0.0001, now + rustleDur);
-    rSrc.connect(rFilter);
-    rFilter.connect(rGain);
-    rGain.connect(ctx.destination);
-    rSrc.start(now);
-
-    // 2. Subtle warm chime (rising when added, muted falling tick when removed)
     if (added) {
-      const notes = [
-        { freq: 587.33, start: now + 0.02, dur: 0.24, peak: 0.05 }, // D5
-        { freq: 880.0, start: now + 0.075, dur: 0.32, peak: 0.042 }, // A5
-      ];
-      notes.forEach(({ freq, start, dur, peak }) => {
-        const osc = ctx.createOscillator();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, start);
-        const gain = ctx.createGain();
-        gain.gain.setValueAtTime(0.0001, start);
-        gain.gain.linearRampToValueAtTime(peak, start + 0.012);
-        gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(start);
-        osc.stop(start + dur + 0.02);
+      // 1. Subtle woven silk sliding onto textured cotton paper (upward velocity grain)
+      const slideDur = 0.14;
+      const slideSamples = Math.floor(sampleRate * slideDur);
+      const slideBuf = ctx.createBuffer(1, slideSamples, sampleRate);
+      const sData = slideBuf.getChannelData(0);
+      let prev = 0;
+      for (let i = 0; i < slideSamples; i += 1) {
+        const p = i / slideSamples;
+        const white = Math.random() * 2 - 1;
+        // Slight pink tilt for silky softness rather than harsh hiss
+        prev = (prev + 0.18 * white) / 1.18;
+        const weaveRipple = 0.8 + 0.2 * Math.sin(p * Math.PI * 19);
+        const env = Math.sin(p * Math.PI) * Math.pow(1 - p * 0.28, 0.8);
+        sData[i] = (prev * 1.9 + white * 0.25) * env * weaveRipple;
+      }
+
+      const slideSrc = ctx.createBufferSource();
+      slideSrc.buffer = slideBuf;
+      const slideFilter = ctx.createBiquadFilter();
+      slideFilter.type = 'bandpass';
+      slideFilter.frequency.setValueAtTime(1450, now);
+      slideFilter.frequency.exponentialRampToValueAtTime(3100, now + slideDur * 0.72);
+      slideFilter.frequency.exponentialRampToValueAtTime(2200, now + slideDur);
+      slideFilter.Q.setValueAtTime(2.1, now);
+
+      const slideGain = ctx.createGain();
+      slideGain.gain.setValueAtTime(0.0001, now);
+      slideGain.gain.linearRampToValueAtTime(0.11, now + 0.03);
+      slideGain.gain.exponentialRampToValueAtTime(0.0001, now + slideDur);
+
+      slideSrc.connect(slideFilter);
+      slideFilter.connect(slideGain);
+      slideGain.connect(ctx.destination);
+      slideSrc.start(now);
+
+      // 2. Micro paper-edge grain ticks as ribbon rubs past page fibers
+      const tickOffsets = [0.025, 0.058, 0.089];
+      tickOffsets.forEach((off, idx) => {
+        const t = now + off;
+        const dur = 0.016;
+        const n = Math.max(64, Math.floor(sampleRate * dur));
+        const buf = ctx.createBuffer(1, n, sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < n; i += 1) {
+          d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 2.4);
+        }
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'bandpass';
+        hp.frequency.setValueAtTime(3400 + idx * 520, t);
+        hp.Q.setValueAtTime(2.6, t);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.032, t);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        src.connect(hp);
+        hp.connect(g);
+        g.connect(ctx.destination);
+        src.start(t);
       });
+
+      // 3. Soft damped fingertip pat/tuck settling the ribbon into the gutter
+      const tapTime = now + 0.11;
+      const tapDur = 0.065;
+      const tapSamples = Math.floor(sampleRate * tapDur);
+      const tapBuf = ctx.createBuffer(1, tapSamples, sampleRate);
+      const tData = tapBuf.getChannelData(0);
+      for (let i = 0; i < tapSamples; i += 1) {
+        const p = i / tapSamples;
+        tData[i] = (Math.random() * 2 - 1) * Math.pow(1 - p, 2.6);
+      }
+      const tapSrc = ctx.createBufferSource();
+      tapSrc.buffer = tapBuf;
+      const tapFilter = ctx.createBiquadFilter();
+      tapFilter.type = 'lowpass';
+      tapFilter.frequency.setValueAtTime(420, tapTime);
+      tapFilter.frequency.exponentialRampToValueAtTime(130, tapTime + tapDur);
+      const tapGain = ctx.createGain();
+      tapGain.gain.setValueAtTime(0.14, tapTime);
+      tapGain.gain.exponentialRampToValueAtTime(0.0001, tapTime + tapDur);
+      tapSrc.connect(tapFilter);
+      tapFilter.connect(tapGain);
+      tapGain.connect(ctx.destination);
+      tapSrc.start(tapTime);
+
+      // Tiny muted table/paper-block weight resonance (non-pitched damped impulse)
+      const thumpOsc = ctx.createOscillator();
+      thumpOsc.type = 'sine';
+      thumpOsc.frequency.setValueAtTime(112, tapTime);
+      thumpOsc.frequency.exponentialRampToValueAtTime(58, tapTime + 0.055);
+      const thumpGain = ctx.createGain();
+      thumpGain.gain.setValueAtTime(0.0001, tapTime);
+      thumpGain.gain.linearRampToValueAtTime(0.065, tapTime + 0.005);
+      thumpGain.gain.exponentialRampToValueAtTime(0.0001, tapTime + 0.06);
+      thumpOsc.connect(thumpGain);
+      thumpGain.connect(ctx.destination);
+      thumpOsc.start(tapTime);
+      thumpOsc.stop(tapTime + 0.07);
     } else {
-      const osc = ctx.createOscillator();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(523.25, now + 0.01); // C5
-      osc.frequency.exponentialRampToValueAtTime(392.0, now + 0.14); // G4
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0.0001, now + 0.01);
-      gain.gain.linearRampToValueAtTime(0.032, now + 0.025);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + 0.01);
-      osc.stop(now + 0.18);
+      // Removing: draw silk ribbon gently out from between the pages
+      const pullDur = 0.16;
+      const pullSamples = Math.floor(sampleRate * pullDur);
+      const pullBuf = ctx.createBuffer(1, pullSamples, sampleRate);
+      const pData = pullBuf.getChannelData(0);
+      let prev = 0;
+      for (let i = 0; i < pullSamples; i += 1) {
+        const p = i / pullSamples;
+        const white = Math.random() * 2 - 1;
+        prev = (prev + 0.16 * white) / 1.16;
+        // Speeds up slightly as the ribbon slips free
+        const env = Math.pow(p, 0.48) * Math.pow(1 - p, 0.72);
+        const grain = 0.84 + 0.16 * Math.cos(p * Math.PI * 15);
+        pData[i] = (prev * 1.85 + white * 0.28) * env * grain;
+      }
+
+      const pullSrc = ctx.createBufferSource();
+      pullSrc.buffer = pullBuf;
+      const pullFilter = ctx.createBiquadFilter();
+      pullFilter.type = 'bandpass';
+      pullFilter.frequency.setValueAtTime(3000, now);
+      pullFilter.frequency.exponentialRampToValueAtTime(1250, now + pullDur);
+      pullFilter.Q.setValueAtTime(1.8, now);
+
+      const pullGain = ctx.createGain();
+      pullGain.gain.setValueAtTime(0.0001, now);
+      pullGain.gain.linearRampToValueAtTime(0.1, now + 0.035);
+      pullGain.gain.exponentialRampToValueAtTime(0.0001, now + pullDur);
+
+      pullSrc.connect(pullFilter);
+      pullFilter.connect(pullGain);
+      pullGain.connect(ctx.destination);
+      pullSrc.start(now);
+
+      // Faint crisp paper-lip release snap as ribbon tip clears the edge
+      const snapTime = now + 0.115;
+      const snapDur = 0.024;
+      const snapSamples = Math.max(64, Math.floor(sampleRate * snapDur));
+      const snapBuf = ctx.createBuffer(1, snapSamples, sampleRate);
+      const spData = snapBuf.getChannelData(0);
+      for (let i = 0; i < snapSamples; i += 1) {
+        spData[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / snapSamples, 2.2);
+      }
+      const snapSrc = ctx.createBufferSource();
+      snapSrc.buffer = snapBuf;
+      const snapFilter = ctx.createBiquadFilter();
+      snapFilter.type = 'bandpass';
+      snapFilter.frequency.setValueAtTime(2700, snapTime);
+      snapFilter.Q.setValueAtTime(2.0, snapTime);
+      const snapGain = ctx.createGain();
+      snapGain.gain.setValueAtTime(0.048, snapTime);
+      snapGain.gain.exponentialRampToValueAtTime(0.0001, snapTime + snapDur);
+      snapSrc.connect(snapFilter);
+      snapFilter.connect(snapGain);
+      snapGain.connect(ctx.destination);
+      snapSrc.start(snapTime);
     }
   } catch {
     // Gracefully skip audio in restricted environments
