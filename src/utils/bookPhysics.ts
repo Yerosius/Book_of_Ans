@@ -1,4 +1,5 @@
-import type { SpreadKind } from '../types/oracle';
+import type { BookThemeId, SpreadKind } from '../types/oracle';
+import { BOOK_THEME_MAP } from './themes';
 
 export const BOOK_MIN_PAGE = 7;
 export const BOOK_MAX_PAGE = 354;
@@ -161,21 +162,20 @@ export function buildPageStackShadow(
   side: 'left' | 'right',
   thicknessPx: number,
   isDark: boolean = false,
+  themeId?: BookThemeId,
 ): string {
   const sign = side === 'left' ? -1 : 1;
   const layers: string[] = [];
   const steps = Math.max(3, Math.min(7, Math.round(thicknessPx / 3.2)));
+  const resolvedTheme = themeId
+    ? BOOK_THEME_MAP[themeId]
+    : BOOK_THEME_MAP[isDark ? 'midnight' : 'ivory'];
+  const [evenColor, oddColor] = resolvedTheme.stackColors;
 
   for (let i = 1; i <= steps; i += 1) {
     const offset = Math.round((i / steps) * thicknessPx);
     const yOffset = Math.round(i * 0.65);
-    const color = isDark
-      ? i % 2 === 0
-        ? '#1e2534'
-        : '#2c364b'
-      : i % 2 === 0
-        ? '#d9ccb2'
-        : '#ece3d0';
+    const color = i % 2 === 0 ? evenColor : oddColor;
     layers.push(`${sign * offset}px ${yOffset}px 0 ${color}`);
   }
   layers.push(`${sign * (thicknessPx + 6)}px 12px 26px rgba(10, 6, 3, 0.56)`);

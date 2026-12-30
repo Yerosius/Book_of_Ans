@@ -416,6 +416,19 @@ export function formatRecordPageLabel(record: Pick<ReadingRecord, 'page'>): stri
   return formatPageNumber(record.page);
 }
 
+export function buildPageShareUrl(baseHref: string, page: number): string {
+  const safePage = Number.isFinite(page) && page > 0 ? Math.floor(page) : 1;
+  try {
+    const url = new URL(baseHref);
+    url.hash = '';
+    url.search = '';
+    url.searchParams.set('page', String(safePage));
+    return url.toString();
+  } catch {
+    return `?page=${safePage}`;
+  }
+}
+
 export function buildShareText(record: ReadingRecord): string {
   const qLine = record.isSilentQuestion
     ? '所问：心中默念之问'

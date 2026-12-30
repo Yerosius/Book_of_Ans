@@ -2,9 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 're
 import {
   Bookmark,
   Check,
-  Copy,
-  Download,
   PenLine,
+  Share2,
   Shuffle,
   X,
 } from 'lucide-react';
@@ -80,7 +79,6 @@ interface InteractiveBookProps {
   soundEnabled: boolean;
   musicEnabled: boolean;
   themePreference: ThemePreference;
-  copiedId: string | null;
   patinaLevel?: number;
   afterglow?: boolean;
   onChangeQuestion: (value: string) => void;
@@ -97,7 +95,6 @@ interface InteractiveBookProps {
   onDrawFromChapter: (chapterId: ChapterId | null) => void;
   onReopenRecord: (record: ReadingRecord) => void;
   onToggleFavorite: (id: string) => void;
-  onCopyRecord: (record: ReadingRecord) => void;
   onOpenKeepsake: (record: ReadingRecord) => void;
   onDeleteRecord: (id: string) => void;
   onClearAllHistory: () => void;
@@ -463,7 +460,6 @@ export function InteractiveBook({
   soundEnabled,
   musicEnabled,
   themePreference,
-  copiedId,
   patinaLevel = 0,
   afterglow = false,
   onChangeQuestion,
@@ -480,7 +476,6 @@ export function InteractiveBook({
   onDrawFromChapter,
   onReopenRecord,
   onToggleFavorite,
-  onCopyRecord,
   onOpenKeepsake,
   onDeleteRecord,
   onClearAllHistory,
@@ -811,7 +806,7 @@ export function InteractiveBook({
           aria-label="提问之页"
           className="paper-page-left book-page-pad flex h-full min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-l-[12px] text-[#231d17] dark:text-[#ece6d9]"
         >
-          <div className="book-bar-top flex shrink-0 items-center justify-between border-b border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
+          <div className="book-bar-top flex shrink-0 items-center justify-between gap-2 border-b border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
             <span className="truncate tracking-wider">
               {isTurningAnswer
                 ? '正在翻阅书卷'
@@ -819,6 +814,11 @@ export function InteractiveBook({
                   ? chapter.title
                   : '答案之書'}
             </span>
+            {currentRecord && !isTurningAnswer ? (
+              <span data-testid="left-page-omen" className="shrink-0 tracking-wider">
+                意象 · {currentRecord.omen}
+              </span>
+            ) : null}
           </div>
 
           <div className="paper-scroll my-2 flex min-h-0 flex-1 flex-col overflow-y-auto py-2 text-center">
@@ -870,12 +870,9 @@ export function InteractiveBook({
                 <p className="font-oracle text-balance text-lg leading-relaxed text-[#2a231c] dark:text-[#f2ede2] [@media(max-height:540px)]:text-sm [@media(max-height:540px)]:leading-snug">
                   {currentRecord.question}
                 </p>
-                <p className="pt-0.5 text-[11px] text-[#5c5043] dark:text-[#98a2b4] [@media(max-height:540px)]:text-[10px]">
-                  意象：{currentRecord.omen}
-                </p>
                 <p
                   data-testid="plate-title"
-                  className="text-[10.5px] tracking-[0.12em] text-[#5f5345] dark:text-[#9ea9bc] [@media(max-height:540px)]:hidden"
+                  className="pt-0.5 text-[10.5px] tracking-[0.12em] text-[#5f5345] dark:text-[#9ea9bc] [@media(max-height:540px)]:pt-0 [@media(max-height:540px)]:text-[10px]"
                 >
                   图 · {plateAsset.title}
                 </p>
@@ -1071,7 +1068,7 @@ export function InteractiveBook({
             data-testid="answer-footer-right"
             className="book-bar-bottom flex shrink-0 items-center justify-between gap-2 border-t border-[#231d17]/10 dark:border-[#d7b982]/14"
           >
-            {/* 4 clean icon-only actions on bottom-left of right page */}
+            {/* 3 clean icon-only actions on bottom-left of right page */}
             {currentRecord && !isTurningAnswer ? (
               <div className="flex items-center gap-1 [@media(max-height:540px)]:gap-0.5">
                 <button
@@ -1117,28 +1114,12 @@ export function InteractiveBook({
                 ) : null}
                 <button
                   type="button"
-                  onClick={() => onCopyRecord(currentRecord)}
-                  aria-label="复制答复"
-                  title="复制答复"
-                  className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[#615547] transition-colors hover:bg-[#231d17]/8 hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#9ea7b8] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
-                >
-                  {copiedId === currentRecord.id ? (
-                    <Check
-                      className="h-[17px] w-[17px] text-[#31633d] dark:text-[#86c796] [@media(max-height:540px)]:h-[15px] [@media(max-height:540px)]:w-[15px]"
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <Copy className="h-[17px] w-[17px] [@media(max-height:540px)]:h-[15px] [@media(max-height:540px)]:w-[15px]" aria-hidden="true" />
-                  )}
-                </button>
-                <button
-                  type="button"
                   onClick={() => onOpenKeepsake(currentRecord)}
-                  aria-label="生成签卡图片"
-                  title="生成签卡图片"
+                  aria-label="分享此页"
+                  title="分享此页"
                   className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[#615547] transition-colors hover:bg-[#231d17]/8 hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#9ea7b8] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
                 >
-                  <Download className="h-[17px] w-[17px] [@media(max-height:540px)]:h-[15px] [@media(max-height:540px)]:w-[15px]" aria-hidden="true" />
+                  <Share2 className="h-[16.5px] w-[16.5px] [@media(max-height:540px)]:h-[14.5px] [@media(max-height:540px)]:w-[14.5px]" aria-hidden="true" />
                 </button>
               </div>
             ) : (

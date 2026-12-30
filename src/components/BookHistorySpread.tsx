@@ -1,5 +1,5 @@
 import { useId, useMemo, useRef, useState } from 'react';
-import { Bookmark, BookOpen, Check, Download, PenLine, Search, Trash2, X } from 'lucide-react';
+import { Bookmark, BookOpen, Check, PenLine, Search, Share2, Trash2, X } from 'lucide-react';
 import { CHAPTER_MAP } from '../data/answers';
 import type { ReadingRecord } from '../types/oracle';
 import {
@@ -587,11 +587,11 @@ export function BookHistorySpread({
                 <button
                   type="button"
                   onClick={() => onOpenKeepsake(activeRecord)}
-                  aria-label="生成签卡图片"
-                  title="生成签卡图片"
+                  aria-label="分享此页"
+                  title="分享此页"
                   className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[#615547] transition-colors hover:bg-[#231d17]/8 hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#9ea7b8] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
                 >
-                  <Download className="h-[16px] w-[16px] [@media(max-height:540px)]:h-[14px] [@media(max-height:540px)]:w-[14px]" aria-hidden="true" />
+                  <Share2 className="h-[15.5px] w-[15.5px] [@media(max-height:540px)]:h-[13.5px] [@media(max-height:540px)]:w-[13.5px]" aria-hidden="true" />
                 </button>
               ) : null}
               <button

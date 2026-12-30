@@ -465,6 +465,201 @@ body {
       rgba(182, 138, 72, calc(var(--book-patina, 0) * 0.07));
 }
 
+/* Celadon porcelain light theme */
+html[data-theme="celadon"] .paper-page-left {
+  background-color: #e8eeea;
+  background-image:
+    linear-gradient(
+      to right,
+      rgba(130, 154, 140, 0.24) 0%,
+      rgba(248, 252, 249, 0.66) 10%,
+      rgba(235, 243, 238, 0.2) 60%,
+      rgba(74, 98, 86, 0.14) 92%,
+      rgba(34, 52, 42, 0.28) 100%
+    ),
+    radial-gradient(circle at 38% 28%, rgba(248, 252, 249, 0.72), transparent 62%);
+}
+
+html[data-theme="celadon"] .paper-page-right {
+  background-color: #e8eeea;
+  background-image:
+    linear-gradient(
+      to left,
+      rgba(130, 154, 140, 0.24) 0%,
+      rgba(248, 252, 249, 0.66) 10%,
+      rgba(235, 243, 238, 0.2) 60%,
+      rgba(74, 98, 86, 0.14) 92%,
+      rgba(34, 52, 42, 0.28) 100%
+    ),
+    radial-gradient(circle at 62% 28%, rgba(248, 252, 249, 0.72), transparent 62%);
+}
+
+html[data-theme="celadon"] .bookplate-frame {
+  background-color: #e8eeea;
+}
+
+html[data-theme="celadon"] .closed-page-edge {
+  background: repeating-linear-gradient(
+    to right,
+    #e6ede8 0px,
+    #e6ede8 1px,
+    #bfd0c6 1px,
+    #bfd0c6 2px
+  );
+}
+
+html[data-theme="celadon"] .flip-leaf-forward {
+  background-color: #e5ece7;
+  background-image: linear-gradient(
+    to right,
+    rgba(42, 60, 50, 0.2) 0%,
+    rgba(248, 252, 249, 0.8) 18%,
+    rgba(232, 238, 234, 0.98) 65%,
+    rgba(196, 212, 203, 0.92) 100%
+  );
+}
+
+html[data-theme="celadon"] .flip-leaf-backward {
+  background-color: #e5ece7;
+  background-image: linear-gradient(
+    to left,
+    rgba(42, 60, 50, 0.2) 0%,
+    rgba(248, 252, 249, 0.8) 18%,
+    rgba(232, 238, 234, 0.98) 65%,
+    rgba(196, 212, 203, 0.92) 100%
+  );
+}
+
+/* Slate soot-ink dark theme */
+html[data-theme="slate"] .paper-page-left {
+  background-color: #1e2025;
+  background-image:
+    linear-gradient(
+      to right,
+      rgba(6, 7, 10, 0.56) 0%,
+      rgba(52, 56, 66, 0.28) 16%,
+      rgba(34, 37, 44, 0.16) 58%,
+      rgba(12, 14, 18, 0.36) 92%,
+      rgba(4, 5, 8, 0.7) 100%
+    ),
+    radial-gradient(circle at 36% 26%, rgba(201, 176, 134, 0.055), transparent 62%);
+}
+
+html[data-theme="slate"] .paper-page-right {
+  background-color: #1e2025;
+  background-image:
+    linear-gradient(
+      to left,
+      rgba(6, 7, 10, 0.56) 0%,
+      rgba(52, 56, 66, 0.28) 16%,
+      rgba(34, 37, 44, 0.16) 58%,
+      rgba(12, 14, 18, 0.36) 92%,
+      rgba(4, 5, 8, 0.7) 100%
+    ),
+    radial-gradient(circle at 64% 26%, rgba(201, 176, 134, 0.055), transparent 62%);
+}
+
+html[data-theme="slate"] .bookplate-frame {
+  background-color: #1e2025;
+}
+
+html[data-theme="slate"] .closed-page-edge {
+  background: repeating-linear-gradient(
+    to right,
+    #373a42 0px,
+    #373a42 1px,
+    #212329 1px,
+    #212329 2px
+  );
+}
+
+html[data-theme="slate"] .flip-leaf-forward {
+  background-color: #212329;
+  background-image: linear-gradient(
+    to right,
+    rgba(6, 7, 10, 0.56) 0%,
+    rgba(56, 60, 70, 0.42) 18%,
+    rgba(33, 35, 41, 0.98) 65%,
+    rgba(22, 24, 29, 0.95) 100%
+  );
+}
+
+html[data-theme="slate"] .flip-leaf-backward {
+  background-color: #212329;
+  background-image: linear-gradient(
+    to left,
+    rgba(6, 7, 10, 0.56) 0%,
+    rgba(56, 60, 70, 0.42) 18%,
+    rgba(33, 35, 41, 0.98) 65%,
+    rgba(22, 24, 29, 0.95) 100%
+  );
+}
+
+/* Burgundy sandalwood dark theme */
+html[data-theme="burgundy"] .paper-page-left {
+  background-color: #24141a;
+  background-image:
+    linear-gradient(
+      to right,
+      rgba(10, 4, 7, 0.58) 0%,
+      rgba(68, 34, 46, 0.3) 16%,
+      rgba(42, 22, 30, 0.16) 58%,
+      rgba(16, 7, 11, 0.38) 92%,
+      rgba(7, 3, 5, 0.72) 100%
+    ),
+    radial-gradient(circle at 36% 26%, rgba(212, 171, 130, 0.065), transparent 62%);
+}
+
+html[data-theme="burgundy"] .paper-page-right {
+  background-color: #24141a;
+  background-image:
+    linear-gradient(
+      to left,
+      rgba(10, 4, 7, 0.58) 0%,
+      rgba(68, 34, 46, 0.3) 16%,
+      rgba(42, 22, 30, 0.16) 58%,
+      rgba(16, 7, 11, 0.38) 92%,
+      rgba(7, 3, 5, 0.72) 100%
+    ),
+    radial-gradient(circle at 64% 26%, rgba(212, 171, 130, 0.065), transparent 62%);
+}
+
+html[data-theme="burgundy"] .bookplate-frame {
+  background-color: #24141a;
+}
+
+html[data-theme="burgundy"] .closed-page-edge {
+  background: repeating-linear-gradient(
+    to right,
+    #472833 0px,
+    #472833 1px,
+    #26141b 1px,
+    #26141b 2px
+  );
+}
+
+html[data-theme="burgundy"] .flip-leaf-forward {
+  background-color: #27161d;
+  background-image: linear-gradient(
+    to right,
+    rgba(10, 4, 7, 0.58) 0%,
+    rgba(72, 36, 50, 0.42) 18%,
+    rgba(39, 22, 29, 0.98) 65%,
+    rgba(26, 14, 19, 0.95) 100%
+  );
+}
+
+html[data-theme="burgundy"] .flip-leaf-backward {
+  background-color: #27161d;
+  background-image: linear-gradient(
+    to left,
+    rgba(10, 4, 7, 0.58) 0%,
+    rgba(72, 36, 50, 0.42) 18%,
+    rgba(39, 22, 29, 0.98) 65%,
+    rgba(26, 14, 19, 0.95) 100%
+  );
+}
+
 /* Faint lingering ember warmth on the closed cover right after closing a reading */
 .cover-afterglow {
   background: radial-gradient(
@@ -1406,33 +1601,63 @@ body {
   }
 }
 
+html[data-reduced-motion="reduce"] .book-assembly,
+html[data-reduced-motion="reduce"] .book-front-cover-leaf,
+html[data-reduced-motion="reduce"] .rotate-device-cue,
+html[data-reduced-motion="reduce"] .astrolabe-spin,
+html[data-reduced-motion="reduce"] .book-board-left-opening,
+html[data-reduced-motion="reduce"] .book-board-left-closing,
+html[data-reduced-motion="reduce"] .spread-clip-opening,
+html[data-reduced-motion="reduce"] .spread-clip-closing,
+html[data-reduced-motion="reduce"] .cover-outer-opening,
+html[data-reduced-motion="reduce"] .cover-outer-closing,
+html[data-reduced-motion="reduce"] .cover-inner-opening,
+html[data-reduced-motion="reduce"] .cover-inner-closing,
+html[data-reduced-motion="reduce"] .flip-leaf-forward,
+html[data-reduced-motion="reduce"] .flip-leaf-backward,
+html[data-reduced-motion="reduce"] .reveal-ink,
+html[data-reduced-motion="reduce"] .brand-char-in,
+html[data-reduced-motion="reduce"] .brand-char-smoke,
+html[data-reduced-motion="reduce"] .brand-ember-caret,
+html[data-reduced-motion="reduce"] .spine-silk-ribbon-under,
+html[data-reduced-motion="reduce"] .spine-silk-ribbon-foreground,
+html[data-reduced-motion="reduce"] .spine-silk-ribbon-foreground-in,
+html[data-reduced-motion="reduce"] .bookmark-icon-pop,
+html[data-reduced-motion="reduce"] .cover-afterglow,
+html[data-reduced-motion="reduce"] .ribbon-tab,
+html[data-reduced-motion="reduce"] .spread-ink-hidden section > *,
+html[data-reduced-motion="reduce"] .spread-ink-visible section > * {
+  animation: none !important;
+  transition: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .book-assembly,
-  .book-front-cover-leaf,
-  .rotate-device-cue,
-  .astrolabe-spin,
-  .book-board-left-opening,
-  .book-board-left-closing,
-  .spread-clip-opening,
-  .spread-clip-closing,
-  .cover-outer-opening,
-  .cover-outer-closing,
-  .cover-inner-opening,
-  .cover-inner-closing,
-  .flip-leaf-forward,
-  .flip-leaf-backward,
-  .reveal-ink,
-  .brand-char-in,
-  .brand-char-smoke,
-  .brand-ember-caret,
-  .spine-silk-ribbon-under,
-  .spine-silk-ribbon-foreground,
-  .spine-silk-ribbon-foreground-in,
-  .bookmark-icon-pop,
-  .cover-afterglow,
-  .ribbon-tab,
-  .spread-ink-hidden section > *,
-  .spread-ink-visible section > * {
+  html:not([data-reduced-motion="no-preference"]) .book-assembly,
+  html:not([data-reduced-motion="no-preference"]) .book-front-cover-leaf,
+  html:not([data-reduced-motion="no-preference"]) .rotate-device-cue,
+  html:not([data-reduced-motion="no-preference"]) .astrolabe-spin,
+  html:not([data-reduced-motion="no-preference"]) .book-board-left-opening,
+  html:not([data-reduced-motion="no-preference"]) .book-board-left-closing,
+  html:not([data-reduced-motion="no-preference"]) .spread-clip-opening,
+  html:not([data-reduced-motion="no-preference"]) .spread-clip-closing,
+  html:not([data-reduced-motion="no-preference"]) .cover-outer-opening,
+  html:not([data-reduced-motion="no-preference"]) .cover-outer-closing,
+  html:not([data-reduced-motion="no-preference"]) .cover-inner-opening,
+  html:not([data-reduced-motion="no-preference"]) .cover-inner-closing,
+  html:not([data-reduced-motion="no-preference"]) .flip-leaf-forward,
+  html:not([data-reduced-motion="no-preference"]) .flip-leaf-backward,
+  html:not([data-reduced-motion="no-preference"]) .reveal-ink,
+  html:not([data-reduced-motion="no-preference"]) .brand-char-in,
+  html:not([data-reduced-motion="no-preference"]) .brand-char-smoke,
+  html:not([data-reduced-motion="no-preference"]) .brand-ember-caret,
+  html:not([data-reduced-motion="no-preference"]) .spine-silk-ribbon-under,
+  html:not([data-reduced-motion="no-preference"]) .spine-silk-ribbon-foreground,
+  html:not([data-reduced-motion="no-preference"]) .spine-silk-ribbon-foreground-in,
+  html:not([data-reduced-motion="no-preference"]) .bookmark-icon-pop,
+  html:not([data-reduced-motion="no-preference"]) .cover-afterglow,
+  html:not([data-reduced-motion="no-preference"]) .ribbon-tab,
+  html:not([data-reduced-motion="no-preference"]) .spread-ink-hidden section > *,
+  html:not([data-reduced-motion="no-preference"]) .spread-ink-visible section > * {
     animation: none !important;
     transition: none !important;
   }

@@ -213,3 +213,17 @@ test('formatNoteTimestamp and buildShareText include full Ganzhi year-month-day-
   const shared = buildShareText(rec);
   assert.match(shared, /注：后来果然如此（丙午年 .+ 记）/);
 });
+
+test('buildPageShareUrl generates clean ?page links across root and subpaths', async () => {
+  const { buildPageShareUrl } = await import('./oracle');
+  assert.equal(
+    buildPageShareUrl('https://example.com/', 174),
+    'https://example.com/?page=174',
+  );
+  assert.equal(
+    buildPageShareUrl('https://user.github.io/Book_of_Ans/?page=12&utm=abc#section', 42),
+    'https://user.github.io/Book_of_Ans/?page=42',
+  );
+  assert.equal(buildPageShareUrl('https://example.com/', 0), 'https://example.com/?page=1');
+});
+

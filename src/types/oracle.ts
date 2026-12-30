@@ -44,4 +44,8 @@ export interface ReadingRecord {
 
 export type SpreadKind = 'answer' | 'index' | 'history' | 'about';
 export type BookPhase = 'closed' | 'opening' | 'open' | 'turning' | 'closing';
+export type BookThemeId = 'ivory' | 'celadon' | 'midnight' | 'slate' | 'burgundy';
+export type LightThemeId = 'ivory' | 'celadon';
+export type DarkThemeId = 'midnight' | 'slate' | 'burgundy';
 export type ThemePreference = 'auto' | 'light' | 'dark';
+export type ReducedMotionPreference = 'auto' | 'reduce' | 'no-preference';

@@ -1,122 +1,31 @@
-import { useEffect, useRef, useState } from 'react';
-import { Check, Copy, Download, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Copy, Download, Link2, QrCode, X } from 'lucide-react';
+import QRCode from 'qrcode';
 import { CHAPTER_MAP } from '../data/answers';
-import type { ReadingRecord } from '../types/oracle';
-import { formatChineseDate, formatRecordPageLabel } from '../utils/oracle';
+import type { BookThemeId, ReadingRecord } from '../types/oracle';
+import {
+  createPlateWatermarkCanvas,
+  drawHistoryStyleAstrolabeBackdrop,
+  parsePlateScaleFactor,
+} from '../utils/keepsakeCanvas';
+import {
+  buildPageShareUrl,
+  formatChineseDate,
+  formatRecordPageLabel,
+  getGanzhiDateInfo,
+} from '../utils/oracle';
+import { resolvePlateAsset } from '../utils/plates';
+import { BOOK_THEMES, type BookThemeSpec } from '../utils/themes';
 
-export type KeepsakeThemeId = 'ivory' | 'midnight' | 'slate' | 'celadon' | 'burgundy';
-
-interface KeepsakeTheme {
-  id: KeepsakeThemeId;
-  label: string;
-  swatch: string;
-  bg: string;
-  glow: string;
-  vignette: string;
-  frame: string;
-  titleInk: string;
-  metaInk: string;
-  labelInk: string;
-  questionInk: string;
-  answerInk: string;
-  noteInk: string;
-  footerInk: string;
-  dateInk: string;
-}
-
-const KEEPSAKE_THEMES: KeepsakeTheme[] = [
-  {
-    id: 'ivory',
-    label: '宣纸米白',
-    swatch: '#f6f1e4',
-    bg: '#f6f1e4',
-    glow: 'rgba(255,253,248,0.82)',
-    vignette: 'rgba(218,205,182,0.42)',
-    frame: '#b08d57',
-    titleInk: '#7b6c58',
-    metaInk: '#9a8466',
-    labelInk: '#8b7f70',
-    questionInk: '#3c342b',
-    answerInk: '#1e1b18',
-    noteInk: '#5e554a',
-    footerInk: '#8a7a64',
-    dateInk: '#9a8f80',
-  },
-  {
-    id: 'midnight',
-    label: '曜夜藏蓝',
-    swatch: '#151c2a',
-    bg: '#141a27',
-    glow: 'rgba(42,56,84,0.42)',
-    vignette: 'rgba(6,9,16,0.62)',
-    frame: '#d7b982',
-    titleInk: '#a8b1c4',
-    metaInk: '#d7b982',
-    labelInk: '#8893a8',
-    questionInk: '#dce1ec',
-    answerInk: '#f6f0e4',
-    noteInk: '#aeb7c7',
-    footerInk: '#9fa8ba',
-    dateInk: '#7f899e',
-  },
-  {
-    id: 'slate',
-    label: '松烟墨灰',
-    swatch: '#23262c',
-    bg: '#1e2025',
-    glow: 'rgba(72,76,86,0.34)',
-    vignette: 'rgba(10,11,14,0.58)',
-    frame: '#c9b086',
-    titleInk: '#9ea3ad',
-    metaInk: '#c9b086',
-    labelInk: '#8b909a',
-    questionInk: '#d8dce3',
-    answerInk: '#f2ede4',
-    noteInk: '#aeb3bc',
-    footerInk: '#9ea3ad',
-    dateInk: '#80858f',
-  },
-  {
-    id: 'celadon',
-    label: '天青青瓷',
-    swatch: '#e5ece8',
-    bg: '#e8eeea',
-    glow: 'rgba(248,252,249,0.78)',
-    vignette: 'rgba(186,202,193,0.42)',
-    frame: '#6d8477',
-    titleInk: '#55695f',
-    metaInk: '#6d8477',
-    labelInk: '#667a70',
-    questionInk: '#2c3a34',
-    answerInk: '#1b2621',
-    noteInk: '#495952',
-    footerInk: '#5c7066',
-    dateInk: '#71857b',
-  },
-  {
-    id: 'burgundy',
-    label: '绛紫檀红',
-    swatch: '#2a181e',
-    bg: '#24141a',
-    glow: 'rgba(92,42,56,0.4)',
-    vignette: 'rgba(14,6,9,0.65)',
-    frame: '#d4ab82',
-    titleInk: '#c2a6a0',
-    metaInk: '#d4ab82',
-    labelInk: '#a88c87',
-    questionInk: '#ebd9d1',
-    answerInk: '#faf1e6',
-    noteInk: '#c9b2aa',
-    footerInk: '#b99d96',
-    dateInk: '#997f79',
-  },
-];
+const KEEPSAKE_QR_PREF_KEY = 'book_of_answers_keepsake_qr_v1';
 
 interface KeepsakeDialogProps {
   record: ReadingRecord | null;
-  isDarkMode: boolean;
+  defaultThemeId: BookThemeId;
   isCopied: boolean;
+  isLinkCopied: boolean;
   onCopy: (record: ReadingRecord) => void;
+  onCopyLink: (record: ReadingRecord) => void;
   onClose: () => void;
 }
 
@@ -165,28 +74,200 @@ function wrapCanvasText(
   return lines;
 }
 
+/**
+ * Stamps a quiet, paper-integrated QR seal directly onto the themed card
+ * without any bright sticker box, framed only by tiny hairline corner ticks.
+ */
+function drawRestrainedQrSeal(
+  ctx: CanvasRenderingContext2D,
+  shareUrl: string,
+  theme: BookThemeSpec,
+  x: number,
+  y: number,
+  boxSize: number,
+): void {
+  const qr = QRCode.create(shareUrl, { errorCorrectionLevel: 'M' });
+  const moduleCount = qr.modules.size;
+  const pad = 4;
+  const matrixSize = boxSize - pad * 2;
+  const cell = matrixSize / moduleCount;
+
+  ctx.save();
+
+  // Whisper-thin corner registration ticks matching the card's brass/ink frame
+  const tickLen = 7;
+  ctx.strokeStyle = theme.frame;
+  ctx.globalAlpha = 0.34;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  // Top-left
+  ctx.moveTo(x, y + tickLen);
+  ctx.lineTo(x, y);
+  ctx.lineTo(x + tickLen, y);
+  // Top-right
+  ctx.moveTo(x + boxSize - tickLen, y);
+  ctx.lineTo(x + boxSize, y);
+  ctx.lineTo(x + boxSize, y + tickLen);
+  // Bottom-left
+  ctx.moveTo(x, y + boxSize - tickLen);
+  ctx.lineTo(x, y + boxSize);
+  ctx.lineTo(x + tickLen, y + boxSize);
+  // Bottom-right
+  ctx.moveTo(x + boxSize - tickLen, y + boxSize);
+  ctx.lineTo(x + boxSize, y + boxSize);
+  ctx.lineTo(x + boxSize, y + boxSize - tickLen);
+  ctx.stroke();
+
+  // Quiet theme-matched ink / brass modules stamped straight onto the card
+  ctx.fillStyle = theme.qrInk;
+  ctx.globalAlpha = 0.86;
+  const ox = x + pad;
+  const oy = y + pad;
+  for (let row = 0; row < moduleCount; row += 1) {
+    const y1 = Math.floor(oy + row * cell);
+    const y2 = Math.floor(oy + (row + 1) * cell);
+    const h = Math.max(1, y2 - y1);
+    for (let col = 0; col < moduleCount; col += 1) {
+      if (!qr.modules.get(row, col)) continue;
+      const x1 = Math.floor(ox + col * cell);
+      const x2 = Math.floor(ox + (col + 1) * cell);
+      const w = Math.max(1, x2 - x1);
+      ctx.fillRect(x1, y1, w, h);
+    }
+  }
+
+  ctx.restore();
+}
+
+function drawPlatformColophon(
+  ctx: CanvasRenderingContext2D,
+  centerOrLeftX: number,
+  y: number,
+  align: 'left' | 'center',
+  theme: BookThemeSpec,
+): void {
+  const cnLabel = '答案之書';
+  const enLabel = 'The Book of Answers';
+  const cnFont = '600 18.5px "Noto Serif SC", Georgia, serif';
+  const enFont = 'italic 400 14px "Cormorant Garamond", Georgia, serif';
+  const gap = 10;
+
+  ctx.save();
+  ctx.textAlign = 'left';
+
+  ctx.font = cnFont;
+  const cnWidth = ctx.measureText(cnLabel).width;
+
+  ctx.font = enFont;
+  const enWidth = ctx.measureText(enLabel).width;
+
+  const startX =
+    align === 'center'
+      ? Math.round(centerOrLeftX - (cnWidth + gap + enWidth) / 2)
+      : centerOrLeftX;
+
+  ctx.fillStyle = theme.titleInk;
+  ctx.font = cnFont;
+  ctx.fillText(cnLabel, startX, y);
+
+  ctx.fillStyle = theme.metaInk;
+  ctx.globalAlpha = 0.86;
+  ctx.font = enFont;
+  ctx.fillText(enLabel, startX + cnWidth + gap, y - 0.5);
+  ctx.restore();
+}
+
 export function KeepsakeDialog({
   record,
-  isDarkMode,
+  defaultThemeId,
   isCopied,
+  isLinkCopied,
   onCopy,
+  onCopyLink,
   onClose,
 }: KeepsakeDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
-  const [selectedThemeId, setSelectedThemeId] = useState<KeepsakeThemeId>(
-    isDarkMode ? 'midnight' : 'ivory',
-  );
+  const [selectedThemeId, setSelectedThemeId] = useState<BookThemeId>(defaultThemeId);
+  const [showQr, setShowQr] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      const saved = window.localStorage.getItem(KEEPSAKE_QR_PREF_KEY);
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const [fontsReadyTick, setFontsReadyTick] = useState(0);
+  const [loadedPlateImg, setLoadedPlateImg] = useState<HTMLImageElement | null>(null);
   const userPickedThemeRef = useRef(false);
 
-  // Sync default card theme with system light/dark mode each time dialog opens (until user picks manually)
+  const plateAsset = useMemo(
+    () =>
+      record
+        ? resolvePlateAsset(record.plateIndex, record.id, record)
+        : null,
+    [record],
+  );
+
+  // Persist QR toggle choice locally
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(KEEPSAKE_QR_PREF_KEY, String(showQr));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [showQr]);
+
+  // Sync default card theme with the active system theme each time dialog opens (until user picks manually)
   useEffect(() => {
     if (record) {
       userPickedThemeRef.current = false;
-      setSelectedThemeId(isDarkMode ? 'midnight' : 'ivory');
+      setSelectedThemeId(defaultThemeId);
     }
-  }, [record, isDarkMode]);
+  }, [record, defaultThemeId]);
+
+  // Load matched copperplate engraving image so it blends cleanly inside the astrolabe backdrop
+  useEffect(() => {
+    if (!plateAsset) {
+      setLoadedPlateImg(null);
+      return;
+    }
+    let cancelled = false;
+    const img = new Image();
+    img.referrerPolicy = 'no-referrer';
+    img.onload = () => {
+      if (!cancelled) {
+        setLoadedPlateImg(img);
+      }
+    };
+    img.onerror = () => {
+      if (!cancelled) {
+        setLoadedPlateImg(null);
+      }
+    };
+    img.src = plateAsset.src;
+    if (img.complete && img.naturalWidth > 0) {
+      setLoadedPlateImg(img);
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [plateAsset]);
+
+  useEffect(() => {
+    if (!record || typeof document === 'undefined' || !document.fonts?.ready) return;
+    let cancelled = false;
+    document.fonts.ready.then(() => {
+      if (!cancelled) {
+        setFontsReadyTick((prev) => prev + 1);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [record]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -210,7 +291,7 @@ export function KeepsakeDialog({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const theme = KEEPSAKE_THEMES.find((t) => t.id === selectedThemeId) ?? KEEPSAKE_THEMES[0];
+    const theme = BOOK_THEMES.find((t) => t.id === selectedThemeId) ?? BOOK_THEMES[0];
     const width = 720;
     const height = 960;
     canvas.width = width;
@@ -233,6 +314,39 @@ export function KeepsakeDialog({
     grad.addColorStop(1, theme.vignette);
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, width, height);
+
+    // Compute answer layout metrics early so the History-style astrolabe centers behind the answer
+    ctx.font = '600 44px "Noto Serif SC", Georgia, serif';
+    const aLines = wrapCanvasText(ctx, record.answer, 520);
+    const aStartY = 516 - (aLines.length - 1) * 34;
+    const bottomRuleY = aStartY + (aLines.length - 1) * 68 + 64;
+    const astrolabeCenterY = Math.round((424 + bottomRuleY) / 2);
+
+    const watermarkCanvas =
+      loadedPlateImg && plateAsset
+        ? createPlateWatermarkCanvas(
+            loadedPlateImg,
+            parsePlateScaleFactor(plateAsset.scaleClass),
+            theme.plateInkRgb,
+            280,
+          )
+        : null;
+
+    drawHistoryStyleAstrolabeBackdrop(
+      ctx,
+      width / 2,
+      astrolabeCenterY,
+      406,
+      getGanzhiDateInfo(record.createdAt),
+      {
+        isLight: theme.isLight,
+        ringInk: theme.astrolabeRingInk,
+        accentInk: theme.astrolabeAccentInk,
+        bgColor: theme.bg,
+        plateInkRgb: theme.plateInkRgb,
+      },
+      watermarkCanvas,
+    );
 
     // Double brass hairline frame
     ctx.strokeStyle = theme.frame;
@@ -259,7 +373,7 @@ export function KeepsakeDialog({
       ctx.restore();
     });
 
-    // Top metadata (no redundant volume duplication)
+    // Top metadata
     const chapter = CHAPTER_MAP[record.chapterId];
     ctx.textAlign = 'center';
     ctx.fillStyle = theme.titleInk;
@@ -301,14 +415,11 @@ export function KeepsakeDialog({
     // Oracle answer
     ctx.fillStyle = theme.answerInk;
     ctx.font = '600 44px "Noto Serif SC", Georgia, serif';
-    const aLines = wrapCanvasText(ctx, record.answer, 520);
-    const aStartY = 516 - (aLines.length - 1) * 34;
     aLines.forEach((line, idx) => {
       ctx.fillText(line, width / 2, aStartY + idx * 68);
     });
 
     // Brass hairline rule below
-    const bottomRuleY = aStartY + (aLines.length - 1) * 68 + 64;
     ctx.strokeStyle = theme.frame;
     ctx.lineWidth = 1.4;
     ctx.beginPath();
@@ -320,24 +431,46 @@ export function KeepsakeDialog({
     if (record.note) {
       ctx.fillStyle = theme.noteInk;
       ctx.font = '400 21px "Noto Sans SC", system-ui, sans-serif';
-      const nLines = wrapCanvasText(ctx, record.note, 480);
+      const nLines = wrapCanvasText(ctx, record.note, 480).slice(0, 2);
       nLines.forEach((line, idx) => {
         ctx.fillText(line, width / 2, bottomRuleY + 54 + idx * 34);
       });
     }
 
-    // Footer imprint
-    ctx.fillStyle = theme.footerInk;
-    ctx.font = '400 16px "Noto Sans SC", system-ui, sans-serif';
-    ctx.fillText(
-      `题眼：${record.keyword}  ·  意象：${record.omen}`,
-      width / 2,
-      834,
-    );
-    ctx.fillStyle = theme.dateInk;
-    ctx.font = '400 15px "Noto Sans SC", system-ui, sans-serif';
-    ctx.fillText(formatChineseDate(record.createdAt), width / 2, 868);
-  }, [record, selectedThemeId]);
+    // Footer imprint & optional restrained theme-matched QR seal
+    if (showQr) {
+      const shareUrl =
+        typeof window !== 'undefined'
+          ? buildPageShareUrl(window.location.href, record.page)
+          : `?page=${record.page}`;
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = theme.footerInk;
+      ctx.font = '400 14.5px "Noto Sans SC", system-ui, sans-serif';
+      ctx.fillText(`题眼：${record.keyword}  ·  意象：${record.omen}`, 84, 818);
+
+      ctx.fillStyle = theme.dateInk;
+      ctx.font = '400 13.5px "Noto Sans SC", system-ui, sans-serif';
+      ctx.fillText(formatChineseDate(record.createdAt), 84, 844);
+
+      drawPlatformColophon(ctx, 84, 878, 'left', theme);
+      drawRestrainedQrSeal(ctx, shareUrl, theme, width - 84 - 74, 804, 74);
+    } else {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = theme.footerInk;
+      ctx.font = '400 14.5px "Noto Sans SC", system-ui, sans-serif';
+      ctx.fillText(
+        `题眼：${record.keyword}  ·  意象：${record.omen}`,
+        width / 2,
+        818,
+      );
+      ctx.fillStyle = theme.dateInk;
+      ctx.font = '400 13.5px "Noto Sans SC", system-ui, sans-serif';
+      ctx.fillText(formatChineseDate(record.createdAt), width / 2, 844);
+
+      drawPlatformColophon(ctx, width / 2, 878, 'center', theme);
+    }
+  }, [record, selectedThemeId, showQr, fontsReadyTick, loadedPlateImg, plateAsset]);
 
   const handleDownload = () => {
     if (!canvasRef.current || !record) return;
@@ -347,7 +480,7 @@ export function KeepsakeDialog({
     link.click();
   };
 
-  const activeTheme = KEEPSAKE_THEMES.find((t) => t.id === selectedThemeId) ?? KEEPSAKE_THEMES[0];
+  const activeTheme = BOOK_THEMES.find((t) => t.id === selectedThemeId) ?? BOOK_THEMES[0];
 
   return (
     <dialog
@@ -360,19 +493,19 @@ export function KeepsakeDialog({
       onClick={(e) => {
         if (e.target === dialogRef.current) onClose();
       }}
-      className="m-auto w-[min(92vw,440px)] rounded-2xl border border-[#231d17]/15 bg-[#f7f2e8] p-5 text-[#231d17] shadow-2xl backdrop:bg-black/68 backdrop:backdrop-blur-xs dark:border-[#d7b982]/24 dark:bg-[#141a26] dark:text-[#f2ede2]"
+      className="m-auto w-[min(94vw,440px)] rounded-2xl border border-[#231d17]/15 bg-[#f7f2e8] p-4 text-[#231d17] shadow-2xl backdrop:bg-black/72 sm:p-5 dark:border-[#d7b982]/24 dark:bg-[#141a26] dark:text-[#f2ede2]"
     >
-      <div className="mb-4 flex items-center justify-between border-b border-[#231d17]/10 pb-3 dark:border-[#d7b982]/16">
+      <div className="mb-3.5 flex items-center justify-between border-b border-[#231d17]/10 pb-3 dark:border-[#d7b982]/16">
         <h3
           id="keepsake-dialog-title"
           className="font-oracle text-lg font-medium tracking-wider text-[#231d17] dark:text-[#f2ede2]"
         >
-          留存签卡
+          分享此页
         </h3>
         <button
           type="button"
           onClick={onClose}
-          aria-label="关闭签卡窗口"
+          aria-label="关闭分享窗口"
           className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-[#6a5e50] transition-colors hover:bg-[#231d17]/8 hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] dark:text-[#98a2b4] dark:hover:bg-[#d7b982]/12 dark:hover:text-[#f2ede2]"
         >
           <X className="h-4 w-4" aria-hidden="true" />
@@ -383,22 +516,24 @@ export function KeepsakeDialog({
         <canvas
           ref={canvasRef}
           role="img"
+          data-testid="keepsake-canvas"
+          data-qr-enabled={showQr ? 'true' : 'false'}
           className="block h-auto w-full"
           aria-label={
             record
-              ? `签卡预览（${activeTheme.label}）：${record.isSilentQuestion ? '心中默念之问' : record.question}，答案：${record.answer}`
-              : `可下载的答案之書签卡预览图（${activeTheme.label}）`
+              ? `分享签卡预览（${activeTheme.label}${showQr ? '，含直达二维码' : ''}）：${record.isSilentQuestion ? '心中默念之问' : record.question}，答案：${record.answer}`
+              : `可下载的答案之書分享图（${activeTheme.label}）`
           }
         />
       </div>
 
       {/* Archival color palette selector */}
-      <div className="mt-4 flex items-center justify-between">
+      <div className="mt-3.5 flex items-center justify-between gap-2">
         <span className="text-xs tracking-wider text-[#6a5e50] dark:text-[#98a2b4]">
           签卡底色 · <span className="text-[#231d17] dark:text-[#e6dcc8]">{activeTheme.label}</span>
         </span>
         <div role="group" aria-label="选择签卡底色" className="flex items-center gap-2">
-          {KEEPSAKE_THEMES.map((theme) => {
+          {BOOK_THEMES.map((theme) => {
             const active = theme.id === selectedThemeId;
             return (
               <button
@@ -423,30 +558,88 @@ export function KeepsakeDialog({
         </div>
       </div>
 
-      {record ? (
-        <div className="mt-4 flex items-center justify-end gap-3 border-t border-[#231d17]/10 pt-3.5 dark:border-[#d7b982]/14">
-          <button
-            type="button"
-            onClick={() => onCopy(record)}
-            className="inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#231d17]/18 px-4 py-1.5 text-xs tracking-wider text-[#3a3128] transition-colors hover:border-[#8d6833]/55 hover:bg-[#231d17]/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] dark:border-[#d7b982]/26 dark:text-[#d6dce8] dark:hover:border-[#d7b982]/60 dark:hover:bg-[#d7b982]/10"
+      {/* Restrained QR code seal toggle */}
+      <div className="mt-3 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 text-xs tracking-wider text-[#6a5e50] dark:text-[#98a2b4]">
+          <QrCode className="h-3.5 w-3.5 text-[#8d6833] dark:text-[#d7b982]" aria-hidden="true" />
+          <span>页面二维码</span>
+          <span className="text-[11px] opacity-75">· 扫码直达该页</span>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={showQr}
+          data-testid="qr-toggle"
+          onClick={() => setShowQr((prev) => !prev)}
+          className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1 text-[11px] tracking-wider transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] ${
+            showQr
+              ? 'border-[#8d6833]/40 bg-[#c29b5f]/18 text-[#593c16] dark:border-[#d7b982]/45 dark:bg-[#d7b982]/16 dark:text-[#e8d5ad]'
+              : 'border-[#231d17]/15 text-[#6a5e50] hover:bg-[#231d17]/5 dark:border-[#d7b982]/20 dark:text-[#8d97aa] dark:hover:bg-[#d7b982]/8'
+          }`}
+        >
+          <span
+            aria-hidden="true"
+            className={`relative inline-flex h-3.5 w-6 items-center rounded-full transition-colors ${
+              showQr
+                ? 'bg-[#9a7338] dark:bg-[#d7b982]'
+                : 'bg-[#231d17]/20 dark:bg-white/18'
+            }`}
           >
-            {isCopied ? (
-              <>
-                <Check className="h-3.5 w-3.5 text-[#31633d] dark:text-[#86c796]" aria-hidden="true" />
-                <span>已复制</span>
-              </>
-            ) : (
-              <>
-                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>复制文字</span>
-              </>
-            )}
-          </button>
+            <span
+              className={`h-2.5 w-2.5 rounded-full bg-[#fffdf8] transition-transform dark:bg-[#141a26] ${
+                showQr ? 'translate-x-3' : 'translate-x-0.5'
+              }`}
+            />
+          </span>
+          <span>{showQr ? '已开启' : '已关闭'}</span>
+        </button>
+      </div>
+
+      {record ? (
+        <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-[#231d17]/10 pt-3.5 dark:border-[#d7b982]/14">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onCopy(record)}
+              className="inline-flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#231d17]/18 px-3 py-1.5 text-xs tracking-wider text-[#3a3128] transition-colors hover:border-[#8d6833]/55 hover:bg-[#231d17]/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] sm:px-3.5 dark:border-[#d7b982]/26 dark:text-[#d6dce8] dark:hover:border-[#d7b982]/60 dark:hover:bg-[#d7b982]/10"
+            >
+              {isCopied ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-[#31633d] dark:text-[#86c796]" aria-hidden="true" />
+                  <span>已复制</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>复制文字</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              data-testid="copy-share-link-btn"
+              onClick={() => onCopyLink(record)}
+              className="inline-flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#231d17]/18 px-3 py-1.5 text-xs tracking-wider text-[#3a3128] transition-colors hover:border-[#8d6833]/55 hover:bg-[#231d17]/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] sm:px-3.5 dark:border-[#d7b982]/26 dark:text-[#d6dce8] dark:hover:border-[#d7b982]/60 dark:hover:bg-[#d7b982]/10"
+            >
+              {isLinkCopied ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-[#31633d] dark:text-[#86c796]" aria-hidden="true" />
+                  <span>已复制链接</span>
+                </>
+              ) : (
+                <>
+                  <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>复制链接</span>
+                </>
+              )}
+            </button>
+          </div>
 
           <button
             type="button"
             onClick={handleDownload}
-            className="inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#9b7439] bg-gradient-to-b from-[#d8b67b] to-[#b98f4d] px-4 py-1.5 text-xs font-medium tracking-wider text-[#211509] shadow-[0_2px_8px_rgba(110,78,32,0.18),inset_0_1px_0_rgba(255,248,228,0.5)] transition-colors hover:from-[#e0bf86] hover:to-[#c29958] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] dark:border-[#d7b982] dark:bg-none dark:bg-[#d7b982] dark:text-[#121722] dark:shadow-none dark:hover:bg-[#e5ca95]"
+            className="inline-flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#9b7439] bg-gradient-to-b from-[#d8b67b] to-[#b98f4d] px-3.5 py-1.5 text-xs font-medium tracking-wider text-[#211509] shadow-[0_2px_8px_rgba(110,78,32,0.18),inset_0_1px_0_rgba(255,248,228,0.5)] transition-colors hover:from-[#e0bf86] hover:to-[#c29958] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] sm:px-4 dark:border-[#d7b982] dark:bg-none dark:bg-[#d7b982] dark:text-[#121722] dark:shadow-none dark:hover:bg-[#e5ca95]"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
             <span>下载图片</span>
@@ -456,3 +649,4 @@ export function KeepsakeDialog({
     </dialog>
   );
 }
+

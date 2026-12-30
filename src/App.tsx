@@ -18,6 +18,7 @@ import {
   type FlipPlan,
 } from './utils/bookPhysics';
 import {
+  buildPageShareUrl,
   buildShareText,
   computePatinaLevel,
   createReadingRecord,
@@ -62,6 +63,7 @@ export default function App() {
   const [selectedChapter, setSelectedChapter] = useState<ChapterId | null>(null);
   const [currentRecord, setCurrentRecord] = useState<ReadingRecord | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
   const [keepsakeRecord, setKeepsakeRecord] = useState<ReadingRecord | null>(null);
   const [srAnnouncement, setSrAnnouncement] = useState<string>('');
 
@@ -112,6 +114,7 @@ export default function App() {
   const deskStageRef = useRef<HTMLDivElement>(null);
   const phaseTimerRef = useRef<number | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+  const linkCopyTimerRef = useRef<number | null>(null);
 
   const clearPhaseTimer = useCallback(() => {
     if (phaseTimerRef.current !== null) {
@@ -125,6 +128,9 @@ export default function App() {
       clearPhaseTimer();
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
+      }
+      if (linkCopyTimerRef.current !== null) {
+        window.clearTimeout(linkCopyTimerRef.current);
       }
     };
   }, [clearPhaseTimer]);
@@ -586,8 +592,7 @@ export default function App() {
     announce('已清空所有记录');
   };
 
-  const handleCopyRecord = async (record: ReadingRecord) => {
-    const text = buildShareText(record);
+  const writeClipboardText = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
     } catch {
@@ -600,6 +605,10 @@ export default function App() {
       document.execCommand('copy');
       document.body.removeChild(textarea);
     }
+  };
+
+  const handleCopyRecord = async (record: ReadingRecord) => {
+    await writeClipboardText(buildShareText(record));
     setCopiedId(record.id);
     announce('答复文字已复制');
     if (copyTimerRef.current !== null) {
@@ -607,6 +616,19 @@ export default function App() {
     }
     copyTimerRef.current = window.setTimeout(() => {
       setCopiedId(null);
+    }, 2200);
+  };
+
+  const handleCopyShareLink = async (record: ReadingRecord) => {
+    const shareUrl = buildPageShareUrl(window.location.href, record.page);
+    await writeClipboardText(shareUrl);
+    setCopiedLinkId(record.id);
+    announce('分享链接已复制');
+    if (linkCopyTimerRef.current !== null) {
+      window.clearTimeout(linkCopyTimerRef.current);
+    }
+    linkCopyTimerRef.current = window.setTimeout(() => {
+      setCopiedLinkId(null);
     }, 2200);
   };
 
@@ -667,7 +689,6 @@ export default function App() {
           soundEnabled={soundEnabled}
           musicEnabled={musicEnabled}
           themePreference={themePreference}
-          copiedId={copiedId}
           patinaLevel={patinaLevel}
           afterglow={afterglow}
           onChangeQuestion={(val) => {
@@ -687,7 +708,6 @@ export default function App() {
           onDrawFromChapter={handleDrawFromChapter}
           onReopenRecord={handleReopenRecord}
           onToggleFavorite={handleToggleFavorite}
-          onCopyRecord={handleCopyRecord}
           onOpenKeepsake={setKeepsakeRecord}
           onDeleteRecord={handleDeleteRecord}
           onClearAllHistory={handleClearAllHistory}
@@ -701,7 +721,9 @@ export default function App() {
         record={keepsakeRecord}
         isDarkMode={isDarkMode}
         isCopied={keepsakeRecord !== null && copiedId === keepsakeRecord.id}
+        isLinkCopied={keepsakeRecord !== null && copiedLinkId === keepsakeRecord.id}
         onCopy={handleCopyRecord}
+        onCopyLink={handleCopyShareLink}
         onClose={() => setKeepsakeRecord(null)}
       />
     </div>
