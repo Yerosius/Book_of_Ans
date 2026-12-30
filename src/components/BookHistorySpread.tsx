@@ -33,6 +33,7 @@ interface ActiveBurnState {
 interface BookHistorySpreadProps {
   records: ReadingRecord[];
   isPortrait?: boolean;
+  reducedMotion?: boolean;
   onReopen: (record: ReadingRecord) => void;
   onToggleFavorite: (id: string) => void;
   onUpdateNote?: (id: string, note: string) => void;
@@ -45,6 +46,7 @@ interface BookHistorySpreadProps {
 export function BookHistorySpread({
   records,
   isPortrait = false,
+  reducedMotion = false,
   onReopen,
   onToggleFavorite,
   onUpdateNote,
@@ -100,9 +102,7 @@ export function BookHistorySpread({
 
   const favoriteCount = records.filter((r) => r.isFavorite).length;
 
-  const prefersReducedMotion = () =>
-    typeof window !== 'undefined' &&
-    Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  const prefersReducedMotion = () => reducedMotion;
 
   const handleBurnDelete = (record: ReadingRecord) => {
     if (!prefersReducedMotion() && rightPageRef.current) {

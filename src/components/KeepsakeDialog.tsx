@@ -493,7 +493,7 @@ export function KeepsakeDialog({
       onClick={(e) => {
         if (e.target === dialogRef.current) onClose();
       }}
-      className="m-auto w-[min(94vw,440px)] rounded-2xl border border-[#231d17]/15 bg-[#f7f2e8] p-4 text-[#231d17] shadow-2xl backdrop:bg-black/72 sm:p-5 dark:border-[#d7b982]/24 dark:bg-[#141a26] dark:text-[#f2ede2]"
+      className="keepsake-dialog-shell m-auto w-[min(94vw,440px)] rounded-2xl border border-[#231d17]/15 bg-[#f7f2e8] p-4 text-[#231d17] shadow-2xl backdrop:bg-black/72 sm:p-5 dark:border-[#d7b982]/24 dark:bg-[#141a26] dark:text-[#f2ede2]"
     >
       <div className="mb-3.5 flex items-center justify-between border-b border-[#231d17]/10 pb-3 dark:border-[#d7b982]/16">
         <h3
