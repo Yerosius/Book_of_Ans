@@ -91,6 +91,12 @@ jobs:
           name: dist-bundle
           path: ./dist
 
+      - name: Setup Bun
+        if: steps.check-cf.outputs.enabled == 'true'
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
       - name: Deploy to Cloudflare Workers
         if: steps.check-cf.outputs.enabled == 'true'
         uses: cloudflare/wrangler-action@v3
