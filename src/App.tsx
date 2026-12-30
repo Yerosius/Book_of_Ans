@@ -38,7 +38,7 @@ import {
 } from './utils/sound';
 import { startPianoMusic, stopPianoMusic } from './utils/pianoMusic';
 
-const DESK_BACKDROP_SRC = './src/assets/images/desk_overhead_walnut_1798561316141.jpg';
+const DESK_BACKDROP_SRC = './src/assets/images/desk_overhead_walnut_1798561316141.avif';
 const SOUND_PREF_KEY = 'book_of_answers_sound_v1';
 const MUSIC_PREF_KEY = 'book_of_answers_music_v1';
 const THEME_PREF_KEY = 'book_of_answers_theme_v1';
@@ -269,11 +269,20 @@ export default function App() {
         }
       }
 
-      phaseTimerRef.current = window.setTimeout(() => {
-        phaseTimerRef.current = null;
+      const reduceMotion =
+        typeof window !== 'undefined' &&
+        Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+
+      if (reduceMotion) {
         setPhase('open');
         params.onSettled?.();
-      }, plan.durationMs);
+      } else {
+        phaseTimerRef.current = window.setTimeout(() => {
+          phaseTimerRef.current = null;
+          setPhase('open');
+          params.onSettled?.();
+        }, plan.durationMs);
+      }
     },
     [clearPhaseTimer, soundEnabled, virtualPage],
   );
@@ -408,14 +417,26 @@ export default function App() {
       playLeatherCoverCloseSound();
     }
 
-    phaseTimerRef.current = window.setTimeout(() => {
-      phaseTimerRef.current = null;
+    const reduceMotion =
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+
+    if (reduceMotion) {
       setPhase('closed');
       if (hadReading) {
         setAfterglow(true);
       }
       announce('已合上书本');
-    }, COVER_ANIM_MS);
+    } else {
+      phaseTimerRef.current = window.setTimeout(() => {
+        phaseTimerRef.current = null;
+        setPhase('closed');
+        if (hadReading) {
+          setAfterglow(true);
+        }
+        announce('已合上书本');
+      }, COVER_ANIM_MS);
+    }
   }, [announce, clearPhaseTimer, currentRecord, soundEnabled, virtualPage]);
 
   const handleDrawFromChapter = (chapterId: ChapterId | null) => {

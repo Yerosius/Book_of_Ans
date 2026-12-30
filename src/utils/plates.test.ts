@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BOOK_PLATES, pickMatchingPlateIndex, resolvePlateAsset } from './plates';
+import {
+  BOOK_PLATES,
+  getRelatedPlateSrcs,
+  pickMatchingPlateIndex,
+  resolvePlateAsset,
+  shouldSaveData,
+} from './plates';
 
 test('BOOK_PLATES includes 17 distinct copperplate engravings', () => {
   assert.equal(BOOK_PLATES.length, 17);
@@ -65,5 +71,24 @@ test('pickMatchingPlateIndex prioritizes exact 2-character omen matches over sin
   for (const [omen, chapterId, expected] of cases) {
     const idx = pickMatchingPlateIndex({ omen, chapterId: chapterId as 'choice' });
     assert.match(BOOK_PLATES[idx].src, expected, `Expected ${omen} to match ${expected}`);
+  }
+});
+
+test('shouldSaveData honors saveData flag and 2G effectiveType', () => {
+  assert.equal(shouldSaveData(undefined), false);
+  assert.equal(shouldSaveData({ saveData: false, effectiveType: '4g' }), false);
+  assert.equal(shouldSaveData({ saveData: true, effectiveType: '4g' }), true);
+  assert.equal(shouldSaveData({ saveData: false, effectiveType: '2g' }), true);
+  assert.equal(shouldSaveData({ saveData: false, effectiveType: 'slow-2g' }), true);
+});
+
+test('getRelatedPlateSrcs keeps current plate first and scopes strictly to shared chapters', () => {
+  const target = BOOK_PLATES.find((p) => p.chapters.length === 1 && p.chapters[0] === 'bond')!;
+  const related = getRelatedPlateSrcs(target);
+  assert.equal(related[0], target.src);
+  assert.ok(related.length > 1 && related.length < BOOK_PLATES.length);
+  for (const src of related) {
+    const plate = BOOK_PLATES.find((p) => p.src === src)!;
+    assert.ok(plate.chapters.includes('bond'));
   }
 });

@@ -5,6 +5,7 @@ import {
   computeBookGeometry,
   computeFlipPlan,
   computeIntermediatePages,
+  computeReadingProgressPercent,
   COVER_ANIM_MS,
   resolveVirtualPage,
 } from './bookPhysics';
@@ -58,4 +59,12 @@ test('buildPageStackShadow formats multi-layer shadows matching side sign', () =
   const right = buildPageStackShadow('right', 16);
   assert.match(left, /^-\d+px/);
   assert.match(right, /^\d+px/);
+});
+
+test('computeReadingProgressPercent returns exact 0..100 span without stack clamp', () => {
+  assert.equal(computeReadingProgressPercent(7), 0);
+  assert.equal(computeReadingProgressPercent(354), 100);
+  assert.equal(computeReadingProgressPercent(180), 50);
+  assert.equal(computeReadingProgressPercent(1), 0);
+  assert.equal(computeReadingProgressPercent(360), 100);
 });

@@ -56,7 +56,7 @@ export default defineConfig(() => {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           runtimeCaching: [
             {
-              urlPattern: /\.(?:jpg|jpeg|webp)$/i,
+              urlPattern: /\.(?:avif|jpg|jpeg|webp)$/i,
               handler: 'CacheFirst',
               options: {
                 cacheName: 'book-images-cache',

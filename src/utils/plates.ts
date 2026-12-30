@@ -14,7 +14,7 @@ export interface BookPlateAsset {
 
 export const BOOK_PLATES: BookPlateAsset[] = [
   {
-    src: './src/assets/images/oracle_plate_sun_1798557575233.jpg',
+    src: './src/assets/images/oracle_plate_sun_1798557575233.avif',
     title: '星盘与橄榄枝',
     alt: '铜版蚀刻星盘与橄榄枝纹样',
     scaleClass: 'scale-[1.48]',
@@ -22,7 +22,7 @@ export const BOOK_PLATES: BookPlateAsset[] = [
     chapters: ['choice', 'reflection'],
   },
   {
-    src: './src/assets/images/plate_compass_moth_1798562150200.jpg',
+    src: './src/assets/images/plate_compass_moth_1798562150200.avif',
     title: '指南针与夜蛾',
     alt: '铜版蚀刻指南针与夜蛾纹样',
     scaleClass: 'scale-[1.54]',
@@ -30,7 +30,7 @@ export const BOOK_PLATES: BookPlateAsset[] = [
     chapters: ['journey', 'choice'],
   },
   {
-    src: './src/assets/images/plate_hourglass_flora_1798562152785.jpg',
+    src: './src/assets/images/plate_hourglass_flora_1798562152785.avif',
     title: '沙漏与茉莉',
     alt: '铜版蚀刻沙漏与茉莉花叶纹样',
     scaleClass: 'scale-[1.56]',
@@ -38,7 +38,7 @@ export const BOOK_PLATES: BookPlateAsset[] = [
     chapters: ['timing'],
   },
   {
-    src: './src/assets/images/plate_key_lantern_1798562152579.jpg',
+    src: './src/assets/images/plate_key_lantern_1798562152579.avif',
     title: '钥匙与提灯',
     alt: '铜版蚀刻钥匙与提灯纹样',
     scaleClass: 'scale-[1.78]',
@@ -46,7 +46,7 @@ export const BOOK_PLATES: BookPlateAsset[] = [
     chapters: ['journey', 'choice'],
   },
   {
-    src: './src/assets/images/plate_owl_crescent_1798562152859.jpg',
+    src: './src/assets/images/plate_owl_crescent_1798562152859.avif',
     title: '猫头鹰与新月',
     alt: '铜版蚀刻猫头鹰与新月松枝纹样',
     scaleClass: 'scale-[1.64]',
@@ -54,7 +54,7 @@ export const BOOK_PLATES: BookPlateAsset[] = [
     chapters: ['reflection', 'timing'],
   },
   {
-    src: './src/assets/images/plate_scales_laurel_1798616760222.jpg',
+    src: './src/assets/images/plate_scales_laurel_1798616760222.avif',
     title: '天平与月桂',
     alt: '铜版蚀刻天平与月桂枝纹样',
     scaleClass: 'scale-[1.36]',
@@ -62,7 +62,7 @@ export const BOOK_PLATES: BookPlateAsset[] = [
     chapters: ['choice', 'letting'],
   },
   {
-    src: './src/assets/images/plate_swallows_camellia_1798616760939.jpg',
+    src: './src/assets/images/plate_swallows_camellia_1798616760939.avif',
     title: '双燕与山茶',
     alt: '铜版蚀刻双燕与山茶丝带纹样',
     scaleClass: 'scale-[1.30]',
@@ -70,7 +70,7 @@ export const BOOK_PLATES: BookPlateAsset[] = [
     chapters: ['bond'],
   },
   {
-    src: './src/assets/images/plate_tide_moon_1798616761890.jpg',
+    src: './src/assets/images/plate_tide_moon_1798616761890.avif',
     title: '弦月与鹦鹉螺',
     alt: '铜版蚀刻弦月潮汐与鹦鹉螺纹样',
     scaleClass: 'scale-[1.38]',
@@ -78,7 +78,7 @@ export const BOOK_PLATES: BookPlateAsset[] = [
     chapters: ['timing', 'journey'],
   },
   {
-    src: './src/assets/images/plate_feather_ginkgo_1798616761906.jpg',
+    src: './src/assets/images/plate_feather_ginkgo_1798616761906.avif',
     title: '飞羽与银杏',
     alt: '铜版蚀刻飞羽银杏与蒲公英纹样',
     scaleClass: 'scale-[1.28]',
@@ -86,7 +86,7 @@ export const BOOK_PLATES: BookPlateAsset[] = [
     chapters: ['letting'],
   },
   {
-    src: './src/assets/images/plate_ship_polestar_1798616762311.jpg',
+    src: './src/assets/images/plate_ship_polestar_1798616762311.avif',
     title: '帆船与灯塔',
     alt: '铜版蚀刻帆船与灯塔纹样',
     scaleClass: 'scale-[1.38]',
@@ -94,7 +94,7 @@ export const BOOK_PLATES: BookPlateAsset[] = [
     chapters: ['journey'],
   },
   {
-    src: './src/assets/images/plate_mirror_lotus_1798616762308.jpg',
+    src: './src/assets/images/plate_mirror_lotus_1798616762308.avif',
     title: '古镜与睡莲',
     alt: '铜版蚀刻古镜涟漪与睡莲纹样',
     scaleClass: 'scale-[1.38]',
@@ -102,7 +102,7 @@ export const BOOK_PLATES: BookPlateAsset[] = [
     chapters: ['reflection'],
   },
   {
-    src: './src/assets/images/plate_sundial_ivy_1798616999672.jpg',
+    src: './src/assets/images/plate_sundial_ivy_1798616999672.avif',
     title: '日晷与常春藤',
     alt: '铜版蚀刻日晷与常春藤纹样',
     scaleClass: 'scale-[1.36]',
@@ -110,7 +110,7 @@ export const BOOK_PLATES: BookPlateAsset[] = [
     chapters: ['timing'],
   },
   {
-    src: './src/assets/images/plate_plum_magpie_1798616999355.jpg',
+    src: './src/assets/images/plate_plum_magpie_1798616999355.avif',
     title: '喜鹊与梅枝',
     alt: '铜版蚀刻喜鹊与梅枝纹样',
     scaleClass: 'scale-[1.38]',
@@ -118,7 +118,7 @@ export const BOOK_PLATES: BookPlateAsset[] = [
     chapters: ['bond', 'journey'],
   },
   {
-    src: './src/assets/images/plate_ink_scroll_1798616999693.jpg',
+    src: './src/assets/images/plate_ink_scroll_1798616999693.avif',
     title: '竹简与毛笔',
     alt: '铜版蚀刻竹简毛笔与砚台纹样',
     scaleClass: 'scale-[1.24]',
@@ -126,7 +126,7 @@ export const BOOK_PLATES: BookPlateAsset[] = [
     chapters: ['choice', 'reflection'],
   },
   {
-    src: './src/assets/images/plate_mountain_pine_1798616999230.jpg',
+    src: './src/assets/images/plate_mountain_pine_1798616999230.avif',
     title: '松与山',
     alt: '铜版蚀刻松与山纹样',
     scaleClass: 'scale-[1.32]',
@@ -134,7 +134,7 @@ export const BOOK_PLATES: BookPlateAsset[] = [
     chapters: ['letting', 'journey'],
   },
   {
-    src: './src/assets/images/plate_lyre_breeze_1798616998518.jpg',
+    src: './src/assets/images/plate_lyre_breeze_1798616998518.avif',
     title: '竖琴与风',
     alt: '铜版蚀刻竖琴与风纹样',
     scaleClass: 'scale-[1.34]',
@@ -142,7 +142,7 @@ export const BOOK_PLATES: BookPlateAsset[] = [
     chapters: ['bond', 'reflection'],
   },
   {
-    src: './src/assets/images/plate_hearth_rain_1798617000185.jpg',
+    src: './src/assets/images/plate_hearth_rain_1798617000185.avif',
     title: '茶盏与雨',
     alt: '铜版蚀刻檐下烛灯茶盏与雨纹样',
     scaleClass: 'scale-[1.24]',
@@ -274,9 +274,44 @@ export function resolvePlateAsset(
 // Retain preloaded Image objects in memory so decoded bitmaps stay hot for instant page flips
 const preloadedCache = new Map<string, HTMLImageElement>();
 
+interface NetworkConnectionLike {
+  saveData?: boolean;
+  effectiveType?: string;
+}
+
 /**
- * Eagerly preloads and decodes one or all copperplate engraving images
- * so flipping pages never flashes blank or waits on first-time network fetches.
+ * Detects user Save-Data preference or slow 2G connections so background
+ * plate preloading can be skipped cleanly.
+ */
+export function shouldSaveData(
+  connection: NetworkConnectionLike | undefined =
+    typeof navigator !== 'undefined'
+      ? (navigator as Navigator & { connection?: NetworkConnectionLike }).connection
+      : undefined,
+): boolean {
+  if (!connection) return false;
+  if (connection.saveData) return true;
+  return connection.effectiveType === 'slow-2g' || connection.effectiveType === '2g';
+}
+
+/**
+ * Returns the current copperplate src followed by plates sharing at least one chapter family.
+ */
+export function getRelatedPlateSrcs(currentPlate: BookPlateAsset): string[] {
+  const family = new Set(currentPlate.chapters);
+  const srcs = new Set<string>([currentPlate.src]);
+  for (const plate of BOOK_PLATES) {
+    if (plate.src === currentPlate.src) continue;
+    if (plate.chapters.some((ch) => family.has(ch))) {
+      srcs.add(plate.src);
+    }
+  }
+  return Array.from(srcs);
+}
+
+/**
+ * Eagerly preloads and decodes a copperplate engraving image so flipping
+ * pages never flashes blank or waits on first-time network fetches.
  */
 export function preloadPlateSrc(src: string): void {
   if (typeof window === 'undefined' || !src || preloadedCache.has(src)) return;
@@ -290,7 +325,16 @@ export function preloadPlateSrc(src: string): void {
   preloadedCache.set(src, img);
 }
 
+/**
+ * Preloads only the current plate and its same-chapter family during idle time,
+ * skipping background fetches when Save-Data or slow 2G is active.
+ */
+export function preloadRelatedPlates(currentPlate: BookPlateAsset): void {
+  if (typeof window === 'undefined' || shouldSaveData()) return;
+  getRelatedPlateSrcs(currentPlate).forEach((src) => preloadPlateSrc(src));
+}
+
 export function preloadAllBookPlates(): void {
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined' || shouldSaveData()) return;
   BOOK_PLATES.forEach((plate) => preloadPlateSrc(plate.src));
 }

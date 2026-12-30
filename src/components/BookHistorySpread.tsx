@@ -17,7 +17,7 @@ import {
 import { BurningPageOverlay } from './BurningPageOverlay';
 import { CelestialAstrolabe } from './CelestialAstrolabe';
 
-const EMPTY_PLATE_SRC = './src/assets/images/oracle_plate_sun_1798557575233.jpg';
+const EMPTY_PLATE_SRC = './src/assets/images/oracle_plate_sun_1798557575233.avif';
 
 interface ActiveBurnState {
   key: number;

@@ -20,6 +20,7 @@ import {
   buildPageStackShadow,
   computeBookGeometry,
   computeIntermediatePages,
+  computeReadingProgressPercent,
   LEAF_ANIM_MS,
   type FlipPlan,
 } from '../utils/bookPhysics';
@@ -32,8 +33,8 @@ import {
   toChineseUppercaseNumber,
 } from '../utils/oracle';
 import {
-  preloadAllBookPlates,
   preloadPlateSrc,
+  preloadRelatedPlates,
   resolvePlateAsset,
 } from '../utils/plates';
 import { BookAboutSpread } from './BookAboutSpread';
@@ -42,7 +43,7 @@ import { BookIndexSpread } from './BookIndexSpread';
 import { BrandedQuestionInput } from './BrandedQuestionInput';
 import { CelestialAstrolabe } from './CelestialAstrolabe';
 
-const BOOK_COVER_SRC = './src/assets/images/tome_leather_cover_1798561316919.jpg';
+const BOOK_COVER_SRC = './src/assets/images/tome_leather_cover_1798561316919.avif';
 const COVER_IMG_W = 896;
 const COVER_IMG_H = 1200;
 const COVER_MEDALLION_X = 0.5178; // 463.9 / 896 measured from embossed leather circle
@@ -151,13 +152,40 @@ function CoverFaceContent({
   const [metrics, setMetrics] = useState<CoverLayoutMetrics | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
-  // Live clock refreshing Ganzhi date, lunar phase, pointers, and 60s outer cursor
+  // Live clock refreshing Ganzhi date, lunar phase, pointers, and 60s outer cursor.
+  // Pauses when the cover is hidden behind open pages, the tab is hidden, or reduced-motion is preferred.
   useEffect(() => {
-    const id = window.setInterval(() => {
-      setNowMs(Date.now());
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, []);
+    const reducedMq =
+      typeof window !== 'undefined' ? window.matchMedia?.('(prefers-reduced-motion: reduce)') : null;
+    let timerId: number | null = null;
+
+    const stopTimer = () => {
+      if (timerId !== null) {
+        window.clearInterval(timerId);
+        timerId = null;
+      }
+    };
+
+    const syncNow = () => setNowMs(Date.now());
+
+    const startIfActive = () => {
+      stopTimer();
+      if (disabled || document.hidden) return;
+      syncNow();
+      const intervalMs = reducedMq?.matches ? 60_000 : 1000;
+      timerId = window.setInterval(syncNow, intervalMs);
+    };
+
+    startIfActive();
+    document.addEventListener('visibilitychange', startIfActive);
+    reducedMq?.addEventListener?.('change', startIfActive);
+
+    return () => {
+      stopTimer();
+      document.removeEventListener('visibilitychange', startIfActive);
+      reducedMq?.removeEventListener?.('change', startIfActive);
+    };
+  }, [disabled]);
 
   // Lock cover image medallion center (51.78%, 49.84%) directly to (50%, 50%) at all aspect ratios
   useLayoutEffect(() => {
@@ -478,23 +506,20 @@ export function InteractiveBook({
   );
   const plateFailed = Boolean(plateImgErrors[plateAsset.src]);
 
-  // Eagerly decode the current plate immediately and warm all 17 engravings during idle time
+  // Eagerly decode the current plate immediately and warm only its same-chapter family during idle time
   useEffect(() => {
     preloadPlateSrc(plateAsset.src);
-  }, [plateAsset.src]);
-
-  useEffect(() => {
     const win = window as Window & {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
       cancelIdleCallback?: (id: number) => void;
     };
     if (typeof win.requestIdleCallback === 'function') {
-      const id = win.requestIdleCallback(() => preloadAllBookPlates(), { timeout: 1200 });
+      const id = win.requestIdleCallback(() => preloadRelatedPlates(plateAsset), { timeout: 1200 });
       return () => win.cancelIdleCallback?.(id);
     }
-    const timer = window.setTimeout(() => preloadAllBookPlates(), 450);
+    const timer = window.setTimeout(() => preloadRelatedPlates(plateAsset), 450);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [plateAsset]);
   const isBookmarked = Boolean(currentRecord?.isFavorite);
 
   const geometry = computeBookGeometry(virtualPage);
@@ -505,7 +530,9 @@ export function InteractiveBook({
     toPage,
     flipPlan.leafCount,
   );
-  const positionPercent = Math.round(geometry.normalizedRatio * 100);
+  const positionPercent = computeReadingProgressPercent(
+    isTurningAnswer ? toPage : currentRecord?.page ?? virtualPage,
+  );
   const activeGanzhi = getGanzhiDateInfo(currentRecord?.createdAt ?? Date.now());
 
   const ribbonTabs: Array<{ id: SpreadKind | 'toggle'; label: string }> = [

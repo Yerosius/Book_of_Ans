@@ -77,6 +77,15 @@ export function computeBookGeometry(virtualPage: number): BookGeometry {
   };
 }
 
+/**
+ * Computes exact reading progress percentage across the actual answer book pages
+ * (BOOK_MIN_PAGE..BOOK_MAX_PAGE => 0..100) without the paper-stack thickness clamp.
+ */
+export function computeReadingProgressPercent(page: number): number {
+  const clamped = clampNumber(page, BOOK_MIN_PAGE, BOOK_MAX_PAGE);
+  return Math.round(((clamped - BOOK_MIN_PAGE) / (BOOK_MAX_PAGE - BOOK_MIN_PAGE)) * 100);
+}
+
 export const COVER_ANIM_MS = 720;
 export const LEAF_ANIM_MS = 540;
 
