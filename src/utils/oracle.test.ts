@@ -194,7 +194,7 @@ test('OMEN_CATALOG_GROUPS lists all 176 unique omens with zero duplicates or omi
   }
 });
 
-test('formatNoteTimestamp and buildShareText include concise Ganzhi note time', async () => {
+test('formatNoteTimestamp and buildShareText include full Ganzhi year-month-day-hour note time', async () => {
   const { formatNoteTimestamp } = await import('./oracle');
   const readingTime = new Date(2026, 11, 29, 9, 5).getTime();
   const sameYearNote = new Date(2026, 11, 30, 14, 20).getTime();
@@ -202,8 +202,8 @@ test('formatNoteTimestamp and buildShareText include concise Ganzhi note time', 
 
   const sameYearText = formatNoteTimestamp(sameYearNote, readingTime);
   const nextYearText = formatNoteTimestamp(nextYearNote, readingTime);
-  assert.doesNotMatch(sameYearText, /年/);
-  assert.match(nextYearText, /年/);
+  assert.match(sameYearText, /^丙午年 /);
+  assert.match(nextYearText, /^丁未年 /);
 
   const rec = {
     ...createReadingRecord(ORACLE_ANSWERS[0], '要等吗？', false, readingTime),
@@ -211,5 +211,5 @@ test('formatNoteTimestamp and buildShareText include concise Ganzhi note time', 
     noteUpdatedAt: sameYearNote,
   };
   const shared = buildShareText(rec);
-  assert.match(shared, /注：后来果然如此（.+ 记）/);
+  assert.match(shared, /注：后来果然如此（丙午年 .+ 记）/);
 });

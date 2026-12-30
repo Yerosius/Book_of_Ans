@@ -399,20 +399,13 @@ export function formatChineseDate(timestamp: number): string {
 }
 
 /**
- * Formats a concise Ganzhi timestamp for marginalia, showing the year pillar only
- * when the note was written in a different Ganzhi year than the original reading.
+ * Formats the full Ganzhi timestamp (year, month, day, hour) for marginalia notes.
  */
 export function formatNoteTimestamp(
   noteUpdatedAt: number,
-  readingCreatedAt?: number,
+  _readingCreatedAt?: number,
 ): string {
-  const noteInfo = getGanzhiDateInfo(noteUpdatedAt);
-  const readingInfo =
-    readingCreatedAt !== undefined ? getGanzhiDateInfo(readingCreatedAt) : null;
-  if (readingInfo && readingInfo.yearStr === noteInfo.yearStr) {
-    return `${noteInfo.monthStr} ${noteInfo.dayStr} ${noteInfo.hourStr}`;
-  }
-  return noteInfo.fullText;
+  return getGanzhiDateInfo(noteUpdatedAt).fullText;
 }
 
 export function formatPageNumber(page: number): string {

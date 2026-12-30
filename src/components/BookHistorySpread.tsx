@@ -261,8 +261,8 @@ export function BookHistorySpread({
           </span>
         </div>
 
-        <div className="my-3 flex min-h-0 flex-1 flex-col [@media(max-height:540px)]:my-2">
-          <div className="mb-2.5 flex items-center justify-between gap-2">
+        <div className="my-3 flex min-h-0 flex-1 flex-col [@media(max-height:540px)]:my-1.5">
+          <div className="mb-2.5 flex shrink-0 items-center justify-between gap-2 [@media(max-height:540px)]:mb-1.5">
             <div className="inline-flex items-center gap-1 rounded-xl border border-[#8d6833]/22 bg-[#fbf7ee]/65 p-0.5 text-xs dark:border-[#d7b982]/20 dark:bg-transparent">
               <button
                 type="button"
@@ -314,31 +314,37 @@ export function BookHistorySpread({
           </p>
 
           {visibleRecords.length === 0 ? (
-            <div className="my-auto flex flex-col items-center justify-center py-2 text-center [@media(max-height:540px)]:py-1">
-              <div
-                aria-hidden="true"
-                className="portrait-medallion-wrap relative my-3 mb-7 flex shrink-0 items-center justify-center [@media(max-height:540px)]:my-1 [@media(max-height:540px)]:mb-3"
-              >
-                <CelestialAstrolabe
-                  activeBranchIdx={rightAstrolabeGanzhi.hourBranchIdx}
-                  lunarPhaseIdx={rightAstrolabeGanzhi.lunarPhaseIdx}
-                  solarDialDeg={rightAstrolabeGanzhi.branchDialAngleDeg}
-                  eclipticLonDeg={rightAstrolabeGanzhi.solarLongitudeDeg}
-                  variant="medallion"
-                  className="portrait-medallion-ring pointer-events-none absolute top-1/2 left-1/2 h-[15.25rem] w-[15.25rem] -translate-x-1/2 -translate-y-1/2 text-[#8d744a]/38 dark:text-[#b4c6e6]/34 [@media(max-height:540px)]:h-[7.75rem] [@media(max-height:540px)]:w-[7.75rem]"
-                />
-                <div className="bookplate-frame book-plate-medallion !mb-0 relative z-10 flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#8d6833]/20 shadow-[inset_0_1px_10px_rgba(64,44,20,0.04)] dark:border-[#d7b982]/22 dark:shadow-[inset_0_1px_14px_rgba(0,0,0,0.28)]">
-                  <img
-                    src={EMPTY_PLATE_SRC}
-                    alt=""
-                    referrerPolicy="no-referrer"
-                    className="bookplate-etching h-full w-full scale-[1.48] object-cover opacity-52 dark:opacity-55"
+            <div className="paper-scroll flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto text-center">
+              <div className="my-auto flex w-full flex-col items-center py-2 [@media(max-height:540px)]:py-0.5">
+                <div
+                  aria-hidden="true"
+                  className="history-empty-stage portrait-medallion-wrap relative my-3 mb-7 flex shrink-0 items-center justify-center [@media(max-height:540px)]:my-1 [@media(max-height:540px)]:mb-3"
+                >
+                  <CelestialAstrolabe
+                    activeBranchIdx={rightAstrolabeGanzhi.hourBranchIdx}
+                    lunarPhaseIdx={rightAstrolabeGanzhi.lunarPhaseIdx}
+                    solarDialDeg={rightAstrolabeGanzhi.branchDialAngleDeg}
+                    eclipticLonDeg={rightAstrolabeGanzhi.solarLongitudeDeg}
+                    variant="medallion"
+                    className="history-empty-ring portrait-medallion-ring pointer-events-none absolute top-1/2 left-1/2 h-[15.25rem] w-[15.25rem] -translate-x-1/2 -translate-y-1/2 text-[#8d744a]/38 dark:text-[#b4c6e6]/34 [@media(max-height:540px)]:h-[7.75rem] [@media(max-height:540px)]:w-[7.75rem]"
                   />
+                  <div className="history-empty-medallion bookplate-frame book-plate-medallion !mb-0 relative z-10 flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#8d6833]/20 shadow-[inset_0_1px_10px_rgba(64,44,20,0.04)] dark:border-[#d7b982]/22 dark:shadow-[inset_0_1px_14px_rgba(0,0,0,0.28)]">
+                    <img
+                      src={EMPTY_PLATE_SRC}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                      className="bookplate-etching h-full w-full scale-[1.48] object-cover opacity-52 dark:opacity-55"
+                    />
+                  </div>
                 </div>
+                <p className="text-xs tracking-wider text-[#5c5043] dark:text-[#98a2b4]">
+                  {records.length === 0
+                    ? '还没有翻过书页。'
+                    : favoritesOnly && !query.trim()
+                      ? '还没有加过书签。'
+                      : '没有找到匹配的记录。'}
+                </p>
               </div>
-              <p className="text-xs tracking-wider text-[#5c5043] dark:text-[#98a2b4]">
-                {records.length === 0 ? '还没有翻过书页。' : '没有找到匹配的记录。'}
-              </p>
             </div>
           ) : (
             <ul aria-label="历史记录列表" className="paper-scroll min-h-0 flex-1 space-y-0.5 overflow-y-auto pr-1">
@@ -470,7 +476,7 @@ export function BookHistorySpread({
           ) : null}
         </div>
 
-        <div className="paper-scroll relative z-10 my-3 flex min-h-0 flex-1 flex-col overflow-y-auto text-center">
+        <div className="paper-scroll relative z-10 my-3 flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto text-center [@media(max-height:540px)]:my-1.5">
           <div className="my-auto flex w-full flex-col items-center">
           {activeRecord ? (
             <div className="reveal-ink flex w-full max-w-sm flex-col items-center">
@@ -499,17 +505,17 @@ export function BookHistorySpread({
               })() : null}
             </div>
           ) : (
-            <div className="flex flex-col items-center gap-2">
-              <div className="portrait-medallion-wrap relative my-3 mb-7 flex shrink-0 items-center justify-center [@media(max-height:540px)]:my-1 [@media(max-height:540px)]:mb-3">
+            <div className="flex flex-col items-center gap-2 [@media(max-height:540px)]:gap-1">
+              <div className="history-empty-stage portrait-medallion-wrap relative my-3 mb-7 flex shrink-0 items-center justify-center [@media(max-height:540px)]:my-1 [@media(max-height:540px)]:mb-3">
                 <CelestialAstrolabe
                   activeBranchIdx={rightAstrolabeGanzhi.hourBranchIdx}
                   lunarPhaseIdx={rightAstrolabeGanzhi.lunarPhaseIdx}
                   solarDialDeg={rightAstrolabeGanzhi.branchDialAngleDeg}
                   eclipticLonDeg={rightAstrolabeGanzhi.solarLongitudeDeg}
                   variant="medallion"
-                  className="portrait-medallion-ring pointer-events-none absolute top-1/2 left-1/2 h-[15.25rem] w-[15.25rem] -translate-x-1/2 -translate-y-1/2 text-[#8d744a]/38 dark:text-[#b4c6e6]/34 [@media(max-height:540px)]:h-[7.75rem] [@media(max-height:540px)]:w-[7.75rem]"
+                  className="history-empty-ring portrait-medallion-ring pointer-events-none absolute top-1/2 left-1/2 h-[15.25rem] w-[15.25rem] -translate-x-1/2 -translate-y-1/2 text-[#8d744a]/38 dark:text-[#b4c6e6]/34 [@media(max-height:540px)]:h-[7.75rem] [@media(max-height:540px)]:w-[7.75rem]"
                 />
-                <div className="bookplate-frame book-plate-medallion !mb-0 relative z-10 flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#8d6833]/20 shadow-[inset_0_1px_10px_rgba(64,44,20,0.04)] dark:border-[#d7b982]/22 dark:shadow-[inset_0_1px_14px_rgba(0,0,0,0.28)]">
+                <div className="history-empty-medallion bookplate-frame book-plate-medallion !mb-0 relative z-10 flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#8d6833]/20 shadow-[inset_0_1px_10px_rgba(64,44,20,0.04)] dark:border-[#d7b982]/22 dark:shadow-[inset_0_1px_14px_rgba(0,0,0,0.28)]">
                   <img
                     src={EMPTY_PLATE_SRC}
                     alt="铜版蚀刻星盘占位纹样"
@@ -521,7 +527,7 @@ export function BookHistorySpread({
               <p className="font-oracle text-base tracking-widest text-[#4a4138] dark:text-[#d6d0c4] [@media(max-height:540px)]:text-sm">
                 当前无记录
               </p>
-              <p className="max-w-[220px] text-xs leading-relaxed text-[#7c7060] dark:text-[#8993a6]">
+              <p className="max-w-[220px] text-xs leading-relaxed text-[#7c7060] dark:text-[#8993a6] [@media(max-height:540px)]:text-[11px]">
                 合卷写下心中之问，或轻点{isPortrait ? '下方' : '右侧'}书签翻开一页。
               </p>
             </div>
