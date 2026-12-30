@@ -34,8 +34,8 @@ function ChapterRow({
       }`}
     >
       <div className="min-w-0">
-        <div className="flex items-center gap-2 text-[11px] text-[#7c7060] dark:text-[#98a2b4]">
-          <span className="tracking-widest text-[#8d6833] dark:text-[#d7b982]">卷 {numeral}</span>
+        <div className="flex items-center gap-2 text-[11px] text-[#5c5043] dark:text-[#98a2b4]">
+          <span className="tracking-widest text-[#735222] dark:text-[#d7b982]">卷 {numeral}</span>
           <span aria-hidden="true">·</span>
           <span>{toChineseUppercaseNumber(count)} 则</span>
         </div>
@@ -69,9 +69,9 @@ export function BookIndexSpread({
         aria-label="目录左页"
         className="paper-page-left book-page-pad flex h-full min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-l-[12px] text-[#231d17] dark:text-[#ece6d9]"
       >
-        <div className="book-bar-top flex shrink-0 items-center justify-between border-b border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
+        <div className="book-bar-top flex shrink-0 items-center justify-between border-b border-[#231d17]/10 text-xs text-[#5c5043] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
           <span className="tracking-widest">目录</span>
-          <span className="text-[#8d6833] dark:text-[#d7b982]">
+          <span className="text-[#735222] dark:text-[#d7b982]">
             共 {toChineseUppercaseNumber(ORACLE_ANSWERS.length)} 则
           </span>
         </div>

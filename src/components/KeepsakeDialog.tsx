@@ -174,6 +174,7 @@ export function KeepsakeDialog({
 }: KeepsakeDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
   const [selectedThemeId, setSelectedThemeId] = useState<KeepsakeThemeId>(
     isDarkMode ? 'midnight' : 'ivory',
   );
@@ -191,9 +192,15 @@ export function KeepsakeDialog({
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (record) {
-      if (!dialog.open) dialog.showModal();
+      if (!dialog.open) {
+        previousFocusRef.current =
+          document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        dialog.showModal();
+      }
     } else if (dialog.open) {
       dialog.close();
+      previousFocusRef.current?.focus();
+      previousFocusRef.current = null;
     }
   }, [record]);
 
@@ -375,8 +382,13 @@ export function KeepsakeDialog({
       <div className="overflow-hidden rounded-xl border border-[#231d17]/12 shadow-sm dark:border-[#d7b982]/18">
         <canvas
           ref={canvasRef}
+          role="img"
           className="block h-auto w-full"
-          aria-label={`可下载的答案之書签卡预览图（${activeTheme.label}）`}
+          aria-label={
+            record
+              ? `签卡预览（${activeTheme.label}）：${record.isSilentQuestion ? '心中默念之问' : record.question}，答案：${record.answer}`
+              : `可下载的答案之書签卡预览图（${activeTheme.label}）`
+          }
         />
       </div>
 

@@ -34,6 +34,7 @@ export interface ReadingRecord {
   chapterId: ChapterId;
   answer: string;
   note: string;
+  noteUpdatedAt?: number;
   keyword: string;
   omen: string;
   createdAt: number;

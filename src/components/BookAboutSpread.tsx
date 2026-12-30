@@ -1,7 +1,11 @@
+import { useState } from 'react';
 import { Monitor, Moon, Music, Sun, Volume2, VolumeX } from 'lucide-react';
 import { ORACLE_ANSWERS } from '../data/answers';
+import { OMEN_CATALOG_GROUPS } from '../data/omenCatalog';
 import type { ThemePreference } from '../types/oracle';
 import { toChineseUppercaseNumber } from '../utils/oracle';
+import { BOOK_PLATES } from '../utils/plates';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface BookAboutSpreadProps {
   soundEnabled: boolean;
@@ -26,38 +30,98 @@ export function BookAboutSpread({
   onToggleMusic,
   onChangeTheme,
 }: BookAboutSpreadProps) {
+  const [leftTab, setLeftTab] = useState<'colophon' | 'catalog'>('colophon');
+
   return (
     <div className="contents">
-      {/* LEFT PAGE: Colophon */}
+      {/* LEFT PAGE: Colophon / Pure-taxonomy Omen Catalog */}
       <section
         aria-label="关于左页"
         className="paper-page-left book-page-pad flex h-full min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-l-[12px] text-[#231d17] dark:text-[#ece6d9]"
       >
-        <div className="book-bar-top flex shrink-0 items-center justify-between border-b border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
-          <span className="tracking-widest">关于此書</span>
-          <span className="tabular-nums text-[#8d6833] dark:text-[#d7b982]">版权页</span>
-        </div>
-
-        <div className="paper-scroll my-2.5 flex min-h-0 flex-1 flex-col overflow-y-auto pr-1 text-sm leading-[1.78] text-[#3a332a] dark:text-[#cfd5e0] [@media(max-height:540px)]:my-1.5 [@media(max-height:540px)]:text-xs [@media(max-height:540px)]:leading-relaxed">
-          <div className="my-auto w-full space-y-3.5 [@media(max-height:540px)]:space-y-2">
-            <h2 className="font-oracle text-2xl font-semibold tracking-wider text-[#231d17] dark:text-[#f2ede2] [@media(max-height:540px)]:text-lg">
-              答案之書
-            </h2>
-            <p>
-              内页收录卡罗尔·博尔特《解答之書》共{' '}
-              <span className="font-medium text-[#231d17] dark:text-[#f2ede2]">
-                {toChineseUppercaseNumber(ORACLE_ANSWERS.length)}
-              </span>{' '}
-              则答复，按主题重编陆卷，页码与原书对应；每次翻页皆为独立随机抽取，如实还原实体书翻阅之感。
-            </p>
-            <p>
-              在封面写下心中所问或直接点右侧书签「翻开」见答；内页亦可点「再问一题」合卷重问，或点「再翻一页」续占此问。
-            </p>
-            <p className="text-xs leading-relaxed text-[#75695b] dark:text-[#8993a6] [@media(max-height:540px)]:text-[11px]">
-              原著《解答之書》（The Book of Answers）版权归原作者卡罗尔·博尔特（Carol Bolt）及原出版方所有。本页内容仅作个人研习与灵感启发，不构成医疗、法律或财务建议，问卜记录仅保存在当前浏览器本地。
-            </p>
+        <div className="book-bar-top flex shrink-0 items-center justify-between border-b border-[#231d17]/10 text-xs text-[#5c5043] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
+          <span className="tracking-widest">
+            {leftTab === 'colophon' ? '关于此書' : '意象图录'}
+          </span>
+          <div role="tablist" aria-label="关于页切换" className="flex items-center gap-2.5">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={leftTab === 'colophon'}
+              onClick={() => setLeftTab('colophon')}
+              className={`cursor-pointer rounded px-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:focus-visible:ring-[#d7b982] ${
+                leftTab === 'colophon'
+                  ? 'font-medium text-[#735222] dark:text-[#d7b982]'
+                  : 'text-[#5c5043] hover:text-[#231d17] dark:text-[#98a2b4] dark:hover:text-[#f2ede2]'
+              }`}
+            >
+              版权页
+            </button>
+            <span aria-hidden="true" className="opacity-35">/</span>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={leftTab === 'catalog'}
+              onClick={() => setLeftTab('catalog')}
+              className={`cursor-pointer rounded px-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:focus-visible:ring-[#d7b982] ${
+                leftTab === 'catalog'
+                  ? 'font-medium text-[#735222] dark:text-[#d7b982]'
+                  : 'text-[#5c5043] hover:text-[#231d17] dark:text-[#98a2b4] dark:hover:text-[#f2ede2]'
+              }`}
+            >
+              图录
+            </button>
           </div>
         </div>
+
+        {leftTab === 'colophon' ? (
+          <div className="paper-scroll my-2.5 flex min-h-0 flex-1 flex-col overflow-y-auto pr-1 text-sm leading-[1.78] text-[#3a332a] dark:text-[#cfd5e0] [@media(max-height:540px)]:my-1.5 [@media(max-height:540px)]:text-xs [@media(max-height:540px)]:leading-relaxed">
+            <div className="my-auto w-full space-y-3.5 [@media(max-height:540px)]:space-y-2">
+              <h2 className="font-oracle text-2xl font-semibold tracking-wider text-[#231d17] dark:text-[#f2ede2] [@media(max-height:540px)]:text-lg">
+                答案之書
+              </h2>
+              <p>
+                内页收录卡罗尔·博尔特《解答之書》共{' '}
+                <span className="font-medium text-[#231d17] dark:text-[#f2ede2]">
+                  {toChineseUppercaseNumber(ORACLE_ANSWERS.length)}
+                </span>{' '}
+                则答复，按主题重编陆卷，页码与原书对应；每次翻页皆为独立随机抽取，如实还原实体书翻阅之感。
+              </p>
+              <p>
+                在封面写下心中所问或直接点右侧书签「翻开」见答；内页亦可点「再问一题」合卷重问，或点「再翻一页」续占此问。
+              </p>
+              <p className="text-xs leading-relaxed text-[#75695b] dark:text-[#8993a6] [@media(max-height:540px)]:text-[11px]">
+                原著《解答之書》（The Book of Answers）版权归原作者卡罗尔·博尔特（Carol Bolt）及原出版方所有。本页内容仅作个人研习与灵感启发，不构成医疗、法律或财务建议，问卜记录仅保存在当前浏览器本地。
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div
+            data-testid="omen-catalog"
+            className="paper-scroll my-2.5 flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto pr-1.5 text-left [@media(max-height:540px)]:my-1.5 [@media(max-height:540px)]:gap-2.5"
+          >
+            {OMEN_CATALOG_GROUPS.map((group) => (
+              <div key={group.id} className="space-y-1">
+                <p className="flex items-baseline justify-between border-b border-[#231d17]/10 pb-0.5 text-[11px] tracking-[0.16em] text-[#735222] dark:border-[#d7b982]/14 dark:text-[#d7b982]">
+                  <span>{group.title}</span>
+                  <span className="opacity-85">{toChineseUppercaseNumber(group.items.length)}</span>
+                </p>
+                <p className="font-oracle text-[12px] leading-[1.85] tracking-wider text-[#3e352b] dark:text-[#cfd5e0] [@media(max-height:540px)]:text-[11px]">
+                  {group.items.join(' · ')}
+                </p>
+              </div>
+            ))}
+            <div className="space-y-1 pt-1">
+              <p className="flex items-baseline justify-between border-b border-[#231d17]/10 pb-0.5 text-[11px] tracking-[0.16em] text-[#735222] dark:border-[#d7b982]/14 dark:text-[#d7b982]">
+                <span>铜版图目</span>
+                <span className="opacity-85">{toChineseUppercaseNumber(BOOK_PLATES.length)}</span>
+              </p>
+              <p className="font-oracle text-[12px] leading-[1.85] tracking-wider text-[#5b4d3e] dark:text-[#aeb8ca] [@media(max-height:540px)]:text-[11px]">
+                {BOOK_PLATES.map((p) => p.title).join(' · ')}
+              </p>
+            </div>
+          </div>
+        )}
 
         <div className="book-bar-bottom flex shrink-0 items-center justify-between border-t border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#8993a6]">
           <div className="flex items-center gap-2.5">
@@ -184,6 +248,8 @@ export function BookAboutSpread({
               </button>
             </div>
           </div>
+
+          <PWAInstallButton />
           </div>
         </div>
 

@@ -34,6 +34,42 @@ body {
   font-family: var(--font-serif);
 }
 
+/* Accessible skip link hidden visually until keyboard focus (EN 301 549 / WCAG 2.4.1) */
+.skip-link {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 100;
+  transform: translateY(-200%);
+  border-radius: 0.75rem;
+  border: 1px solid #d9bb87;
+  background-color: #162336;
+  color: #f8f0dc;
+  padding: 0.55rem 1rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  transition: transform 150ms ease;
+}
+
+.skip-link:focus,
+.skip-link:focus-visible {
+  transform: translateY(0);
+  outline: 2px solid #f0cf8b;
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: 2px !important;
+  }
+}
+
 /* Deep nocturnal desk vignette anchoring the scene so off-screen upper-left candlelight carries the warmth */
 .desk-ambient-halo {
   background:
@@ -157,6 +193,12 @@ body {
       rgba(54, 38, 22, 0.28) 100%
     ),
     radial-gradient(circle at 38% 28%, rgba(255, 252, 246, 0.72), transparent 62%);
+  filter: sepia(calc(var(--book-patina, 0) * 0.13));
+  box-shadow:
+    inset calc(var(--book-patina, 0) * 14px) 0 calc(var(--book-patina, 0) * 28px)
+      rgba(96, 66, 28, calc(var(--book-patina, 0) * 0.16)),
+    inset 0 0 calc(var(--book-patina, 0) * 44px)
+      rgba(128, 88, 36, calc(var(--book-patina, 0) * 0.12));
 }
 
 .paper-page-right {
@@ -171,6 +213,12 @@ body {
       rgba(54, 38, 22, 0.28) 100%
     ),
     radial-gradient(circle at 62% 28%, rgba(255, 252, 246, 0.72), transparent 62%);
+  filter: sepia(calc(var(--book-patina, 0) * 0.13));
+  box-shadow:
+    inset calc(var(--book-patina, 0) * -14px) 0 calc(var(--book-patina, 0) * 28px)
+      rgba(96, 66, 28, calc(var(--book-patina, 0) * 0.16)),
+    inset 0 0 calc(var(--book-patina, 0) * 44px)
+      rgba(128, 88, 36, calc(var(--book-patina, 0) * 0.12));
 }
 
 /* Curved midnight archival slate-navy cotton pages (DARK mode night reading) */
@@ -186,6 +234,12 @@ body {
       rgba(3, 5, 10, 0.68) 100%
     ),
     radial-gradient(circle at 36% 26%, rgba(215, 185, 130, 0.065), transparent 62%);
+  filter: none;
+  box-shadow:
+    inset calc(var(--book-patina, 0) * 16px) 0 calc(var(--book-patina, 0) * 32px)
+      rgba(4, 6, 10, calc(var(--book-patina, 0) * 0.32)),
+    inset 0 0 calc(var(--book-patina, 0) * 42px)
+      rgba(182, 138, 72, calc(var(--book-patina, 0) * 0.07));
 }
 
 .dark .paper-page-right {
@@ -200,6 +254,32 @@ body {
       rgba(3, 5, 10, 0.68) 100%
     ),
     radial-gradient(circle at 64% 26%, rgba(215, 185, 130, 0.065), transparent 62%);
+  filter: none;
+  box-shadow:
+    inset calc(var(--book-patina, 0) * -16px) 0 calc(var(--book-patina, 0) * 32px)
+      rgba(4, 6, 10, calc(var(--book-patina, 0) * 0.32)),
+    inset 0 0 calc(var(--book-patina, 0) * 42px)
+      rgba(182, 138, 72, calc(var(--book-patina, 0) * 0.07));
+}
+
+/* Faint lingering ember warmth on the closed cover right after closing a reading */
+.cover-afterglow {
+  background: radial-gradient(
+    ellipse 64% 44% at 50% 54%,
+    rgba(242, 186, 98, 0.2) 0%,
+    rgba(204, 136, 56, 0.09) 42%,
+    transparent 78%
+  );
+  animation: afterglow-settle 6s ease-out forwards;
+}
+
+@keyframes afterglow-settle {
+  0% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0.18;
+  }
 }
 
 /* Responsive gate: portrait phones show the closed leather cover with an engraved rotate prompt (no input/tabs) */
@@ -1017,6 +1097,7 @@ body {
   .spine-silk-ribbon-foreground,
   .spine-silk-ribbon-foreground-in,
   .bookmark-icon-pop,
+  .cover-afterglow,
   .ribbon-tab {
     animation: none !important;
     transition: none !important;

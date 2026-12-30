@@ -17,6 +17,8 @@ interface BrandedGlyph {
 interface BrandedQuestionInputProps {
   value: string;
   disabled: boolean;
+  errorId?: string;
+  invalid?: boolean;
   onChange: (value: string) => void;
   onSubmit: () => void;
 }
@@ -150,6 +152,8 @@ const CANVAS_PAD_BOTTOM = 28;
 export function BrandedQuestionInput({
   value,
   disabled,
+  errorId,
+  invalid = false,
   onChange,
   onSubmit,
 }: BrandedQuestionInputProps) {
@@ -506,6 +510,8 @@ export function BrandedQuestionInput({
               }
             }}
             aria-label="写下你的问题"
+            aria-invalid={invalid || undefined}
+            aria-describedby={invalid && errorId ? errorId : undefined}
             className="col-start-1 row-start-1 z-20 w-full self-center resize-none overflow-hidden whitespace-pre-wrap break-words bg-transparent px-10 py-2 text-center font-oracle text-[18px] leading-[1.7] tracking-[0.06em] text-transparent caret-[#f2cf84] selection:bg-[#d6a85c]/30 selection:text-transparent focus:outline-none disabled:cursor-not-allowed"
           />
 
@@ -517,8 +523,8 @@ export function BrandedQuestionInput({
               onClick={handleClearInput}
               aria-label="清空输入"
               title="清空输入"
-              className={`inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[#d8b778]/80 drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)] transition-all duration-200 hover:bg-[#d7b982]/14 hover:text-[#faebc5] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#e6c47e] active:scale-90 disabled:cursor-default ${
-                value.length > 0 ? 'opacity-90' : 'pointer-events-none opacity-22'
+              className={`inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[#e2c48a]/90 drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)] transition-all duration-200 hover:bg-[#d7b982]/14 hover:text-[#faebc5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0cf8b] focus-visible:ring-offset-1 focus-visible:ring-offset-[#162336] active:scale-90 disabled:cursor-default ${
+                value.length > 0 ? 'opacity-95' : 'pointer-events-none opacity-25'
               }`}
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -530,7 +536,7 @@ export function BrandedQuestionInput({
               onClick={handleRollQuestion}
               aria-label="清空并随机填入问题"
               title="清空并随机填入问题"
-              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full drop-shadow-[0_2px_7px_rgba(0,0,0,0.82)] transition-all duration-200 hover:scale-105 hover:drop-shadow-[0_0_9px_rgba(244,204,122,0.6)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#e6c47e] active:scale-90 disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full drop-shadow-[0_2px_7px_rgba(0,0,0,0.82)] transition-all duration-200 hover:scale-105 hover:drop-shadow-[0_0_9px_rgba(244,204,122,0.6)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0cf8b] focus-visible:ring-offset-1 focus-visible:ring-offset-[#162336] active:scale-90 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <GoldenDie3D turns={diceTurns} />
             </button>

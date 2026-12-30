@@ -1,8 +1,43 @@
 import type { ChapterId, OracleAnswer, ReadingRecord } from '../types/oracle';
 
 export const HISTORY_STORAGE_KEY = 'book_of_answers_history_v1';
+export const USAGE_COUNT_STORAGE_KEY = 'book_of_answers_usage_v1';
 export const MAX_QUESTION_LENGTH = 120;
 export const MAX_HISTORY_RECORDS = 100;
+
+export function computePatinaLevel(usageCount: number): number {
+  const safe = Math.max(0, Math.floor(usageCount));
+  if (safe === 0) return 0;
+  return Math.min(1, Number((1 - Math.exp(-safe / 42)).toFixed(4)));
+}
+
+export function loadUsageCountFromStorage(
+  storage: Pick<Storage, 'getItem'>,
+  fallbackCount: number = 0,
+): number {
+  try {
+    const raw = storage.getItem(USAGE_COUNT_STORAGE_KEY);
+    if (raw === null) return Math.max(0, Math.floor(fallbackCount));
+    const parsed = Number.parseInt(raw, 10);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      return Math.max(0, Math.floor(fallbackCount));
+    }
+    return Math.max(parsed, Math.floor(fallbackCount));
+  } catch {
+    return Math.max(0, Math.floor(fallbackCount));
+  }
+}
+
+export function saveUsageCountToStorage(
+  storage: Pick<Storage, 'setItem'>,
+  count: number,
+): void {
+  try {
+    storage.setItem(USAGE_COUNT_STORAGE_KEY, String(Math.max(0, Math.floor(count))));
+  } catch {
+    // Ignore storage failures
+  }
+}
 
 export const PRESET_QUESTIONS: readonly string[] = [
   '我此刻应该继续坚持吗？',
@@ -90,9 +125,53 @@ export function validateQuestion(raw: string): QuestionValidationResult {
   return { valid: true, trimmed, error: null };
 }
 
+const TOPIC_KEYWORDS: ReadonlyArray<{ chapterId: ChapterId; pattern: RegExp }> = [
+  {
+    chapterId: 'bond',
+    pattern: /他|她|爱|喜欢|关系|感情|分手|复合|朋友|家人|伴侣|婚姻|恋爱|相处|想念|原谅|信任|联系|回复|在乎/,
+  },
+  {
+    chapterId: 'letting',
+    pattern: /放下|放弃|离开|结束|舍得|执念|后悔|过去|遗憾|忘记|割舍|止损|失去|得失|解脱|放不下/,
+  },
+  {
+    chapterId: 'timing',
+    pattern: /何时|什么时候|多久|等待|再等|现在|时机|机会|转机|今年|明年|明天|迟|早|赶得上|来得及|耐心/,
+  },
+  {
+    chapterId: 'journey',
+    pattern: /工作|辞职|跳槽|转行|创业|钱|财富|收入|投资|搬家|出国|旅行|远行|考试|升学|机遇|城市|新方向|搬/,
+  },
+  {
+    chapterId: 'choice',
+    pattern: /应该|该不该|要不要|选择|决定|答应|接受|拒绝|主动|表白|坚持|去做|买|签|还是|选哪个/,
+  },
+  {
+    chapterId: 'reflection',
+    pattern: /焦虑|迷茫|意义|为什么|自己|内心|开心|害怕|担心|压力|孤独|状态|专注|成长|直觉|真假|冷静/,
+  },
+];
+
+export function detectTopicChapter(questionText: string): ChapterId | null {
+  const normalized = questionText.trim();
+  if (!normalized) return null;
+  let bestChapter: ChapterId | null = null;
+  let bestHits = 0;
+  for (const entry of TOPIC_KEYWORDS) {
+    const matches = normalized.match(new RegExp(entry.pattern.source, 'g'));
+    const count = matches ? matches.length : 0;
+    if (count > bestHits) {
+      bestHits = count;
+      bestChapter = entry.chapterId;
+    }
+  }
+  return bestChapter;
+}
+
 export interface PickOptions {
   chapterId?: ChapterId | null;
   excludeIds?: string[];
+  questionText?: string;
   randomFn?: () => number;
 }
 
@@ -112,7 +191,12 @@ export function pickOracleAnswer(
   if (answers.length === 0) {
     throw new Error('Oracle corpus is empty');
   }
-  const { chapterId = null, excludeIds = [], randomFn = defaultRandom } = options;
+  const {
+    chapterId = null,
+    excludeIds = [],
+    questionText = '',
+    randomFn = defaultRandom,
+  } = options;
 
   const scoped = chapterId
     ? answers.filter((item) => item.chapterId === chapterId)
@@ -125,6 +209,22 @@ export function pickOracleAnswer(
 
   const rawRand = randomFn();
   const clamped = Math.min(Math.max(rawRand, 0), 0.9999999);
+
+  // Light soft-weighting when no explicit chapter is selected so the book gently "hears" the question
+  const boostedChapter = !chapterId && questionText ? detectTopicChapter(questionText) : null;
+  if (boostedChapter && finalPool.some((item) => item.chapterId === boostedChapter)) {
+    let totalWeight = 0;
+    for (const item of finalPool) {
+      totalWeight += item.chapterId === boostedChapter ? 2 : 1;
+    }
+    let threshold = clamped * totalWeight;
+    for (const item of finalPool) {
+      threshold -= item.chapterId === boostedChapter ? 2 : 1;
+      if (threshold < 0) return item;
+    }
+    return finalPool[finalPool.length - 1];
+  }
+
   const index = Math.floor(clamped * finalPool.length);
   return finalPool[index];
 }
@@ -298,6 +398,23 @@ export function formatChineseDate(timestamp: number): string {
   return getGanzhiDateInfo(timestamp).fullText;
 }
 
+/**
+ * Formats a concise Ganzhi timestamp for marginalia, showing the year pillar only
+ * when the note was written in a different Ganzhi year than the original reading.
+ */
+export function formatNoteTimestamp(
+  noteUpdatedAt: number,
+  readingCreatedAt?: number,
+): string {
+  const noteInfo = getGanzhiDateInfo(noteUpdatedAt);
+  const readingInfo =
+    readingCreatedAt !== undefined ? getGanzhiDateInfo(readingCreatedAt) : null;
+  if (readingInfo && readingInfo.yearStr === noteInfo.yearStr) {
+    return `${noteInfo.monthStr} ${noteInfo.dayStr} ${noteInfo.hourStr}`;
+  }
+  return noteInfo.fullText;
+}
+
 export function formatPageNumber(page: number): string {
   return `籤 · ${toChineseUppercaseNumber(page > 0 ? page : 1)}`;
 }
@@ -317,7 +434,10 @@ export function buildShareText(record: ReadingRecord): string {
     `「${record.answer}」`,
   ];
   if (record.note) {
-    lines.push(`注：${record.note}`);
+    const timeSuffix = record.noteUpdatedAt
+      ? `（${formatNoteTimestamp(record.noteUpdatedAt, record.createdAt)} 记）`
+      : '';
+    lines.push(`注：${record.note}${timeSuffix}`);
   }
   lines.push(
     '',

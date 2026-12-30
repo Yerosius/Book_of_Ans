@@ -145,3 +145,71 @@ test('pickRandomQuestion selects from PRESET_QUESTIONS and avoids current questi
   assert.notEqual(picked, first);
   assert.equal(picked, PRESET_QUESTIONS[1]);
 });
+
+test('computePatinaLevel scales monotonically within [0, 1]', async () => {
+  const { computePatinaLevel } = await import('./oracle');
+  assert.equal(computePatinaLevel(0), 0);
+  const p10 = computePatinaLevel(10);
+  const p50 = computePatinaLevel(50);
+  const p200 = computePatinaLevel(200);
+  assert.ok(p10 > 0 && p10 < p50 && p50 < p200 && p200 <= 1);
+});
+
+test('detectTopicChapter and soft-weighted pickOracleAnswer favor matching chapter gently', async () => {
+  const { detectTopicChapter } = await import('./oracle');
+  assert.equal(detectTopicChapter('这段感情还要不要复合？'), 'bond');
+  assert.equal(detectTopicChapter('今年适合跳槽换工作吗？'), 'journey');
+  assert.equal(detectTopicChapter('还要等待多久才有转机？'), 'timing');
+  assert.equal(detectTopicChapter(''), null);
+
+  let boostedHits = 0;
+  const total = 600;
+  for (let i = 0; i < total; i += 1) {
+    const picked = pickOracleAnswer(ORACLE_ANSWERS, {
+      questionText: '这段感情他还在乎我吗？',
+      randomFn: () => (i + 0.5) / total,
+    });
+    if (picked.chapterId === 'bond') boostedHits += 1;
+  }
+  const baseShare =
+    ORACLE_ANSWERS.filter((a) => a.chapterId === 'bond').length / ORACLE_ANSWERS.length;
+  assert.ok(boostedHits / total > baseShare * 1.45);
+  assert.ok(boostedHits / total < 1);
+});
+
+test('OMEN_CATALOG_GROUPS lists all 176 unique omens with zero duplicates or omissions', async () => {
+  const { OMEN_CATALOG_GROUPS } = await import('../data/omenCatalog');
+  const { BOOK_PLATES } = await import('./plates');
+  const listed = OMEN_CATALOG_GROUPS.flatMap((g) => g.items);
+  const listedSet = new Set(listed);
+  const actualSet = new Set(ORACLE_ANSWERS.map((a) => a.omen));
+
+  assert.equal(listed.length, listedSet.size, 'Catalog should not contain duplicate omens');
+  assert.equal(listedSet.size, actualSet.size, 'Catalog count should match unique corpus omens');
+  for (const omen of actualSet) {
+    assert.ok(listedSet.has(omen), `Missing omen from catalog: ${omen}`);
+  }
+  for (const plate of BOOK_PLATES) {
+    assert.ok(plate.title.length >= 3 && plate.title.length <= 10);
+  }
+});
+
+test('formatNoteTimestamp and buildShareText include concise Ganzhi note time', async () => {
+  const { formatNoteTimestamp } = await import('./oracle');
+  const readingTime = new Date(2026, 11, 29, 9, 5).getTime();
+  const sameYearNote = new Date(2026, 11, 30, 14, 20).getTime();
+  const nextYearNote = new Date(2027, 2, 10, 10, 0).getTime();
+
+  const sameYearText = formatNoteTimestamp(sameYearNote, readingTime);
+  const nextYearText = formatNoteTimestamp(nextYearNote, readingTime);
+  assert.doesNotMatch(sameYearText, /年/);
+  assert.match(nextYearText, /年/);
+
+  const rec = {
+    ...createReadingRecord(ORACLE_ANSWERS[0], '要等吗？', false, readingTime),
+    note: '后来果然如此',
+    noteUpdatedAt: sameYearNote,
+  };
+  const shared = buildShareText(rec);
+  assert.match(shared, /注：后来果然如此（.+ 记）/);
+});

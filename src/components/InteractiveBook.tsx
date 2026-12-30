@@ -6,6 +6,7 @@ import {
   Download,
   PenLine,
   Shuffle,
+  X,
 } from 'lucide-react';
 import { CHAPTER_MAP } from '../data/answers';
 import type {
@@ -24,6 +25,7 @@ import {
 } from '../utils/bookPhysics';
 import {
   formatChineseDate,
+  formatNoteTimestamp,
   formatPageNumber,
   formatRecordPageLabel,
   getGanzhiDateInfo,
@@ -77,12 +79,16 @@ interface InteractiveBookProps {
   musicEnabled: boolean;
   themePreference: ThemePreference;
   copiedId: string | null;
+  patinaLevel?: number;
+  afterglow?: boolean;
   onChangeQuestion: (value: string) => void;
   onSubmitFlip: (e?: FormEvent) => void;
   onRandomFlip: () => void;
   onOpenFromCover: () => void;
   onAskNext: () => void;
   onFlipAgain: () => void;
+  onPrevRecord?: () => void;
+  onUpdateNote?: (id: string, note: string) => void;
   onClearChapter: () => void;
   onOpenSpread: (kind: SpreadKind) => void;
   onCloseBook: () => void;
@@ -121,6 +127,7 @@ interface CoverFaceContentProps {
   question: string;
   questionError: string | null;
   coverImgError: boolean;
+  afterglow: boolean;
   onCoverImgError: () => void;
   onChangeQuestion: (val: string) => void;
   onSubmitFlip: (e?: FormEvent) => void;
@@ -132,6 +139,7 @@ function CoverFaceContent({
   question,
   questionError,
   coverImgError,
+  afterglow,
   onCoverImgError,
   onChangeQuestion,
   onSubmitFlip,
@@ -230,6 +238,13 @@ function CoverFaceContent({
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_50%,rgba(9,14,22,0.7)_0%,rgba(10,16,26,0.46)_62%,rgba(7,10,16,0.68)_100%)]"
       />
+      {/* Faint lingering warmth after closing a reading */}
+      {afterglow ? (
+        <div
+          aria-hidden="true"
+          className="cover-afterglow pointer-events-none absolute inset-0 z-[1]"
+        />
+      ) : null}
       {/* Sculpted curved leather spine groove along left edge */}
       <div
         aria-hidden="true"
@@ -312,6 +327,8 @@ function CoverFaceContent({
           <BrandedQuestionInput
             value={question}
             disabled={disabled}
+            errorId="cover-question-error"
+            invalid={Boolean(questionError)}
             onChange={onChangeQuestion}
             onSubmit={() => {
               if (hasQuestion) {
@@ -324,8 +341,9 @@ function CoverFaceContent({
 
           {questionError ? (
             <p
+              id="cover-question-error"
               role="alert"
-              className="text-center text-xs leading-relaxed text-[#f3b6a4] drop-shadow-[0_1px_4px_rgba(0,0,0,0.7)]"
+              className="text-center text-xs leading-relaxed text-[#f7c5b6] drop-shadow-[0_1px_4px_rgba(0,0,0,0.75)]"
             >
               {questionError}
             </p>
@@ -399,12 +417,16 @@ export function InteractiveBook({
   musicEnabled,
   themePreference,
   copiedId,
+  patinaLevel = 0,
+  afterglow = false,
   onChangeQuestion,
   onSubmitFlip,
   onRandomFlip,
   onOpenFromCover,
   onAskNext,
   onFlipAgain,
+  onPrevRecord,
+  onUpdateNote,
   onClearChapter,
   onOpenSpread,
   onCloseBook,
@@ -422,6 +444,27 @@ export function InteractiveBook({
   const [coverImgError, setCoverImgError] = useState(false);
   const [plateImgErrors, setPlateImgErrors] = useState<Record<string, boolean>>({});
   const [bookmarkPopTick, setBookmarkPopTick] = useState(0);
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [noteDraft, setNoteDraft] = useState('');
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const isEditingNote = currentRecord !== null && editingNoteId === currentRecord.id;
+
+  const openNoteEditor = (record: ReadingRecord) => {
+    setNoteDraft(record.note ?? '');
+    setEditingNoteId(record.id);
+  };
+
+  const commitNoteDraft = () => {
+    if (currentRecord && onUpdateNote) {
+      onUpdateNote(currentRecord.id, noteDraft);
+    }
+    setEditingNoteId(null);
+  };
+
+  const cancelNoteDraft = () => {
+    setEditingNoteId(null);
+  };
 
   const isClosedVisual = phase === 'closed' || phase === 'closing';
   const isTurning = phase === 'turning' || phase === 'opening';
@@ -623,15 +666,21 @@ export function InteractiveBook({
                 <p className="font-oracle text-balance text-lg leading-relaxed text-[#2a231c] dark:text-[#f2ede2] [@media(max-height:540px)]:text-sm [@media(max-height:540px)]:leading-snug">
                   {currentRecord.question}
                 </p>
-                <p className="pt-0.5 text-[11px] tabular-nums text-[#776a5b] dark:text-[#8993a6] [@media(max-height:540px)]:text-[10px]">
+                <p className="pt-0.5 text-[11px] tabular-nums text-[#5c5043] dark:text-[#98a2b4] [@media(max-height:540px)]:text-[10px]">
                   <span>{formatChineseDate(currentRecord.createdAt)}</span>
                   <span
                     aria-hidden="true"
-                    className="mx-1.5 text-[#c29b5f] dark:text-[#d7b982]"
+                    className="mx-1.5 text-[#8d6833] dark:text-[#d7b982]"
                   >
                     ·
                   </span>
                   <span>意象：{currentRecord.omen}</span>
+                </p>
+                <p
+                  data-testid="plate-title"
+                  className="text-[10.5px] tracking-[0.12em] text-[#5f5345] dark:text-[#9ea9bc] [@media(max-height:540px)]:hidden"
+                >
+                  图 · {plateAsset.title}
                 </p>
                 <div className="pt-2 [@media(max-height:540px)]:pt-1">
                   <button
@@ -686,7 +735,7 @@ export function InteractiveBook({
                   ? `题眼 · ${currentRecord.keyword}`
                   : '答案'}
             </span>
-            <span className="text-[#8d6833] dark:text-[#d7b982]">
+            <span className="text-[#735222] dark:text-[#d7b982]">
               {isTurningAnswer || currentRecord
                 ? `書页进度 佰分之${toChineseUppercaseNumber(positionPercent)}`
                 : ''}
@@ -737,6 +786,67 @@ export function InteractiveBook({
                     <span>再翻一页</span>
                   </button>
 
+                  {isEditingNote ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        commitNoteDraft();
+                      }}
+                      className="mt-1 flex w-full max-w-[16rem] items-center gap-1.5 border-b border-[#8d6833]/45 pb-1 dark:border-[#d7b982]/45"
+                    >
+                      <input
+                        type="text"
+                        maxLength={60}
+                        autoFocus
+                        value={noteDraft}
+                        onChange={(e) => setNoteDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape') {
+                            e.preventDefault();
+                            cancelNoteDraft();
+                          }
+                        }}
+                        placeholder="写下一句此刻批注…"
+                        aria-label="手写批注"
+                        className="font-oracle min-w-0 flex-1 bg-transparent text-center text-xs text-[#3b2f23] placeholder:text-[#9c8c76] focus:outline-none dark:text-[#eadbc0] dark:placeholder:text-[#7c879b]"
+                      />
+                      <button
+                        type="submit"
+                        aria-label="保存批注"
+                        className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#785624] hover:bg-[#8d6833]/12 dark:text-[#d7b982] dark:hover:bg-[#d7b982]/14"
+                      >
+                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={cancelNoteDraft}
+                        aria-label="取消批注"
+                        className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#7d6f5f] hover:bg-[#231d17]/8 dark:text-[#94a0b5] dark:hover:bg-[#d7b982]/12"
+                      >
+                        <X className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                    </form>
+                  ) : currentRecord.note ? (
+                    <button
+                      type="button"
+                      onClick={() => openNoteEditor(currentRecord)}
+                      title="点击修改批注"
+                      className="mt-1 flex max-w-[16rem] cursor-pointer flex-col items-center gap-0.5 text-[#725b3e]/90 transition-colors hover:text-[#4e3b24] dark:text-[#d7b982]/78 dark:hover:text-[#ebd4a6]"
+                    >
+                      <span className="font-oracle text-balance text-[12px] italic leading-relaxed">
+                        注：{currentRecord.note}
+                      </span>
+                      {currentRecord.noteUpdatedAt ? (
+                        <span
+                          data-testid="note-timestamp"
+                          className="text-[10px] tracking-[0.06em] opacity-70"
+                        >
+                          {formatNoteTimestamp(currentRecord.noteUpdatedAt, currentRecord.createdAt)} 记
+                        </span>
+                      ) : null}
+                    </button>
+                  ) : null}
+
                   {activeChapterScope ? (
                     <div className="flex items-center gap-2 pt-0.5 text-[11px] text-[#7a6d5e] dark:text-[#8993a6] [@media(max-height:540px)]:text-[10px]">
                       <span>限定：{activeChapterScope.title}</span>
@@ -759,7 +869,7 @@ export function InteractiveBook({
             data-testid="answer-footer-right"
             className="book-bar-bottom flex shrink-0 items-center justify-between gap-2 border-t border-[#231d17]/10 dark:border-[#d7b982]/14"
           >
-            {/* 3 clean icon-only actions on bottom-left of right page */}
+            {/* 4 clean icon-only actions on bottom-left of right page */}
             {currentRecord && !isTurningAnswer ? (
               <div className="flex items-center gap-1 [@media(max-height:540px)]:gap-0.5">
                 <button
@@ -782,6 +892,27 @@ export function InteractiveBook({
                     aria-hidden="true"
                   />
                 </button>
+                {onUpdateNote ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      isEditingNote ? cancelNoteDraft() : openNoteEditor(currentRecord)
+                    }
+                    aria-pressed={isEditingNote}
+                    aria-label={currentRecord.note ? '修改批注' : '题写批注'}
+                    title={currentRecord.note ? '修改批注' : '题写批注'}
+                    className={`inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7 ${
+                      isEditingNote || currentRecord.note
+                        ? 'text-[#8d6833] hover:bg-[#8d6833]/10 dark:text-[#d7b982] dark:hover:bg-[#d7b982]/14'
+                        : 'text-[#615547] hover:bg-[#231d17]/8 hover:text-[#231d17] dark:text-[#9ea7b8] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2]'
+                    }`}
+                  >
+                    <PenLine
+                      className="h-[16px] w-[16px] [@media(max-height:540px)]:h-[14px] [@media(max-height:540px)]:w-[14px]"
+                      aria-hidden="true"
+                    />
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   onClick={() => onCopyRecord(currentRecord)}
@@ -840,6 +971,7 @@ export function InteractiveBook({
     >
       {/* ─── ANTIQUE LEATHER TOME (Portrait shows closed cover with rotate prompt; Landscape & Desktop open 2-page spread) ─── */}
       <div
+        style={{ ['--book-patina' as string]: String(patinaLevel) }}
         className={`book-assembly book-frame-size ${
           isClosedVisual ? 'book-assembly-closed' : 'book-assembly-open'
         }`}
@@ -913,6 +1045,8 @@ export function InteractiveBook({
 
         {/* Inner two-page curved cotton spread */}
         <div
+          inert={isClosedVisual}
+          aria-hidden={isClosedVisual || undefined}
           className={`book-open-only absolute inset-3 z-20 overflow-hidden rounded-[12px] ${spreadClipClass}`}
         >
           <div
@@ -926,7 +1060,33 @@ export function InteractiveBook({
             className="pointer-events-none absolute inset-y-0 z-20 w-16 -translate-x-1/2 transition-[left,background] duration-500"
           />
 
-          <div className="grid h-full w-full grid-cols-2 grid-rows-[minmax(0,1fr)]">
+          <div
+            onTouchStart={(e) => {
+              if (phase !== 'open' || spreadKind !== 'answer') return;
+              const target = e.target as HTMLElement | null;
+              if (target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA') return;
+              const touch = e.touches[0];
+              if (touch) {
+                touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+              }
+            }}
+            onTouchEnd={(e) => {
+              const start = touchStartRef.current;
+              touchStartRef.current = null;
+              if (!start || phase !== 'open' || spreadKind !== 'answer') return;
+              const touch = e.changedTouches[0];
+              if (!touch) return;
+              const dx = touch.clientX - start.x;
+              const dy = touch.clientY - start.y;
+              if (Math.abs(dy) >= 42 || Math.abs(dx) < 64) return;
+              if (dx < 0) {
+                onFlipAgain();
+              } else {
+                onPrevRecord?.();
+              }
+            }}
+            className="grid h-full w-full grid-cols-2 grid-rows-[minmax(0,1fr)]"
+          >
             {renderSpreadContent()}
           </div>
 
@@ -1004,6 +1164,8 @@ export function InteractiveBook({
 
         {/* Single-clock 3D Front Leather Cover Leaf pivoting smoothly on the spine */}
         <div
+          inert={!isClosedVisual}
+          aria-hidden={!isClosedVisual || undefined}
           className={`book-front-cover-leaf absolute inset-y-0 left-1/2 w-1/2 ${coverStateClass}`}
         >
           <div
@@ -1019,6 +1181,7 @@ export function InteractiveBook({
               question={question}
               questionError={questionError}
               coverImgError={coverImgError}
+              afterglow={afterglow}
               onCoverImgError={() => setCoverImgError(true)}
               onChangeQuestion={onChangeQuestion}
               onSubmitFlip={onSubmitFlip}

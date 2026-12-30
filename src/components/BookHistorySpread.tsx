@@ -9,6 +9,7 @@ import {
 import {
   filterHistoryRecords,
   formatChineseDate,
+  formatNoteTimestamp,
   formatRecordPageLabel,
   getGanzhiDateInfo,
   toChineseUppercaseNumber,
@@ -62,6 +63,15 @@ export function BookHistorySpread({
 
   const activeRecord =
     visibleRecords.find((r) => r.id === selectedId) ?? visibleRecords[0] ?? null;
+
+  const sameQuestionMatches = useMemo(() => {
+    if (!activeRecord || activeRecord.isSilentQuestion) return [];
+    const targetQ = activeRecord.question.trim();
+    if (!targetQ || targetQ === '同阅此页') return [];
+    return records.filter(
+      (r) => !r.isSilentQuestion && r.id !== activeRecord.id && r.question.trim() === targetQ,
+    );
+  }, [activeRecord, records]);
 
   const rightAstrolabeGanzhi = useMemo(
     () => getGanzhiDateInfo(activeRecord ? activeRecord.createdAt : Date.now()),
@@ -133,6 +143,18 @@ export function BookHistorySpread({
       <p className="mt-1.5 text-xs tabular-nums text-[#7b7063] dark:text-[#8993a6] [@media(max-height:540px)]:text-[11px]">
         {formatChineseDate(record.createdAt)} · {record.keyword} · {record.omen}
       </p>
+      {record.note ? (
+        <div className="mt-2.5 flex max-w-[16rem] flex-col items-center gap-0.5 text-[#725b3e]/90 dark:text-[#d7b982]/80">
+          <p className="font-oracle text-balance text-xs italic leading-relaxed">
+            注：{record.note}
+          </p>
+          {record.noteUpdatedAt ? (
+            <p className="text-[10px] tracking-[0.06em] opacity-70">
+              {formatNoteTimestamp(record.noteUpdatedAt, record.createdAt)} 记
+            </p>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 
@@ -147,9 +169,9 @@ export function BookHistorySpread({
         aria-label="记录左页"
         className="paper-page-left book-page-pad relative flex h-full min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-l-[12px] text-[#231d17] dark:text-[#ece6d9]"
       >
-        <div className="book-bar-top flex shrink-0 items-center justify-between border-b border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
+        <div className="book-bar-top flex shrink-0 items-center justify-between border-b border-[#231d17]/10 text-xs text-[#5c5043] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
           <span className="tracking-widest">问卜记录</span>
-          <span className="text-[#8d6833] dark:text-[#d7b982]">
+          <span className="text-[#735222] dark:text-[#d7b982]">
             {toChineseUppercaseNumber(records.length)} 则 · 书签 {toChineseUppercaseNumber(favoriteCount)}
           </span>
         </div>
@@ -197,25 +219,30 @@ export function BookHistorySpread({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="搜问题 / 答案…"
-                className="h-8 w-full rounded-xl border border-[#231d17]/16 bg-[#fbf8f1] pr-2 pl-7 text-xs text-[#231d17] placeholder:text-[#8e8273] focus:border-[#8d6833] focus:outline-none dark:border-[#d7b982]/18 dark:bg-[#10151f] dark:text-[#f2ede2] dark:placeholder:text-[#6f798c] dark:focus:border-[#d7b982]"
+                className="h-8 w-full rounded-xl border border-[#231d17]/22 bg-[#fbf8f1] pr-2 pl-7 text-xs text-[#231d17] placeholder:text-[#66594b] focus:border-[#735222] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:border-[#d7b982]/22 dark:bg-[#10151f] dark:text-[#f2ede2] dark:placeholder:text-[#8a95a8] dark:focus:border-[#d7b982] dark:focus-visible:ring-[#d7b982]"
               />
             </div>
           </div>
 
+          <p className="sr-only" aria-live="polite">
+            当前显示 {visibleRecords.length} 条记录
+          </p>
+
           {visibleRecords.length === 0 ? (
-            <div className="my-auto py-6 text-center text-xs text-[#756a5d] dark:text-[#8993a6]">
+            <div className="my-auto py-6 text-center text-xs text-[#5c5043] dark:text-[#98a2b4]">
               {records.length === 0 ? '还没有翻过书页。' : '没有找到匹配的记录。'}
             </div>
           ) : (
-            <ul className="paper-scroll min-h-0 flex-1 space-y-0.5 overflow-y-auto pr-1">
+            <ul aria-label="历史记录列表" className="paper-scroll min-h-0 flex-1 space-y-0.5 overflow-y-auto pr-1">
               {visibleRecords.map((rec) => {
                 const isSelected = activeRecord?.id === rec.id;
                 return (
                   <li key={rec.id}>
                     <button
                       type="button"
+                      aria-current={isSelected ? 'true' : undefined}
                       onClick={() => setSelectedId(rec.id)}
-                      className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border-b border-[#231d17]/8 px-3 py-2.5 text-left transition-colors dark:border-[#d7b982]/10 [@media(max-height:540px)]:py-1.5 ${
+                      className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border-b border-[#231d17]/8 px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:border-[#d7b982]/10 dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:py-1.5 ${
                         isSelected
                           ? 'bg-[#c29b5f]/18 text-[#231d17] dark:bg-[#d7b982]/16 dark:text-[#f2ede2]'
                           : 'text-[#3a3128] hover:bg-[#8d6833]/7 dark:text-[#c7cfdc] dark:hover:bg-[#d7b982]/8'
@@ -225,11 +252,11 @@ export function BookHistorySpread({
                         <p className="font-oracle truncate text-sm font-semibold">
                           {rec.answer}
                         </p>
-                        <p className="truncate text-[11px] text-[#736759] dark:text-[#8993a6]">
+                        <p className="truncate text-[11px] text-[#5c5043] dark:text-[#98a2b4]">
                           {rec.isSilentQuestion ? '心中默念' : rec.question}
                         </p>
                       </div>
-                      <div className="flex shrink-0 items-center gap-1.5 text-[11px] tabular-nums text-[#8d6833] dark:text-[#d7b982]">
+                      <div className="flex shrink-0 items-center gap-1.5 text-[11px] tabular-nums text-[#735222] dark:text-[#d7b982]">
                         {rec.isFavorite ? (
                           <Bookmark
                             className="h-3 w-3 fill-[#9d3a36] text-[#9d3a36] dark:fill-[#d2655d] dark:text-[#d2655d]"
@@ -315,6 +342,25 @@ export function BookHistorySpread({
           {activeRecord ? (
             <div className="reveal-ink flex w-full max-w-sm flex-col items-center">
               {renderRecordDetailBody(activeRecord)}
+
+              {sameQuestionMatches.length > 0 ? (() => {
+                const prev = sameQuestionMatches[0];
+                const prevGanzhi = getGanzhiDateInfo(prev.createdAt);
+                return (
+                  <button
+                    type="button"
+                    data-testid="same-question-compare"
+                    onClick={() => setSelectedId(prev.id)}
+                    className="mt-3 max-w-[19rem] cursor-pointer rounded-xl border border-[#8d6833]/22 bg-[#fbf7ee]/65 px-3 py-1.5 text-[11px] leading-snug text-[#6e5635] transition-colors hover:border-[#8d6833]/50 hover:bg-[#c29b5f]/12 dark:border-[#d7b982]/22 dark:bg-[#1a2232]/70 dark:text-[#d7b982]/88 dark:hover:border-[#d7b982]/48 dark:hover:bg-[#d7b982]/12 [@media(max-height:540px)]:mt-2"
+                  >
+                    同问 {toChineseUppercaseNumber(sameQuestionMatches.length + 1)} 次 · 上次：
+                    <span className="font-oracle font-medium">「{prev.answer}」</span>
+                    <span className="ml-1 opacity-75">
+                      ({prevGanzhi.monthStr}{prevGanzhi.dayStr})
+                    </span>
+                  </button>
+                );
+              })() : null}
 
               <div className="mt-5 flex items-center gap-2 [@media(max-height:540px)]:mt-3">
                 <button
