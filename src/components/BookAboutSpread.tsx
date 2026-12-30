@@ -90,9 +90,37 @@ export function BookAboutSpread({
               <p>
                 在封面写下心中所问或直接点右侧书签「翻开」见答；内页亦可点「再问一题」合卷重问，或点「再翻一页」续占此问。
               </p>
-              <p className="text-xs leading-relaxed text-[#75695b] dark:text-[#8993a6] [@media(max-height:540px)]:text-[11px]">
-                原著《解答之書》（The Book of Answers）版权归原作者卡罗尔·博尔特（Carol Bolt）及原出版方所有。本页内容仅作个人研习与灵感启发，不构成医疗、法律或财务建议，问卜记录仅保存在当前浏览器本地。
-              </p>
+              <div className="space-y-2 border-t border-[#231d17]/10 pt-2.5 text-xs leading-relaxed text-[#5c5043] dark:border-[#d7b982]/14 dark:text-[#98a2b4] [@media(max-height:540px)]:space-y-1.5 [@media(max-height:540px)]:pt-2 [@media(max-height:540px)]:text-[11px]">
+                <p>
+                  原著《解答之書》（The Book of Answers）版权归原作者卡罗尔·博尔特（Carol Bolt）及原出版方所有。本页内容仅作个人研习与灵感启发，不构成医疗、法律或财务建议，问卜记录仅保存在当前浏览器本地。
+                </p>
+                <p>
+                  <span className="font-medium text-[#3a332a] dark:text-[#cfd5e0]">开源许可：</span>
+                  本项目源代码遵循{' '}
+                  <a
+                    href="https://github.com/Yerosius/Book_of_Ans/blob/main/LICENSE"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline decoration-[#735222]/40 underline-offset-2 transition-colors hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:decoration-[#d7b982]/40 dark:hover:text-[#f2ede2] dark:focus-visible:ring-[#d7b982]"
+                  >
+                    MIT 协议
+                  </a>
+                  （不含原书正文与图像资源）。
+                </p>
+                <p>
+                  <span className="font-medium text-[#3a332a] dark:text-[#cfd5e0]">无障碍：</span>
+                  参照欧盟 EAA / EN 301 549 与 WCAG 2.1 AA 标准适配键盘导航、焦点隔离、读屏播报及减弱动态效果；窄屏竖屏需横屏翻阅。详见{' '}
+                  <a
+                    href="https://github.com/Yerosius/Book_of_Ans/blob/main/ACCESSIBILITY.md"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline decoration-[#735222]/40 underline-offset-2 transition-colors hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:decoration-[#d7b982]/40 dark:hover:text-[#f2ede2] dark:focus-visible:ring-[#d7b982]"
+                  >
+                    无障碍声明
+                  </a>
+                  。
+                </p>
+              </div>
             </div>
           </div>
         ) : (
