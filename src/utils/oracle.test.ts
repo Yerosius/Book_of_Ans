@@ -1,0 +1,229 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { CHAPTERS, ORACLE_ANSWERS } from '../data/answers';
+import {
+  MAX_QUESTION_LENGTH,
+  buildShareText,
+  createReadingRecord,
+  filterHistoryRecords,
+  formatChineseDate,
+  formatPageNumber,
+  pickOracleAnswer,
+  toChineseUppercaseNumber,
+  validateQuestion,
+} from './oracle';
+
+test('toChineseUppercaseNumber formats single, teen, tens, zero-middle, and 3-digit numbers accurately', () => {
+  assert.equal(toChineseUppercaseNumber(1), '壹');
+  assert.equal(toChineseUppercaseNumber(7), '柒');
+  assert.equal(toChineseUppercaseNumber(10), '拾');
+  assert.equal(toChineseUppercaseNumber(17), '拾柒');
+  assert.equal(toChineseUppercaseNumber(20), '贰拾');
+  assert.equal(toChineseUppercaseNumber(42), '肆拾贰');
+  assert.equal(toChineseUppercaseNumber(100), '壹佰');
+  assert.equal(toChineseUppercaseNumber(107), '壹佰零柒');
+  assert.equal(toChineseUppercaseNumber(110), '壹佰壹拾');
+  assert.equal(toChineseUppercaseNumber(117), '壹佰壹拾柒');
+  assert.equal(toChineseUppercaseNumber(341), '叁佰肆拾壹');
+});
+
+test('validateQuestion rejects empty and whitespace-only input', () => {
+  const empty = validateQuestion('   ');
+  assert.equal(empty.valid, false);
+  assert.ok(empty.error && empty.error.length > 0);
+});
+
+test('validateQuestion enforces max length and trims valid questions', () => {
+  const tooLong = validateQuestion('问'.repeat(MAX_QUESTION_LENGTH + 1));
+  assert.equal(tooLong.valid, false);
+
+  const ok = validateQuestion('  明天会下雨吗？  ');
+  assert.equal(ok.valid, true);
+  assert.equal(ok.trimmed, '明天会下雨吗？');
+  assert.equal(ok.error, null);
+});
+
+test('pickOracleAnswer scopes to chapter and avoids excluded recent ids', () => {
+  const timingOnly = ORACLE_ANSWERS.filter((a) => a.chapterId === 'timing');
+  assert.ok(timingOnly.length > 1);
+
+  const first = timingOnly[0];
+  const picked = pickOracleAnswer(ORACLE_ANSWERS, {
+    chapterId: 'timing',
+    excludeIds: [first.id],
+    randomFn: () => 0,
+  });
+
+  assert.equal(picked.chapterId, 'timing');
+  assert.notEqual(picked.id, first.id);
+  assert.equal(picked.id, timingOnly[1].id);
+});
+
+test('pickOracleAnswer falls back cleanly if all answers are excluded', () => {
+  const subset = ORACLE_ANSWERS.slice(0, 2);
+  const picked = pickOracleAnswer(subset, {
+    excludeIds: subset.map((s) => s.id),
+    randomFn: () => 0.9,
+  });
+  assert.equal(picked.id, subset[1].id);
+});
+
+test('ORACLE_ANSWERS has all 348 consecutive PDF pages (7..354) across all 6 chapters with unique ids', () => {
+  const ids = new Set(ORACLE_ANSWERS.map((a) => a.id));
+  const pages = new Set(ORACLE_ANSWERS.map((a) => a.page));
+
+  assert.equal(ORACLE_ANSWERS.length, 348);
+  assert.equal(ids.size, ORACLE_ANSWERS.length);
+  assert.equal(pages.size, ORACLE_ANSWERS.length);
+  assert.equal(ORACLE_ANSWERS[0].page, 7);
+  assert.equal(ORACLE_ANSWERS[ORACLE_ANSWERS.length - 1].page, 354);
+
+  for (let i = 0; i < ORACLE_ANSWERS.length; i += 1) {
+    assert.equal(ORACLE_ANSWERS[i].page, 7 + i);
+  }
+
+  for (const ch of CHAPTERS) {
+    const entries = ORACLE_ANSWERS.filter((a) => a.chapterId === ch.id);
+    assert.ok(entries.length > 0, `Chapter ${ch.id} should not be empty`);
+    const minPage = entries[0].page;
+    const maxPage = entries[entries.length - 1].page;
+    assert.equal(
+      ch.pageRange,
+      `${toChineseUppercaseNumber(minPage)} – ${toChineseUppercaseNumber(maxPage)}`,
+    );
+  }
+});
+
+test('filterHistoryRecords filters by keyword, digits, uppercase numeral, and favorites flag', () => {
+  const rec1 = {
+    ...createReadingRecord(ORACLE_ANSWERS[0], '今年适合换工作吗？', false, 1700000000000),
+    isFavorite: true,
+  };
+  const rec2 = createReadingRecord(ORACLE_ANSWERS[1], '他会回来找我吗？', false, 1700000005000);
+
+  assert.equal(filterHistoryRecords([rec1, rec2], '', false).length, 2);
+  assert.equal(filterHistoryRecords([rec1, rec2], '', true).length, 1);
+  assert.equal(filterHistoryRecords([rec1, rec2], '工作', false)[0].id, rec1.id);
+  assert.equal(filterHistoryRecords([rec1, rec2], String(ORACLE_ANSWERS[1].page), false)[0].id, rec2.id);
+  assert.equal(filterHistoryRecords([rec1, rec2], toChineseUppercaseNumber(ORACLE_ANSWERS[0].page), false)[0].id, rec1.id);
+});
+
+test('format helpers and share text produce 籤 · uppercase numeral copy and TianGan-DiZhi time', () => {
+  const rec = createReadingRecord(ORACLE_ANSWERS[0], '此刻该等待吗？', false, new Date(2026, 11, 29, 9, 5).getTime());
+  const beforeLiChun = new Date(2026, 1, 3, 12, 0).getTime();
+  const lateZiHour = new Date(2026, 11, 29, 23, 30).getTime();
+
+  assert.equal(formatPageNumber(ORACLE_ANSWERS[0].page), '籤 · 柒');
+  assert.equal(formatPageNumber(17), '籤 · 拾柒');
+  assert.equal(formatChineseDate(rec.createdAt), '丙午年 庚子月 丁丑日 乙巳时');
+  assert.equal(formatChineseDate(beforeLiChun), '乙巳年 己丑月 戊申日 戊午时');
+  assert.equal(formatChineseDate(lateZiHour), '丙午年 庚子月 丁丑日 壬子时');
+  assert.doesNotMatch(formatChineseDate(rec.createdAt), /[0-9]/);
+
+  const text = buildShareText(rec);
+  assert.match(text, /《答案之書》/);
+  assert.match(text, /此刻该等待吗？/);
+  assert.match(text, /籤 · 柒/);
+  assert.doesNotMatch(text, /注：/);
+});
+
+test('getGanzhiDateInfo computes valid lunarPhaseIdx and astrolabe pointer angles', async () => {
+  const { getGanzhiDateInfo } = await import('./oracle');
+  const info = getGanzhiDateInfo(new Date(2026, 5, 21, 12, 0, 0).getTime());
+  assert.ok(info.lunarPhaseIdx >= 0 && info.lunarPhaseIdx <= 11);
+  assert.ok(info.hourBranchIdx >= 0 && info.hourBranchIdx <= 11);
+  assert.ok(info.solarLongitudeDeg >= 85 && info.solarLongitudeDeg <= 95);
+  assert.ok(info.branchDialAngleDeg >= 0 && info.branchDialAngleDeg < 360);
+  assert.ok(info.secondSweepDeg >= 0 && info.secondSweepDeg < 360);
+});
+
+test('pickRandomQuestion selects from PRESET_QUESTIONS and avoids current question', async () => {
+  const { PRESET_QUESTIONS, pickRandomQuestion } = await import('./oracle');
+  assert.ok(PRESET_QUESTIONS.length >= 6);
+  const first = PRESET_QUESTIONS[0];
+  const picked = pickRandomQuestion(first, () => 0);
+  assert.notEqual(picked, first);
+  assert.equal(picked, PRESET_QUESTIONS[1]);
+});
+
+test('computePatinaLevel scales monotonically within [0, 1]', async () => {
+  const { computePatinaLevel } = await import('./oracle');
+  assert.equal(computePatinaLevel(0), 0);
+  const p10 = computePatinaLevel(10);
+  const p50 = computePatinaLevel(50);
+  const p200 = computePatinaLevel(200);
+  assert.ok(p10 > 0 && p10 < p50 && p50 < p200 && p200 <= 1);
+});
+
+test('detectTopicChapter and soft-weighted pickOracleAnswer favor matching chapter gently', async () => {
+  const { detectTopicChapter } = await import('./oracle');
+  assert.equal(detectTopicChapter('这段感情还要不要复合？'), 'bond');
+  assert.equal(detectTopicChapter('今年适合跳槽换工作吗？'), 'journey');
+  assert.equal(detectTopicChapter('还要等待多久才有转机？'), 'timing');
+  assert.equal(detectTopicChapter(''), null);
+
+  let boostedHits = 0;
+  const total = 600;
+  for (let i = 0; i < total; i += 1) {
+    const picked = pickOracleAnswer(ORACLE_ANSWERS, {
+      questionText: '这段感情他还在乎我吗？',
+      randomFn: () => (i + 0.5) / total,
+    });
+    if (picked.chapterId === 'bond') boostedHits += 1;
+  }
+  const baseShare =
+    ORACLE_ANSWERS.filter((a) => a.chapterId === 'bond').length / ORACLE_ANSWERS.length;
+  assert.ok(boostedHits / total > baseShare * 1.45);
+  assert.ok(boostedHits / total < 1);
+});
+
+test('OMEN_CATALOG_GROUPS lists all 176 unique omens with zero duplicates or omissions', async () => {
+  const { OMEN_CATALOG_GROUPS } = await import('../data/omenCatalog');
+  const { BOOK_PLATES } = await import('./plates');
+  const listed = OMEN_CATALOG_GROUPS.flatMap((g) => g.items);
+  const listedSet = new Set(listed);
+  const actualSet = new Set(ORACLE_ANSWERS.map((a) => a.omen));
+
+  assert.equal(listed.length, listedSet.size, 'Catalog should not contain duplicate omens');
+  assert.equal(listedSet.size, actualSet.size, 'Catalog count should match unique corpus omens');
+  for (const omen of actualSet) {
+    assert.ok(listedSet.has(omen), `Missing omen from catalog: ${omen}`);
+  }
+  for (const plate of BOOK_PLATES) {
+    assert.ok(plate.title.length >= 3 && plate.title.length <= 10);
+  }
+});
+
+test('formatNoteTimestamp and buildShareText include full Ganzhi year-month-day-hour note time', async () => {
+  const { formatNoteTimestamp } = await import('./oracle');
+  const readingTime = new Date(2026, 11, 29, 9, 5).getTime();
+  const sameYearNote = new Date(2026, 11, 30, 14, 20).getTime();
+  const nextYearNote = new Date(2027, 2, 10, 10, 0).getTime();
+
+  const sameYearText = formatNoteTimestamp(sameYearNote, readingTime);
+  const nextYearText = formatNoteTimestamp(nextYearNote, readingTime);
+  assert.match(sameYearText, /^丙午年 /);
+  assert.match(nextYearText, /^丁未年 /);
+
+  const rec = {
+    ...createReadingRecord(ORACLE_ANSWERS[0], '要等吗？', false, readingTime),
+    note: '后来果然如此',
+    noteUpdatedAt: sameYearNote,
+  };
+  const shared = buildShareText(rec);
+  assert.match(shared, /注：后来果然如此（丙午年 .+ 记）/);
+});
+
+test('buildPageShareUrl generates clean ?page links across root and subpaths', async () => {
+  const { buildPageShareUrl } = await import('./oracle');
+  assert.equal(
+    buildPageShareUrl('https://example.com/', 174),
+    'https://example.com/?page=174',
+  );
+  assert.equal(
+    buildPageShareUrl('https://user.github.io/Book_of_Ans/?page=12&utm=abc#section', 42),
+    'https://user.github.io/Book_of_Ans/?page=42',
+  );
+  assert.equal(buildPageShareUrl('https://example.com/', 0), 'https://example.com/?page=1');
+});
+
