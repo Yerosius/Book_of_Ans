@@ -4,6 +4,32 @@ export const HISTORY_STORAGE_KEY = 'book_of_answers_history_v1';
 export const MAX_QUESTION_LENGTH = 120;
 export const MAX_HISTORY_RECORDS = 100;
 
+export const PRESET_QUESTIONS: readonly string[] = [
+  '我此刻应该继续坚持吗？',
+  '现在是做出改变的好时机吗？',
+  '我应该主动迈出第一步吗？',
+  '如果遵从直觉，我会后悔吗？',
+  '这份机会值得我全力以赴吗？',
+  '那件放不下的事，还要等下去吗？',
+  '眼前困扰我的难题会有转机吗？',
+  '我应该接受这个新的选择吗？',
+  '这段关系还有重新开始的可能吗？',
+  '对方此刻的想法和我一样吗？',
+  '我该如何放下眼前的焦虑？',
+  '接下来我最该专注于什么？',
+];
+
+export function pickRandomQuestion(
+  current: string = '',
+  randomFn: () => number = defaultRandom,
+): string {
+  const normalized = current.trim();
+  const candidates = PRESET_QUESTIONS.filter((item) => item !== normalized);
+  const pool = candidates.length > 0 ? candidates : PRESET_QUESTIONS;
+  const clamped = Math.min(Math.max(randomFn(), 0), 0.9999999);
+  return pool[Math.floor(clamped * pool.length)];
+}
+
 const UPPERCASE_DIGITS = ['零', '壹', '贰', '叁', '肆', '伍', '陆', '柒', '捌', '玖'];
 
 /**
@@ -155,17 +181,52 @@ export function filterHistoryRecords(
 const HEAVENLY_STEMS = ['甲', '乙', '丙', '丁', '戊', '己', '庚', '辛', '壬', '癸'];
 const EARTHLY_BRANCHES = ['子', '丑', '寅', '卯', '辰', '巳', '午', '未', '申', '酉', '戌', '亥'];
 
-function sunEclipticLongitudeDeg(date: Date): number {
+function normalizeDeg(deg: number): number {
+  return ((deg % 360) + 360) % 360;
+}
+
+function getSolarDialAngles(date: Date): {
+  solarLongitudeDeg: number;
+  branchDialAngleDeg: number;
+  secondSweepDeg: number;
+} {
   const jd = date.getTime() / 86400000 + 2440587.5;
   const n = jd - 2451545.0;
-  const meanLongitude = (280.46 + 0.9856474 * n) % 360;
-  const meanAnomalyRad = (((357.528 + 0.9856003 * n) % 360) * Math.PI) / 180;
-  const eclipticLongitude =
-    (meanLongitude +
+  const meanLongitude = normalizeDeg(280.46 + 0.9856474 * n);
+  const meanAnomalyRad = (normalizeDeg(357.528 + 0.9856003 * n) * Math.PI) / 180;
+  const solarLongitudeDeg = normalizeDeg(
+    meanLongitude +
       1.915 * Math.sin(meanAnomalyRad) +
-      0.02 * Math.sin(2 * meanAnomalyRad)) %
-    360;
-  return (eclipticLongitude + 360) % 360;
+      0.02 * Math.sin(2 * meanAnomalyRad),
+  );
+
+  // Equation of time correction so pointer aligns smoothly with apparent solar time on the 12-branch dial
+  const obliquityRad = ((23.439 - 0.0000004 * n) * Math.PI) / 180;
+  const lonRad = (solarLongitudeDeg * Math.PI) / 180;
+  const raDeg = normalizeDeg(
+    (Math.atan2(Math.cos(obliquityRad) * Math.sin(lonRad), Math.cos(lonRad)) * 180) /
+      Math.PI,
+  );
+  let eotDeg = normalizeDeg(meanLongitude - raDeg);
+  if (eotDeg >= 180) eotDeg -= 360;
+  const eotMin = eotDeg * 4;
+
+  const localMinutes =
+    date.getHours() * 60 + date.getMinutes() + date.getSeconds() / 60;
+  const trueSolarMinutes = ((localMinutes + eotMin) % 1440 + 1440) % 1440;
+  const branchDialAngleDeg = normalizeDeg(((trueSolarMinutes + 60) / 1440) * 360);
+  const secondSweepDeg = normalizeDeg(
+    ((date.getSeconds() + date.getMilliseconds() / 1000) / 60) * 360,
+  );
+
+  return { solarLongitudeDeg, branchDialAngleDeg, secondSweepDeg };
+}
+
+function getLunarPhaseIdx(date: Date): number {
+  const jd = date.getTime() / 86400000 + 2440587.5;
+  const synodicMonth = 29.530588853;
+  const moonAge = (((jd - 2451550.1) % synodicMonth) + synodicMonth) % synodicMonth;
+  return Math.round((moonAge / synodicMonth) * 12) % 12;
 }
 
 export interface GanzhiDateInfo {
@@ -174,12 +235,17 @@ export interface GanzhiDateInfo {
   dayStr: string;
   hourStr: string;
   hourBranchIdx: number;
+  lunarPhaseIdx: number;
+  solarLongitudeDeg: number;
+  branchDialAngleDeg: number;
+  secondSweepDeg: number;
   fullText: string;
 }
 
 export function getGanzhiDateInfo(timestamp: number): GanzhiDateInfo {
   const date = new Date(timestamp);
-  const lon = sunEclipticLongitudeDeg(date);
+  const angles = getSolarDialAngles(date);
+  const lon = angles.solarLongitudeDeg;
   const gregYear = date.getFullYear();
   const gregMonth = date.getMonth() + 1;
 
@@ -220,6 +286,10 @@ export function getGanzhiDateInfo(timestamp: number): GanzhiDateInfo {
     dayStr,
     hourStr,
     hourBranchIdx,
+    lunarPhaseIdx: getLunarPhaseIdx(date),
+    solarLongitudeDeg: angles.solarLongitudeDeg,
+    branchDialAngleDeg: angles.branchDialAngleDeg,
+    secondSweepDeg: angles.secondSweepDeg,
     fullText: `${yearStr} ${monthStr} ${dayStr} ${hourStr}`,
   };
 }

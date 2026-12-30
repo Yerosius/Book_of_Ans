@@ -1,13 +1,30 @@
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { Bookmark, BookOpen, Search, Trash2 } from 'lucide-react';
 import { CHAPTER_MAP } from '../data/answers';
 import type { ReadingRecord } from '../types/oracle';
 import {
+  captureElementToCanvas,
+  type CapturedPageSnapshot,
+} from '../utils/capturePageCanvas';
+import {
   filterHistoryRecords,
   formatChineseDate,
   formatRecordPageLabel,
+  getGanzhiDateInfo,
   toChineseUppercaseNumber,
 } from '../utils/oracle';
+import { BurningPageOverlay } from './BurningPageOverlay';
+import { CelestialAstrolabe } from './CelestialAstrolabe';
+
+interface ActiveBurnState {
+  key: number;
+  seed: number;
+  snapshot: CapturedPageSnapshot;
+  originX: number;
+  originY: number;
+  delayMs?: number;
+  durationMs: number;
+}
 
 interface BookHistorySpreadProps {
   records: ReadingRecord[];
@@ -29,6 +46,11 @@ export function BookHistorySpread({
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(records[0]?.id ?? null);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [burnSeq, setBurnSeq] = useState(1);
+  const [burningRight, setBurningRight] = useState<ActiveBurnState | null>(null);
+  const [burningLeft, setBurningLeft] = useState<ActiveBurnState | null>(null);
+  const leftPageRef = useRef<HTMLElement>(null);
+  const rightPageRef = useRef<HTMLElement>(null);
 
   const visibleRecords = useMemo(
     () => filterHistoryRecords(records, query, favoritesOnly),
@@ -38,14 +60,98 @@ export function BookHistorySpread({
   const activeRecord =
     visibleRecords.find((r) => r.id === selectedId) ?? visibleRecords[0] ?? null;
 
+  const rightAstrolabeGanzhi = useMemo(
+    () => getGanzhiDateInfo(activeRecord ? activeRecord.createdAt : Date.now()),
+    [activeRecord],
+  );
+
   const favoriteCount = records.filter((r) => r.isFavorite).length;
+
+  const prefersReducedMotion = () =>
+    typeof window !== 'undefined' &&
+    Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+
+  const handleBurnDelete = (record: ReadingRecord) => {
+    if (!prefersReducedMotion() && rightPageRef.current) {
+      const snapshot = captureElementToCanvas(rightPageRef.current, 'right');
+      const nextKey = burnSeq + 1;
+      setBurnSeq(nextKey);
+      setBurningRight({
+        key: nextKey,
+        seed: Math.random() * 1000 + Date.now() % 97,
+        snapshot,
+        originX: 0.96,
+        originY: 0.96,
+        durationMs: 2150,
+      });
+    }
+    onDelete(record.id);
+  };
+
+  const handleBurnClearAll = () => {
+    if (!prefersReducedMotion()) {
+      const nextKey = burnSeq + 1;
+      const baseSeed = Math.random() * 1000 + Date.now() % 97;
+      setBurnSeq(nextKey);
+      // Right page ignites first at its bottom-right corner; left page catches from the spine-bottom seam slightly after
+      if (rightPageRef.current && activeRecord) {
+        setBurningRight({
+          key: nextKey,
+          seed: baseSeed,
+          snapshot: captureElementToCanvas(rightPageRef.current, 'right'),
+          originX: 0.96,
+          originY: 0.96,
+          durationMs: 2150,
+        });
+      }
+      if (leftPageRef.current) {
+        setBurningLeft({
+          key: nextKey,
+          seed: baseSeed + 53.7,
+          snapshot: captureElementToCanvas(leftPageRef.current, 'left'),
+          originX: 0.96,
+          originY: 0.96,
+          delayMs: activeRecord ? 240 : 0,
+          durationMs: 2150,
+        });
+      }
+    }
+    onClearAll();
+    setConfirmClear(false);
+  };
+
+  const renderRecordDetailBody = (record: ReadingRecord) => (
+    <div className="flex w-full max-w-sm flex-col items-center">
+      <p className="text-xs text-[#7c7060] dark:text-[#98a2b4]">
+        {CHAPTER_MAP[record.chapterId]?.title}
+      </p>
+      <div
+        className="my-3.5 h-px w-12 bg-[#c29b5f] dark:bg-[#d7b982] [@media(max-height:540px)]:my-2"
+        aria-hidden="true"
+      />
+      <h2 className="font-oracle text-balance text-2xl font-semibold leading-snug tracking-wide text-[#231d17] dark:text-[#f2ede2] sm:text-[26px] [@media(max-height:540px)]:text-xl">
+        {record.answer}
+      </h2>
+      <div
+        className="my-3.5 h-px w-12 bg-[#c29b5f] dark:bg-[#d7b982] [@media(max-height:540px)]:my-2"
+        aria-hidden="true"
+      />
+      <p className="text-balance text-sm text-[#4a4138] dark:text-[#c7cfdc] [@media(max-height:540px)]:text-xs">
+        {record.isSilentQuestion ? '心中默念之问' : record.question}
+      </p>
+      <p className="mt-1.5 text-xs tabular-nums text-[#7b7063] dark:text-[#8993a6] [@media(max-height:540px)]:text-[11px]">
+        {formatChineseDate(record.createdAt)} · {record.keyword} · {record.omen}
+      </p>
+    </div>
+  );
 
   return (
     <div className="contents">
       {/* LEFT PAGE: Scrollable list & filters */}
       <section
+        ref={leftPageRef}
         aria-label="记录左页"
-        className="paper-page-left book-page-pad flex h-full min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-l-[12px] text-[#231d17] dark:text-[#ece6d9]"
+        className="paper-page-left book-page-pad relative flex h-full min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-l-[12px] text-[#231d17] dark:text-[#ece6d9]"
       >
         <div className="book-bar-top flex shrink-0 items-center justify-between border-b border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
           <span className="tracking-widest">问卜记录</span>
@@ -161,10 +267,7 @@ export function BookHistorySpread({
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      onClearAll();
-                      setConfirmClear(false);
-                    }}
+                    onClick={handleBurnClearAll}
                     className="cursor-pointer font-medium text-[#8b3827] hover:underline dark:text-[#f2aa9a]"
                   >
                     确认清空
@@ -183,14 +286,40 @@ export function BookHistorySpread({
 
           <span className="tracking-wider opacity-80">誌 · 壹</span>
         </div>
+
+        {/* Physically modeled burning-paper simulation consuming the left page */}
+        {burningLeft ? (
+          <BurningPageOverlay
+            key={`burn-left-${burningLeft.key}`}
+            snapshot={burningLeft.snapshot}
+            roundedClassName="rounded-l-[12px]"
+            seed={burningLeft.seed}
+            originX={burningLeft.originX}
+            originY={burningLeft.originY}
+            delayMs={burningLeft.delayMs}
+            durationMs={burningLeft.durationMs}
+            onComplete={() => setBurningLeft((curr) => (curr?.key === burningLeft.key ? null : curr))}
+          />
+        ) : null}
       </section>
 
       {/* RIGHT PAGE: Selected record detail */}
       <section
+        ref={rightPageRef}
         aria-label="记录右页"
-        className="paper-page-right book-page-pad flex h-full min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-r-[12px] text-[#231d17] dark:text-[#ece6d9]"
+        className="paper-page-right book-page-pad relative flex h-full min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-r-[12px] text-[#231d17] dark:text-[#ece6d9]"
       >
-        <div className="book-bar-top flex shrink-0 items-center justify-between border-b border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
+        {/* Restrained concentric astrolabe watermark synced to the selected record's moment */}
+        <CelestialAstrolabe
+          activeBranchIdx={rightAstrolabeGanzhi.hourBranchIdx}
+          lunarPhaseIdx={rightAstrolabeGanzhi.lunarPhaseIdx}
+          solarDialDeg={rightAstrolabeGanzhi.branchDialAngleDeg}
+          eclipticLonDeg={rightAstrolabeGanzhi.solarLongitudeDeg}
+          variant="medallion"
+          className="pointer-events-none absolute top-1/2 left-1/2 z-0 h-[17.5rem] w-[17.5rem] -translate-x-1/2 -translate-y-1/2 text-[#8d744a]/16 dark:text-[#b4c6e6]/14 [@media(max-height:540px)]:h-[10.5rem] [@media(max-height:540px)]:w-[10.5rem]"
+        />
+
+        <div className="book-bar-top relative z-10 flex shrink-0 items-center justify-between border-b border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
           <span className="tracking-widest">页签回看</span>
           {activeRecord ? (
             <span className="tabular-nums text-[#8d6833] dark:text-[#d7b982]">
@@ -199,33 +328,11 @@ export function BookHistorySpread({
           ) : null}
         </div>
 
-        <div className="paper-scroll my-3 flex min-h-0 flex-1 flex-col overflow-y-auto text-center">
+        <div className="paper-scroll relative z-10 my-3 flex min-h-0 flex-1 flex-col overflow-y-auto text-center">
           <div className="my-auto flex w-full flex-col items-center">
           {activeRecord ? (
             <div className="reveal-ink flex w-full max-w-sm flex-col items-center">
-              <p className="text-xs text-[#7c7060] dark:text-[#98a2b4]">
-                {CHAPTER_MAP[activeRecord.chapterId]?.title}
-              </p>
-              <div
-                className="my-3.5 h-px w-12 bg-[#c29b5f] dark:bg-[#d7b982] [@media(max-height:540px)]:my-2"
-                aria-hidden="true"
-              />
-              <h2 className="font-oracle text-balance text-2xl font-semibold leading-snug tracking-wide text-[#231d17] dark:text-[#f2ede2] sm:text-[26px] [@media(max-height:540px)]:text-xl">
-                {activeRecord.answer}
-              </h2>
-              <div
-                className="my-3.5 h-px w-12 bg-[#c29b5f] dark:bg-[#d7b982] [@media(max-height:540px)]:my-2"
-                aria-hidden="true"
-              />
-              <p className="text-balance text-sm text-[#4a4138] dark:text-[#c7cfdc] [@media(max-height:540px)]:text-xs">
-                {activeRecord.isSilentQuestion
-                  ? '心中默念之问'
-                  : activeRecord.question}
-              </p>
-              <p className="mt-1.5 text-xs tabular-nums text-[#7b7063] dark:text-[#8993a6] [@media(max-height:540px)]:text-[11px]">
-                {formatChineseDate(activeRecord.createdAt)} · {activeRecord.keyword} ·{' '}
-                {activeRecord.omen}
-              </p>
+              {renderRecordDetailBody(activeRecord)}
 
               <div className="mt-5 flex items-center gap-2 [@media(max-height:540px)]:mt-3">
                 <button
@@ -254,7 +361,7 @@ export function BookHistorySpread({
                 </button>
                 <button
                   type="button"
-                  onClick={() => onDelete(activeRecord.id)}
+                  onClick={() => handleBurnDelete(activeRecord)}
                   aria-label="删除此条记录"
                   className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-[#231d17]/18 text-[#7d5245] transition-colors hover:bg-[#8b3827]/10 dark:border-[#d7b982]/20 dark:text-[#d9a093] dark:hover:bg-[#8b3827]/25 [@media(max-height:540px)]:h-8 [@media(max-height:540px)]:w-8"
                 >
@@ -270,9 +377,24 @@ export function BookHistorySpread({
           </div>
         </div>
 
-        <div className="book-bar-bottom flex shrink-0 items-center justify-end border-t border-[#231d17]/10 text-xs text-[#7b7164] dark:border-[#d7b982]/14 dark:text-[#8993a6]">
+        <div className="book-bar-bottom relative z-10 flex shrink-0 items-center justify-end border-t border-[#231d17]/10 text-xs text-[#7b7164] dark:border-[#d7b982]/14 dark:text-[#8993a6]">
           <span className="tabular-nums">誌 · 贰</span>
         </div>
+
+        {/* Physically modeled burning-paper simulation consuming the deleted record page */}
+        {burningRight ? (
+          <BurningPageOverlay
+            key={`burn-right-${burningRight.key}`}
+            snapshot={burningRight.snapshot}
+            roundedClassName="rounded-r-[12px]"
+            seed={burningRight.seed}
+            originX={burningRight.originX}
+            originY={burningRight.originY}
+            delayMs={burningRight.delayMs}
+            durationMs={burningRight.durationMs}
+            onComplete={() => setBurningRight((curr) => (curr?.key === burningRight.key ? null : curr))}
+          />
+        ) : null}
       </section>
     </div>
   );

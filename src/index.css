@@ -82,7 +82,6 @@ body {
   position: relative;
   transform-style: preserve-3d;
   transition: transform var(--cover-duration) cubic-bezier(0.28, 0.08, 0.18, 1);
-  will-change: transform;
 }
 
 .book-assembly-closed {
@@ -228,6 +227,21 @@ body {
   }
 }
 
+/* Slow serene rotation for the concentric cover celestial astrolabe */
+.astrolabe-spin {
+  transform-origin: center center;
+  animation: astrolabe-rotate 90s linear infinite;
+}
+
+@keyframes astrolabe-rotate {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* Short landscape phone adaptation (e.g. 667x375, 844x390) so the 2-page spread never clips */
 .book-frame-size {
   height: min(78vh, 600px);
@@ -261,6 +275,10 @@ body {
 }
 
 @media (max-width: 767px) and (orientation: portrait) {
+  .book-stage {
+    perspective: none;
+  }
+
   .book-frame-size {
     width: min(82vw, 336px);
     height: min(68vh, 480px);
@@ -268,6 +286,8 @@ body {
 
   .book-assembly {
     transform: none !important;
+    transform-style: flat !important;
+    will-change: auto !important;
   }
 
   .book-open-only,
@@ -285,6 +305,8 @@ body {
     left: 0 !important;
     width: 100% !important;
     transform: none !important;
+    transform-style: flat !important;
+    will-change: auto !important;
     opacity: 1 !important;
     z-index: 40 !important;
     animation: none !important;
@@ -293,6 +315,8 @@ body {
   .book-cover-face {
     opacity: 1 !important;
     animation: none !important;
+    backface-visibility: visible !important;
+    -webkit-backface-visibility: visible !important;
   }
 
   .closed-page-edge {
@@ -551,7 +575,6 @@ body {
 .book-front-cover-leaf {
   transform-origin: left center;
   transform-style: preserve-3d;
-  will-change: transform, opacity;
 }
 
 .book-cover-face {
@@ -666,11 +689,13 @@ body {
 }
 
 .book-cover-state-opening {
+  will-change: transform, opacity;
   animation: cover-swing-open var(--cover-duration) cubic-bezier(0.28, 0.08, 0.18, 1) forwards;
   pointer-events: none;
 }
 
 .book-cover-state-closing {
+  will-change: transform, opacity;
   animation: cover-swing-close var(--cover-duration) cubic-bezier(0.28, 0.08, 0.18, 1) forwards;
   pointer-events: none;
 }
@@ -973,6 +998,7 @@ body {
   .book-assembly,
   .book-front-cover-leaf,
   .rotate-device-cue,
+  .astrolabe-spin,
   .book-board-left-opening,
   .book-board-left-closing,
   .spread-clip-opening,

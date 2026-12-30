@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import {
   Bookmark,
   Check,
@@ -37,6 +37,23 @@ import { BrandedQuestionInput } from './BrandedQuestionInput';
 import { CelestialAstrolabe } from './CelestialAstrolabe';
 
 const BOOK_COVER_SRC = './src/assets/images/tome_leather_cover_1798561316919.jpg';
+const COVER_IMG_W = 896;
+const COVER_IMG_H = 1200;
+const COVER_MEDALLION_X = 0.5178; // 463.9 / 896 measured from embossed leather circle
+const COVER_MEDALLION_Y = 0.4984; // 598.0 / 1200 measured from embossed leather circle
+const COVER_IMG_ZOOM = 1.24;
+const COVER_EMBOSSED_OUTER_PX = 100;
+const COVER_EMBOSSED_INNER_PX = 78;
+
+interface CoverLayoutMetrics {
+  imgW: number;
+  imgH: number;
+  imgLeft: number;
+  imgTop: number;
+  astrolabeSize: number;
+  svgEmbossedOuterR: number;
+  svgEmbossedInnerR: number;
+}
 
 interface InteractiveBookProps {
   isDarkMode: boolean;
@@ -118,10 +135,66 @@ function CoverFaceContent({
   disabled,
 }: CoverFaceContentProps) {
   const hasQuestion = question.trim().length > 0;
-  const coverGanzhi = getGanzhiDateInfo(Date.now());
+  const coverRef = useRef<HTMLDivElement>(null);
+  const [metrics, setMetrics] = useState<CoverLayoutMetrics | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  // Live clock refreshing Ganzhi date, lunar phase, pointers, and 60s outer cursor
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Lock cover image medallion center (51.78%, 49.84%) directly to (50%, 50%) at all aspect ratios
+  useLayoutEffect(() => {
+    const el = coverRef.current;
+    if (!el) return;
+
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 10 || rect.height < 10) return;
+      const scale =
+        Math.max(rect.width / COVER_IMG_W, rect.height / COVER_IMG_H) * COVER_IMG_ZOOM;
+      const imgW = COVER_IMG_W * scale;
+      const imgH = COVER_IMG_H * scale;
+      const imgLeft = rect.width / 2 - imgW * COVER_MEDALLION_X;
+      const imgTop = rect.height / 2 - imgH * COVER_MEDALLION_Y;
+      const astrolabeSize = Math.round(
+        Math.min(rect.width * 0.88, rect.height * 0.72, 336),
+      );
+      const svgEmbossedOuterR = (COVER_EMBOSSED_OUTER_PX * scale * 300) / astrolabeSize;
+      const svgEmbossedInnerR = (COVER_EMBOSSED_INNER_PX * scale * 300) / astrolabeSize;
+
+      setMetrics({
+        imgW,
+        imgH,
+        imgLeft,
+        imgTop,
+        astrolabeSize,
+        svgEmbossedOuterR,
+        svgEmbossedInnerR,
+      });
+    };
+
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const coverGanzhi = getGanzhiDateInfo(nowMs);
 
   return (
-    <div className="relative flex h-full w-full flex-col justify-between overflow-hidden rounded-l-[10px] rounded-r-[20px] border border-[#cfa86a]/28 bg-[#162336] text-[#f6eedb]">
+    <div
+      ref={coverRef}
+      className="relative flex h-full w-full flex-col justify-between overflow-hidden rounded-l-[10px] rounded-r-[20px] border border-[#cfa86a]/28 bg-[#162336] text-[#f6eedb]"
+    >
       {!coverImgError ? (
         <img
           src={BOOK_COVER_SRC}
@@ -129,14 +202,29 @@ function CoverFaceContent({
           aria-hidden="true"
           referrerPolicy="no-referrer"
           onError={onCoverImgError}
-          className="pointer-events-none absolute inset-0 h-full w-full scale-[1.24] object-cover object-[52%_50%] opacity-95"
+          style={
+            metrics
+              ? {
+                  width: `${metrics.imgW}px`,
+                  height: `${metrics.imgH}px`,
+                  left: `${metrics.imgLeft}px`,
+                  top: `${metrics.imgTop}px`,
+                  maxWidth: 'none',
+                }
+              : undefined
+          }
+          className={
+            metrics
+              ? 'pointer-events-none absolute opacity-95'
+              : 'pointer-events-none absolute inset-0 h-full w-full scale-[1.24] object-cover object-center opacity-95'
+          }
         />
       ) : null}
 
       {/* Soft dark vignette across center band so embossed leather & gold foil glow cleanly */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_46%,rgba(9,14,22,0.72)_0%,rgba(10,16,26,0.48)_62%,rgba(7,10,16,0.68)_100%)]"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_50%,rgba(9,14,22,0.7)_0%,rgba(10,16,26,0.46)_62%,rgba(7,10,16,0.68)_100%)]"
       />
       {/* Sculpted curved leather spine groove along left edge */}
       <div
@@ -152,29 +240,55 @@ function CoverFaceContent({
         className="pointer-events-none absolute inset-y-0 left-[23px] w-px bg-[#e7cc98]/14"
       />
 
-      {/* Celestial 12-branch lunar astrolabe inlaid quietly across the cover */}
-      <CelestialAstrolabe
-        activeBranchIdx={coverGanzhi.hourBranchIdx}
-        variant="cover"
-        className="pointer-events-none absolute top-[54%] left-1/2 z-[1] w-[82%] max-w-[300px] -translate-x-1/2 -translate-y-1/2 text-[#b8c8ea]/28 drop-shadow-[0_0_18px_rgba(148,176,228,0.14)] [@media(max-height:540px)]:w-[64%] [@media(max-height:540px)]:opacity-70"
-      />
+      {/* Celestial 12-branch lunar astrolabe locked concentrically onto the leather embossed circle */}
+      <div
+        aria-hidden="true"
+        style={
+          metrics
+            ? {
+                width: `${metrics.astrolabeSize}px`,
+                height: `${metrics.astrolabeSize}px`,
+              }
+            : undefined
+        }
+        className={
+          metrics
+            ? 'pointer-events-none absolute top-1/2 left-1/2 z-[1] -translate-x-1/2 -translate-y-1/2'
+            : 'pointer-events-none absolute top-1/2 left-1/2 z-[1] w-[82%] max-w-[320px] -translate-x-1/2 -translate-y-1/2'
+        }
+      >
+        <CelestialAstrolabe
+          activeBranchIdx={coverGanzhi.hourBranchIdx}
+          lunarPhaseIdx={coverGanzhi.lunarPhaseIdx}
+          solarDialDeg={coverGanzhi.branchDialAngleDeg}
+          eclipticLonDeg={coverGanzhi.solarLongitudeDeg}
+          secondSweepDeg={coverGanzhi.secondSweepDeg}
+          embossedOuterR={metrics?.svgEmbossedOuterR}
+          embossedInnerR={metrics?.svgEmbossedInnerR}
+          variant="cover"
+          className="h-full w-full text-[#b8c8ea]/30"
+        />
+      </div>
 
       {/* Interactive content gently inlaid on the embossed leather cover */}
       <div className="book-cover-pad relative z-10 flex h-full flex-col justify-between">
-        {/* Top embossed Chinese title */}
-        <header className="pt-2 text-center [@media(max-height:540px)]:pt-0">
+        {/* Top embossed Chinese title + live full Ganzhi */}
+        <header className="pt-1 text-center [@media(max-height:540px)]:pt-0">
           <div
-            className="mx-auto mb-3 h-px w-12 bg-gradient-to-r from-transparent via-[#d4b073]/80 to-transparent [@media(max-height:540px)]:mb-1.5"
+            className="mx-auto mb-2.5 h-px w-12 bg-gradient-to-r from-transparent via-[#d4b073]/80 to-transparent [@media(max-height:540px)]:mb-1"
             aria-hidden="true"
           />
-          <h1 className="font-oracle pl-[0.28em] text-[clamp(2.15rem,3.7vw,2.8rem)] font-semibold tracking-[0.28em] text-[#f8f0dc] drop-shadow-[0_3px_14px_rgba(0,0,0,0.85)] [@media(max-height:540px)]:text-[1.45rem]">
+          <h1 className="font-oracle pl-[0.28em] text-[clamp(2rem,3.6vw,2.75rem)] font-semibold tracking-[0.28em] text-[#f8f0dc] drop-shadow-[0_3px_14px_rgba(0,0,0,0.85)] [@media(max-height:540px)]:text-[1.45rem]">
             答案之書
           </h1>
-          <p className="mt-2.5 text-xs tracking-[0.22em] text-[#e8d9bc]/90 drop-shadow-[0_1px_6px_rgba(0,0,0,0.75)] [@media(max-height:540px)]:mt-1">
+          <p className="mt-2 text-xs tracking-[0.22em] text-[#e8d9bc]/90 drop-shadow-[0_1px_6px_rgba(0,0,0,0.75)] [@media(max-height:540px)]:mt-0.5 [@media(max-height:540px)]:text-[11px]">
             静默片刻 · 翻页见答
           </p>
-          <p className="mt-1.5 text-[11px] tracking-[0.2em] text-[#bccae6]/76 drop-shadow-[0_1px_6px_rgba(0,0,0,0.85)] [@media(max-height:540px)]:hidden">
-            {coverGanzhi.yearStr} · {coverGanzhi.hourStr}
+          <p
+            data-testid="cover-ganzhi"
+            className="mt-1.5 whitespace-nowrap text-[10.5px] tracking-[0.08em] text-[#d5deef]/84 drop-shadow-[0_1px_6px_rgba(0,0,0,0.85)] sm:text-[11px] sm:tracking-[0.14em] [@media(max-height:540px)]:mt-0.5 [@media(max-height:540px)]:text-[9.5px]"
+          >
+            {coverGanzhi.yearStr} · {coverGanzhi.monthStr} · {coverGanzhi.dayStr} · {coverGanzhi.hourStr}
           </p>
         </header>
 
@@ -310,7 +424,11 @@ export function InteractiveBook({
   const isTurningAnswer = isTurning && spreadKind === 'answer';
   const chapter = currentRecord ? CHAPTER_MAP[currentRecord.chapterId] : null;
   const activeChapterScope = selectedChapter ? CHAPTER_MAP[selectedChapter] : null;
-  const plateAsset = resolvePlateAsset(currentRecord?.plateIndex, currentRecord?.id);
+  const plateAsset = resolvePlateAsset(
+    currentRecord?.plateIndex,
+    currentRecord?.id,
+    currentRecord ?? undefined,
+  );
   const plateFailed = Boolean(plateImgErrors[plateAsset.src]);
   const isBookmarked = Boolean(currentRecord?.isFavorite);
 
@@ -389,6 +507,7 @@ export function InteractiveBook({
         <BookIndexSpread
           selectedChapter={selectedChapter}
           onDrawFromChapter={onDrawFromChapter}
+          onClearChapter={onClearChapter}
         />
       );
     }
@@ -435,12 +554,15 @@ export function InteractiveBook({
 
           <div className="paper-scroll my-2 flex min-h-0 flex-1 flex-col overflow-y-auto py-2 text-center">
             <div className="my-auto flex w-full flex-col items-center">
-            {/* Circular blended copperplate bookplate framed by celestial lunar-branch bezel */}
-            <div className="relative mb-6 flex shrink-0 items-center justify-center [@media(max-height:540px)]:mb-2.5">
+            {/* Circular blended copperplate bookplate framed concentrically by celestial astrolabe */}
+            <div className="relative my-3 mb-7 flex shrink-0 items-center justify-center [@media(max-height:540px)]:my-1 [@media(max-height:540px)]:mb-3">
               <CelestialAstrolabe
                 activeBranchIdx={activeGanzhi.hourBranchIdx}
+                lunarPhaseIdx={activeGanzhi.lunarPhaseIdx}
+                solarDialDeg={activeGanzhi.branchDialAngleDeg}
+                eclipticLonDeg={activeGanzhi.solarLongitudeDeg}
                 variant="medallion"
-                className="pointer-events-none absolute -inset-4 h-[calc(100%+2rem)] w-[calc(100%+2rem)] text-[#8d744a]/48 dark:text-[#a6bce2]/48 [@media(max-height:540px)]:-inset-2.5 [@media(max-height:540px)]:h-[calc(100%+1.25rem)] [@media(max-height:540px)]:w-[calc(100%+1.25rem)]"
+                className="pointer-events-none absolute top-1/2 left-1/2 h-[15.25rem] w-[15.25rem] -translate-x-1/2 -translate-y-1/2 text-[#8d744a]/34 dark:text-[#b4c6e6]/30 [@media(max-height:540px)]:h-[7.75rem] [@media(max-height:540px)]:w-[7.75rem]"
               />
               <div className="bookplate-frame book-plate-medallion !mb-0 relative z-10 flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#8d6833]/24 shadow-[inset_0_1px_10px_rgba(64,44,20,0.05)] dark:border-[#d7b982]/28 dark:shadow-[inset_0_1px_14px_rgba(0,0,0,0.3)]">
                 {!plateFailed ? (
@@ -544,7 +666,7 @@ export function InteractiveBook({
             </span>
             <span className="text-[#8d6833] dark:text-[#d7b982]">
               {isTurningAnswer || currentRecord
-                ? `书页位置 佰分之${toChineseUppercaseNumber(positionPercent)}`
+                ? `書页进度 佰分之${toChineseUppercaseNumber(positionPercent)}`
                 : ''}
             </span>
           </div>

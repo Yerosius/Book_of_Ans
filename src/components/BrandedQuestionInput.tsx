@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { MAX_QUESTION_LENGTH } from '../utils/oracle';
+import { X } from 'lucide-react';
+import { MAX_QUESTION_LENGTH, pickRandomQuestion } from '../utils/oracle';
 import {
   getSmokeParticleColor,
   spawnCharacterSmoke,
@@ -18,6 +19,41 @@ interface BrandedQuestionInputProps {
   disabled: boolean;
   onChange: (value: string) => void;
   onSubmit: () => void;
+}
+
+/**
+ * Minimalist outline-only 3D isometric wireframe die matching the cover's
+ * restrained brass line art (no face fills, crisp uniform stroke).
+ */
+function GoldenDie3D({ turns }: { turns: number }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.45"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-[20px] w-[20px] text-[#e0b86d]/85 transition-transform duration-500 ease-[cubic-bezier(0.22,1.2,0.36,1)]"
+      style={{ transform: `rotate(${turns * 360}deg)` }}
+    >
+      {/* Isometric cube outer silhouette */}
+      <path d="M12 2.75 20 7.35v9.3l-8 4.6-8-4.6v-9.3L12 2.75Z" />
+      {/* Inner three visible edges meeting at center vertex */}
+      <path d="M4 7.35 12 12l8-4.65M12 12v9.25" />
+
+      {/* Minimal pinpoint pips: 1 top, 2 left, 3 right */}
+      <circle cx="12" cy="7.3" r="0.85" fill="currentColor" stroke="none" />
+
+      <circle cx="6.7" cy="11.6" r="0.8" fill="currentColor" stroke="none" />
+      <circle cx="9.3" cy="16.1" r="0.8" fill="currentColor" stroke="none" />
+
+      <circle cx="17.8" cy="11.2" r="0.72" fill="currentColor" stroke="none" />
+      <circle cx="16.0" cy="14.1" r="0.72" fill="currentColor" stroke="none" />
+      <circle cx="14.2" cy="17.0" r="0.72" fill="currentColor" stroke="none" />
+    </svg>
+  );
 }
 
 function diffStrings(
@@ -63,7 +99,7 @@ function measureGlyphCenter(
   const fontSize = 18;
   const lineHeight = fontSize * 1.7;
   const letterSpacing = fontSize * 0.06;
-  const usableWidth = Math.max(80, containerWidth - 24);
+  const usableWidth = Math.max(80, containerWidth - 80);
   ctx.font = `400 ${fontSize}px "Noto Serif SC", "Songti SC", Georgia, serif`;
 
   const chars = Array.from(text);
@@ -127,10 +163,12 @@ export function BrandedQuestionInput({
 
   const particlesRef = useRef<SmokeParticle[]>([]);
   const rafRef = useRef<number | null>(null);
+  const rollTimerRef = useRef<number | null>(null);
   const lastTimeRef = useRef<number | null>(null);
   const worldTimeRef = useRef<number>(0);
 
   const [focused, setFocused] = useState(false);
+  const [diceTurns, setDiceTurns] = useState(0);
   const [glyphs, setGlyphs] = useState<BrandedGlyph[]>(() =>
     Array.from(value).map((ch) => ({ key: seqRef.current++, char: ch, isNew: false })),
   );
@@ -143,12 +181,16 @@ export function BrandedQuestionInput({
     el.style.height = `${el.scrollHeight}px`;
   }, [value]);
 
-  // Clean up animation frame on unmount
+  // Clean up animation frame & pending roll timer on unmount
   useEffect(() => {
     return () => {
       if (rafRef.current !== null) {
         window.cancelAnimationFrame(rafRef.current);
         rafRef.current = null;
+      }
+      if (rollTimerRef.current !== null) {
+        window.clearTimeout(rollTimerRef.current);
+        rollTimerRef.current = null;
       }
     };
   }, []);
@@ -330,12 +372,55 @@ export function BrandedQuestionInput({
     }
   }, [value]);
 
+  const clearPendingRoll = () => {
+    if (rollTimerRef.current !== null) {
+      window.clearTimeout(rollTimerRef.current);
+      rollTimerRef.current = null;
+    }
+  };
+
   const handleChange = (nextVal: string) => {
+    clearPendingRoll();
     onChange(nextVal);
     if (!composingRef.current) {
       syncVisualDiff(prevValueRef.current, nextVal);
     } else {
       setGlyphs(Array.from(nextVal).map((ch, idx) => ({ key: 100000 + idx, char: ch, isNew: false })));
+    }
+  };
+
+  const handleClearInput = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (disabled || !value) return;
+    clearPendingRoll();
+    composingRef.current = false;
+    onChange('');
+    syncVisualDiff(prevValueRef.current, '');
+  };
+
+  const handleRollQuestion = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (disabled) return;
+    clearPendingRoll();
+    setDiceTurns((n) => n + 1);
+    composingRef.current = false;
+
+    const currentText = prevValueRef.current;
+    const nextQuestion = pickRandomQuestion(currentText);
+
+    if (currentText.length > 0) {
+      // Phase 1: clear all current characters in a golden ash/smoke burst
+      onChange('');
+      syncVisualDiff(currentText, '');
+      // Phase 2: brand in the newly rolled question after smoke lifts
+      rollTimerRef.current = window.setTimeout(() => {
+        rollTimerRef.current = null;
+        onChange(nextQuestion);
+        syncVisualDiff('', nextQuestion);
+      }, 280);
+    } else {
+      onChange(nextQuestion);
+      syncVisualDiff('', nextQuestion);
     }
   };
 
@@ -366,10 +451,16 @@ export function BrandedQuestionInput({
           {/* Live branded gold-foil glyph mirror */}
           <div
             aria-hidden="true"
-            className="pointer-events-none col-start-1 row-start-1 z-10 w-full whitespace-pre-wrap break-words px-3 py-2 text-center font-oracle text-[18px] leading-[1.7] tracking-[0.06em]"
+            className="pointer-events-none col-start-1 row-start-1 z-10 w-full whitespace-pre-wrap break-words px-10 py-2 text-center font-oracle text-[18px] leading-[1.7] tracking-[0.06em]"
           >
             {glyphs.length === 0 ? (
-              <span className="inline-block text-[15px] font-normal tracking-[0.22em] text-[#f5e7c8]/88 drop-shadow-[0_1px_8px_rgba(0,0,0,0.95)]">
+              <span
+                className={`inline-block text-[15px] font-normal tracking-[0.22em] transition-colors duration-200 ${
+                  focused
+                    ? 'text-[#d6c5a5]/38 drop-shadow-[0_1px_5px_rgba(0,0,0,0.55)]'
+                    : 'text-[#f5e7c8]/84 drop-shadow-[0_1px_8px_rgba(0,0,0,0.95)]'
+                }`}
+              >
                 {focused ? '落笔烙印心中之问…' : '轻触此处，写下问题…'}
               </span>
             ) : (
@@ -386,12 +477,9 @@ export function BrandedQuestionInput({
                 ),
               )
             )}
-            {focused && !disabled ? (
-              <span className="brand-ember-caret ml-0.5 inline-block h-5 w-[1.5px] align-middle" />
-            ) : null}
           </div>
 
-          {/* Accessible transparent textarea sharing exact dimensions & line box with glyph mirror */}
+          {/* Accessible transparent textarea sharing exact dimensions, line box & native system caret */}
           <textarea
             ref={textareaRef}
             id={inputId}
@@ -418,8 +506,35 @@ export function BrandedQuestionInput({
               }
             }}
             aria-label="写下你的问题"
-            className="col-start-1 row-start-1 z-20 w-full self-center resize-none overflow-hidden bg-transparent px-3 py-2 text-center font-oracle text-[18px] leading-[1.7] tracking-[0.06em] text-transparent caret-transparent selection:bg-transparent selection:text-transparent focus:outline-none disabled:cursor-not-allowed"
+            className="col-start-1 row-start-1 z-20 w-full self-center resize-none overflow-hidden whitespace-pre-wrap break-words bg-transparent px-10 py-2 text-center font-oracle text-[18px] leading-[1.7] tracking-[0.06em] text-transparent caret-[#f2cf84] selection:bg-[#d6a85c]/30 selection:text-transparent focus:outline-none disabled:cursor-not-allowed"
           />
+
+          {/* Right-side vertical utility cluster: one-click clear above 3D gilded die */}
+          <div className="absolute right-0.5 top-1/2 z-30 flex -translate-y-1/2 flex-col items-center gap-0.5">
+            <button
+              type="button"
+              disabled={disabled || value.length === 0}
+              onClick={handleClearInput}
+              aria-label="清空输入"
+              title="清空输入"
+              className={`inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[#d8b778]/80 drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)] transition-all duration-200 hover:bg-[#d7b982]/14 hover:text-[#faebc5] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#e6c47e] active:scale-90 disabled:cursor-default ${
+                value.length > 0 ? 'opacity-90' : 'pointer-events-none opacity-22'
+              }`}
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={handleRollQuestion}
+              aria-label="清空并随机填入问题"
+              title="清空并随机填入问题"
+              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full drop-shadow-[0_2px_7px_rgba(0,0,0,0.82)] transition-all duration-200 hover:scale-105 hover:drop-shadow-[0_0_9px_rgba(244,204,122,0.6)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#e6c47e] active:scale-90 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <GoldenDie3D turns={diceTurns} />
+            </button>
+          </div>
         </div>
       </div>
 

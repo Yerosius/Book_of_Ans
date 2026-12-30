@@ -25,8 +25,14 @@ import {
   saveHistoryToStorage,
   validateQuestion,
 } from './utils/oracle';
-import { pickRandomPlateIndex } from './utils/plates';
-import { playPageFlipSound } from './utils/sound';
+import { pickMatchingPlateIndex } from './utils/plates';
+import {
+  playBookmarkSound,
+  playLeatherCoverCloseSound,
+  playLeatherCoverOpenSound,
+  playPageFlipSound,
+  playPaperBurnSound,
+} from './utils/sound';
 import { startPianoMusic, stopPianoMusic } from './utils/pianoMusic';
 
 const DESK_BACKDROP_SRC = './src/assets/images/desk_overhead_walnut_1798561316141.jpg';
@@ -190,7 +196,11 @@ export default function App() {
       setPhase(params.isFromCover ? 'opening' : 'turning');
 
       if (soundEnabled) {
-        playPageFlipSound(Math.min(4, Math.max(2, plan.leafCount - 1)));
+        if (params.isFromCover) {
+          playLeatherCoverOpenSound();
+        } else {
+          playPageFlipSound(Math.min(4, Math.max(2, plan.leafCount - 1)));
+        }
       }
 
       phaseTimerRef.current = window.setTimeout(() => {
@@ -207,16 +217,16 @@ export default function App() {
       rawQuestion: string,
       isSilentQuestion: boolean,
       chapterOverride?: ChapterId | null,
+      excludeIds: string[] = [],
     ) => {
       setQuestionError(null);
 
       const effectiveChapter =
         chapterOverride !== undefined ? chapterOverride : selectedChapter;
 
-      // Pure uniform random draw without deduplication (matching a physical book)
       const chosen = pickOracleAnswer(ORACLE_ANSWERS, {
         chapterId: effectiveChapter,
-        excludeIds: [],
+        excludeIds,
       });
 
       const nextRecord = createReadingRecord(
@@ -224,7 +234,7 @@ export default function App() {
         rawQuestion,
         isSilentQuestion,
         Date.now(),
-        pickRandomPlateIndex(),
+        pickMatchingPlateIndex(chosen),
       );
 
       setCurrentRecord(nextRecord);
@@ -276,12 +286,13 @@ export default function App() {
   };
 
   const handleFlipAgain = () => {
+    const excludeIds = currentRecord ? [currentRecord.answerId] : [];
     if (currentRecord && !currentRecord.isSilentQuestion) {
-      executeBookFlip(currentRecord.question, false);
+      executeBookFlip(currentRecord.question, false, undefined, excludeIds);
     } else if (question.trim()) {
-      executeBookFlip(question.trim(), false);
+      executeBookFlip(question.trim(), false, undefined, excludeIds);
     } else {
-      executeBookFlip('', true);
+      executeBookFlip('', true, undefined, excludeIds);
     }
   };
 
@@ -323,7 +334,7 @@ export default function App() {
     setPhase('closing');
 
     if (soundEnabled) {
-      playPageFlipSound(2);
+      playLeatherCoverCloseSound();
     }
 
     phaseTimerRef.current = window.setTimeout(() => {
@@ -347,6 +358,15 @@ export default function App() {
   };
 
   const handleToggleFavorite = (id: string) => {
+    const existing =
+      history.find((item) => item.id === id) ??
+      (currentRecord?.id === id ? currentRecord : undefined);
+    const nextIsFavorite = existing ? !existing.isFavorite : true;
+
+    if (soundEnabled) {
+      playBookmarkSound(nextIsFavorite);
+    }
+
     setHistory((prev) =>
       prev.map((item) =>
         item.id === id ? { ...item, isFavorite: !item.isFavorite } : item,
@@ -361,6 +381,9 @@ export default function App() {
   };
 
   const handleDeleteRecord = (id: string) => {
+    if (soundEnabled) {
+      playPaperBurnSound(2150, false);
+    }
     setHistory((prev) => prev.filter((item) => item.id !== id));
     if (currentRecord?.id === id) {
       setCurrentRecord(null);
@@ -371,6 +394,9 @@ export default function App() {
   };
 
   const handleClearAllHistory = () => {
+    if (soundEnabled) {
+      playPaperBurnSound(2350, true);
+    }
     setHistory([]);
     setCurrentRecord(null);
     setKeepsakeRecord(null);
@@ -402,7 +428,7 @@ export default function App() {
   return (
     <div
       ref={deskStageRef}
-      className="relative flex min-h-screen w-full items-center justify-center overflow-hidden bg-[#140d08] text-[#f0e9dd]"
+      className="relative flex min-h-[100dvh] w-full items-center justify-center overflow-hidden bg-[#140d08] text-[#f0e9dd]"
     >
       {/* Blurred overhead walnut reading table with nocturnal vignette */}
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">

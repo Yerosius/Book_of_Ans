@@ -161,7 +161,7 @@ export function BookAboutSpread({
                   ) : (
                     <VolumeX className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   )}
-                  <span>翻页声</span>
+                  <span>音效</span>
                 </span>
                 <span className="text-[11px] opacity-80">{soundEnabled ? '开' : '关'}</span>
               </button>

@@ -112,20 +112,18 @@ export function CandleLighting({ stageRef }: CandleLightingProps) {
   }, [stageRef]);
 
   return (
-    <>
+    <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-[1] overflow-hidden">
       {/* Off-screen upper-left candlelight pool swaying with drafts (GPU transform + opacity only) */}
       <div
         ref={washRef}
         data-testid="candle-light-field"
-        aria-hidden="true"
-        className="desk-candle-wash pointer-events-none fixed top-0 left-0 z-[1] h-[165vmax] w-[165vmax]"
+        className="desk-candle-wash absolute -top-[16%] -left-[16%] h-[118%] w-[118%]"
       />
       {/* Directional warm candlelight sweep grazing diagonally toward bottom-right */}
       <div
         ref={beamRef}
-        aria-hidden="true"
-        className="desk-candle-beam pointer-events-none fixed -top-[26vmax] -left-[22vmax] z-[1] h-[95vmax] w-[140vmax] origin-top-left"
+        className="desk-candle-beam absolute -top-[18%] -left-[16%] h-[92%] w-[118%] origin-top-left"
       />
-    </>
+    </div>
   );
 }

@@ -126,3 +126,22 @@ test('format helpers and share text produce 籤 · uppercase numeral copy and Ti
   assert.match(text, /籤 · 柒/);
   assert.doesNotMatch(text, /注：/);
 });
+
+test('getGanzhiDateInfo computes valid lunarPhaseIdx and astrolabe pointer angles', async () => {
+  const { getGanzhiDateInfo } = await import('./oracle');
+  const info = getGanzhiDateInfo(new Date(2026, 5, 21, 12, 0, 0).getTime());
+  assert.ok(info.lunarPhaseIdx >= 0 && info.lunarPhaseIdx <= 11);
+  assert.ok(info.hourBranchIdx >= 0 && info.hourBranchIdx <= 11);
+  assert.ok(info.solarLongitudeDeg >= 85 && info.solarLongitudeDeg <= 95);
+  assert.ok(info.branchDialAngleDeg >= 0 && info.branchDialAngleDeg < 360);
+  assert.ok(info.secondSweepDeg >= 0 && info.secondSweepDeg < 360);
+});
+
+test('pickRandomQuestion selects from PRESET_QUESTIONS and avoids current question', async () => {
+  const { PRESET_QUESTIONS, pickRandomQuestion } = await import('./oracle');
+  assert.ok(PRESET_QUESTIONS.length >= 6);
+  const first = PRESET_QUESTIONS[0];
+  const picked = pickRandomQuestion(first, () => 0);
+  assert.notEqual(picked, first);
+  assert.equal(picked, PRESET_QUESTIONS[1]);
+});

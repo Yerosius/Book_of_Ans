@@ -6,6 +6,7 @@ import { toChineseUppercaseNumber } from '../utils/oracle';
 interface BookIndexSpreadProps {
   selectedChapter: ChapterId | null;
   onDrawFromChapter: (chapterId: ChapterId | null) => void;
+  onClearChapter: () => void;
 }
 
 function ChapterRow({
@@ -56,6 +57,7 @@ function ChapterRow({
 export function BookIndexSpread({
   selectedChapter,
   onDrawFromChapter,
+  onClearChapter,
 }: BookIndexSpreadProps) {
   const leftChapters = CHAPTERS.slice(0, 3);
   const rightChapters = CHAPTERS.slice(3, 6);
@@ -138,18 +140,26 @@ export function BookIndexSpread({
               ))}
             </div>
 
-            <p className="mt-4 text-xs leading-relaxed text-[#726658] dark:text-[#8993a6] [@media(max-height:540px)]:mt-2 [@media(max-height:540px)]:text-[11px]">
-              收录卡罗尔·博尔特《解答之書》全卷条目，按主题重编陆卷；每次翻页皆为独立随机抽取。
-            </p>
           </div>
         </div>
 
-        <div className="book-bar-bottom flex shrink-0 items-center justify-between border-t border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#8993a6]">
-          <span className="truncate">
-            {selectedChapter
-              ? `当前范围：${CHAPTERS.find((c) => c.id === selectedChapter)?.title ?? ''}`
-              : '当前范围：全书'}
-          </span>
+        <div className="book-bar-bottom flex shrink-0 items-center justify-between gap-2 border-t border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#8993a6]">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="truncate">
+              {selectedChapter
+                ? `当前范围：${CHAPTERS.find((c) => c.id === selectedChapter)?.title ?? ''}`
+                : '当前范围：全书'}
+            </span>
+            {selectedChapter ? (
+              <button
+                type="button"
+                onClick={onClearChapter}
+                className="shrink-0 cursor-pointer text-[#8d6833] underline-offset-4 transition-colors hover:text-[#6b4d21] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#d7b982] dark:hover:text-[#f0d8a4]"
+              >
+                清除筛选
+              </button>
+            ) : null}
+          </div>
           <span className="shrink-0 tabular-nums">引 · 贰</span>
         </div>
       </section>
