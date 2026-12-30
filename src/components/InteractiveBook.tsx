@@ -10,8 +10,12 @@ import {
 import { CHAPTER_MAP } from '../data/answers';
 import type {
   BookPhase,
+  BookThemeId,
   ChapterId,
+  DarkThemeId,
+  LightThemeId,
   ReadingRecord,
+  ReducedMotionPreference,
   SpreadKind,
   ThemePreference,
 } from '../types/oracle';
@@ -79,6 +83,11 @@ interface InteractiveBookProps {
   soundEnabled: boolean;
   musicEnabled: boolean;
   themePreference: ThemePreference;
+  lightThemeId: LightThemeId;
+  darkThemeId: DarkThemeId;
+  activeThemeId: BookThemeId;
+  reducedMotion: boolean;
+  reducedMotionPreference: ReducedMotionPreference;
   patinaLevel?: number;
   afterglow?: boolean;
   onChangeQuestion: (value: string) => void;
@@ -101,6 +110,8 @@ interface InteractiveBookProps {
   onToggleSound: () => void;
   onToggleMusic: () => void;
   onChangeTheme: (pref: ThemePreference) => void;
+  onSelectThemePalette: (themeId: BookThemeId) => void;
+  onToggleReducedMotion: () => void;
 }
 
 function PlateFallbackOrnament() {
@@ -134,6 +145,7 @@ interface CoverFaceContentProps {
   onSubmitFlip: (e?: FormEvent) => void;
   onRandomFlip: () => void;
   disabled: boolean;
+  reducedMotion?: boolean;
 }
 
 function CoverFaceContent({
@@ -148,6 +160,7 @@ function CoverFaceContent({
   onSubmitFlip,
   onRandomFlip,
   disabled,
+  reducedMotion = false,
 }: CoverFaceContentProps) {
   const hasQuestion = question.trim().length > 0;
   const coverRef = useRef<HTMLDivElement>(null);
@@ -174,7 +187,7 @@ function CoverFaceContent({
       stopTimer();
       if (disabled || document.hidden) return;
       syncNow();
-      const intervalMs = reducedMq?.matches ? 60_000 : 1000;
+      const intervalMs = reducedMotion || reducedMq?.matches ? 60_000 : 1000;
       timerId = window.setInterval(syncNow, intervalMs);
     };
 
@@ -358,6 +371,7 @@ function CoverFaceContent({
               disabled={disabled || showPortraitRotateIntro}
               errorId="cover-question-error"
               invalid={Boolean(questionError)}
+              reducedMotion={reducedMotion}
               onChange={onChangeQuestion}
               onSubmit={() => {
                 if (hasQuestion) {
@@ -482,6 +496,13 @@ export function InteractiveBook({
   onToggleSound,
   onToggleMusic,
   onChangeTheme,
+  lightThemeId,
+  darkThemeId,
+  activeThemeId,
+  reducedMotion,
+  reducedMotionPreference,
+  onSelectThemePalette,
+  onToggleReducedMotion,
 }: InteractiveBookProps) {
   const [coverImgError, setCoverImgError] = useState(false);
   const [plateImgErrors, setPlateImgErrors] = useState<Record<string, boolean>>({});
@@ -504,9 +525,7 @@ export function InteractiveBook({
 
   const isEditingNote = currentRecord !== null && editingNoteId === currentRecord.id;
 
-  const prefersReducedMotion = () =>
-    typeof window !== 'undefined' &&
-    Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  const prefersReducedMotion = () => reducedMotion;
 
   useEffect(() => {
     return () => {
@@ -775,6 +794,7 @@ export function InteractiveBook({
         <BookHistorySpread
           records={history}
           isPortrait={isPortraitPhone}
+          reducedMotion={reducedMotion}
           onReopen={onReopenRecord}
           onToggleFavorite={onToggleFavorite}
           onUpdateNote={onUpdateNote}
@@ -792,9 +812,16 @@ export function InteractiveBook({
           soundEnabled={soundEnabled}
           musicEnabled={musicEnabled}
           themePreference={themePreference}
+          lightThemeId={lightThemeId}
+          darkThemeId={darkThemeId}
+          activeThemeId={activeThemeId}
+          reducedMotion={reducedMotion}
+          reducedMotionPreference={reducedMotionPreference}
           onToggleSound={onToggleSound}
           onToggleMusic={onToggleMusic}
           onChangeTheme={onChangeTheme}
+          onSelectThemePalette={onSelectThemePalette}
+          onToggleReducedMotion={onToggleReducedMotion}
         />
       );
     }
@@ -1149,7 +1176,8 @@ export function InteractiveBook({
       data-right-stack={geometry.rightStackPx}
       data-page={virtualPage}
       data-plate={plateAsset.src}
-      data-theme={isDarkMode ? 'dark' : 'light'}
+      data-theme={activeThemeId}
+      data-reduced-motion={reducedMotion ? 'reduce' : 'no-preference'}
       data-bookmarked={isBookmarked ? 'true' : 'false'}
     >
       {/* ─── ANTIQUE LEATHER TOME (Portrait pans a camera across one half-page; Landscape & Desktop show full 2-page spread) ─── */}
@@ -1187,7 +1215,7 @@ export function InteractiveBook({
         >
           <div
             style={{ boxShadow: leftStackShadow }}
-            className="h-full w-full rounded-l-[12px] bg-[#ece3d0] transition-[box-shadow,background-color] duration-500 dark:bg-[#1e2636]"
+            className="book-stack-layer h-full w-full rounded-l-[12px] bg-[#ece3d0] transition-[box-shadow,background-color] duration-500 dark:bg-[#1e2636]"
           />
         </div>
 
@@ -1200,7 +1228,7 @@ export function InteractiveBook({
         >
           <div
             style={{ boxShadow: rightStackShadow }}
-            className="h-full w-full rounded-r-[12px] bg-[#ece3d0] transition-[box-shadow,background-color] duration-500 dark:bg-[#1e2636]"
+            className="book-stack-layer h-full w-full rounded-r-[12px] bg-[#ece3d0] transition-[box-shadow,background-color] duration-500 dark:bg-[#1e2636]"
           />
         </div>
 
@@ -1384,6 +1412,7 @@ export function InteractiveBook({
               onSubmitFlip={onSubmitFlip}
               onRandomFlip={onRandomFlip}
               disabled={phase === 'opening' || phase === 'closing'}
+              reducedMotion={reducedMotion}
             />
           </div>
 

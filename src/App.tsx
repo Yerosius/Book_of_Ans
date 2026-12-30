@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { X } from 'lucide-react';
 import { CandleLighting } from './components/CandleLighting';
 import { InteractiveBook } from './components/InteractiveBook';
 import { KeepsakeDialog } from './components/KeepsakeDialog';
@@ -6,8 +7,12 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 import { ORACLE_ANSWERS } from './data/answers';
 import type {
   BookPhase,
+  BookThemeId,
   ChapterId,
+  DarkThemeId,
+  LightThemeId,
   ReadingRecord,
+  ReducedMotionPreference,
   SpreadKind,
   ThemePreference,
 } from './types/oracle';
@@ -30,6 +35,13 @@ import {
   saveUsageCountToStorage,
   validateQuestion,
 } from './utils/oracle';
+import {
+  detectStaticPerformanceReason,
+  getPerformanceAutoNoticeMessage,
+  readStaticDeviceSignals,
+  startFrameRateProbe,
+  type PerformanceAutoReason,
+} from './utils/performance';
 import { pickMatchingPlateIndex } from './utils/plates';
 import {
   playBookmarkSound,
@@ -39,15 +51,27 @@ import {
   playPaperBurnSound,
 } from './utils/sound';
 import { startPianoMusic, stopPianoMusic } from './utils/pianoMusic';
+import {
+  BOOK_THEME_MAP,
+  DEFAULT_DARK_THEME_ID,
+  DEFAULT_LIGHT_THEME_ID,
+  isValidDarkThemeId,
+  isValidLightThemeId,
+  isValidReducedMotionPreference,
+  isValidThemePreference,
+  resolveEffectiveTheme,
+  resolveReducedMotion,
+  resolveThemePalettePick,
+} from './utils/themes';
 
 const DESK_BACKDROP_SRC = './src/assets/images/desk_overhead_walnut_1798561316141.avif';
 const SOUND_PREF_KEY = 'book_of_answers_sound_v1';
 const MUSIC_PREF_KEY = 'book_of_answers_music_v1';
 const THEME_PREF_KEY = 'book_of_answers_theme_v1';
-
-function isValidThemePreference(val: string | null): val is ThemePreference {
-  return val === 'auto' || val === 'light' || val === 'dark';
-}
+const LIGHT_THEME_KEY = 'book_of_answers_light_theme_v1';
+const DARK_THEME_KEY = 'book_of_answers_dark_theme_v1';
+const REDUCED_MOTION_KEY = 'book_of_answers_reduced_motion_v1';
+const PERF_NOTICE_DISMISSED_KEY = 'book_of_answers_perf_notice_dismissed_v1';
 
 export default function App() {
   const [phase, setPhase] = useState<BookPhase>('closed');
@@ -105,11 +129,46 @@ export default function App() {
     return isValidThemePreference(saved) ? saved : 'auto';
   });
 
+  const [lightThemeId, setLightThemeId] = useState<LightThemeId>(() => {
+    if (typeof window === 'undefined') return DEFAULT_LIGHT_THEME_ID;
+    const saved = window.localStorage.getItem(LIGHT_THEME_KEY);
+    return isValidLightThemeId(saved) ? saved : DEFAULT_LIGHT_THEME_ID;
+  });
+
+  const [darkThemeId, setDarkThemeId] = useState<DarkThemeId>(() => {
+    if (typeof window === 'undefined') return DEFAULT_DARK_THEME_ID;
+    const saved = window.localStorage.getItem(DARK_THEME_KEY);
+    return isValidDarkThemeId(saved) ? saved : DEFAULT_DARK_THEME_ID;
+  });
+
+  const [reducedMotionPreference, setReducedMotionPreference] =
+    useState<ReducedMotionPreference>(() => {
+      if (typeof window === 'undefined') return 'auto';
+      const saved = window.localStorage.getItem(REDUCED_MOTION_KEY);
+      return isValidReducedMotionPreference(saved) ? saved : 'auto';
+    });
+
   const [systemIsDark, setSystemIsDark] = useState<boolean>(() =>
     typeof window !== 'undefined' &&
     window.matchMedia('(prefers-color-scheme: dark)').matches,
   );
-  const isDarkMode = themePreference === 'auto' ? systemIsDark : themePreference === 'dark';
+  const [systemReducedMotion, setSystemReducedMotion] = useState<boolean>(() =>
+    typeof window !== 'undefined' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  );
+  const [autoPerfReason, setAutoPerfReason] = useState<PerformanceAutoReason | null>(null);
+  const [perfNoticeVisible, setPerfNoticeVisible] = useState<boolean>(false);
+
+  const { isDarkMode, activeThemeId } = resolveEffectiveTheme({
+    themePreference,
+    lightThemeId,
+    darkThemeId,
+    systemIsDark,
+  });
+  const reducedMotion =
+    reducedMotionPreference === 'auto'
+      ? resolveReducedMotion('auto', systemReducedMotion) || autoPerfReason !== null
+      : resolveReducedMotion(reducedMotionPreference, systemReducedMotion);
 
   const deskStageRef = useRef<HTMLDivElement>(null);
   const phaseTimerRef = useRef<number | null>(null);
@@ -144,9 +203,59 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', isDarkMode);
-    document.documentElement.style.colorScheme = isDarkMode ? 'dark' : 'light';
-  }, [isDarkMode]);
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    setSystemReducedMotion(mq.matches);
+    const handler = (event: MediaQueryListEvent) => setSystemReducedMotion(event.matches);
+    mq.addEventListener('change', handler);
+    return () => mq.removeEventListener('change', handler);
+  }, []);
+
+  // Auto-detect reduced-motion preference, low hardware specs, or sluggish runtime FPS
+  // when the user has not explicitly saved a manual Performance Mode preference.
+  useEffect(() => {
+    if (reducedMotionPreference !== 'auto') {
+      setAutoPerfReason(null);
+      setPerfNoticeVisible(false);
+      return;
+    }
+
+    const showAutoNotice = (reason: PerformanceAutoReason) => {
+      setAutoPerfReason(reason);
+      let dismissed = false;
+      try {
+        dismissed = window.sessionStorage.getItem(PERF_NOTICE_DISMISSED_KEY) === 'true';
+      } catch {
+        // Ignore storage failures
+      }
+      if (!dismissed) {
+        setPerfNoticeVisible(true);
+      }
+      announce(getPerformanceAutoNoticeMessage(reason));
+    };
+
+    const staticReason = detectStaticPerformanceReason(readStaticDeviceSignals());
+    if (staticReason) {
+      showAutoNotice(staticReason);
+      return;
+    }
+
+    return startFrameRateProbe({
+      onSlowDetected: () => {
+        showAutoNotice('low-fps');
+      },
+    });
+  }, [announce, reducedMotionPreference]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('dark', isDarkMode);
+    root.dataset.theme = activeThemeId;
+    root.style.colorScheme = isDarkMode ? 'dark' : 'light';
+  }, [isDarkMode, activeThemeId]);
+
+  useEffect(() => {
+    document.documentElement.dataset.reducedMotion = reducedMotion ? 'reduce' : 'no-preference';
+  }, [reducedMotion]);
 
   useEffect(() => {
     try {
@@ -155,6 +264,69 @@ export default function App() {
       // Ignore storage failures
     }
   }, [themePreference]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(LIGHT_THEME_KEY, lightThemeId);
+    } catch {
+      // Ignore storage failures
+    }
+  }, [lightThemeId]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(DARK_THEME_KEY, darkThemeId);
+    } catch {
+      // Ignore storage failures
+    }
+  }, [darkThemeId]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(REDUCED_MOTION_KEY, reducedMotionPreference);
+    } catch {
+      // Ignore storage failures
+    }
+  }, [reducedMotionPreference]);
+
+  const handleSelectThemePalette = useCallback(
+    (pickedThemeId: BookThemeId) => {
+      const next = resolveThemePalettePick({
+        pickedThemeId,
+        themePreference,
+        lightThemeId,
+        darkThemeId,
+        systemIsDark,
+      });
+      setThemePreference(next.themePreference);
+      setLightThemeId(next.lightThemeId);
+      setDarkThemeId(next.darkThemeId);
+      announce(`已切换至${BOOK_THEME_MAP[pickedThemeId].label}主题`);
+    },
+    [announce, darkThemeId, lightThemeId, systemIsDark, themePreference],
+  );
+
+  const dismissPerfNotice = useCallback(() => {
+    setPerfNoticeVisible(false);
+    try {
+      window.sessionStorage.setItem(PERF_NOTICE_DISMISSED_KEY, 'true');
+    } catch {
+      // Ignore storage failures
+    }
+  }, []);
+
+  const handleToggleReducedMotion = useCallback(() => {
+    const nextPref: ReducedMotionPreference = reducedMotion ? 'no-preference' : 'reduce';
+    setReducedMotionPreference(nextPref);
+    dismissPerfNotice();
+    announce(nextPref === 'reduce' ? '已开启性能模式' : '已关闭性能模式');
+  }, [announce, dismissPerfNotice, reducedMotion]);
+
+  const handleDisablePerfModeFromNotice = useCallback(() => {
+    setReducedMotionPreference('no-preference');
+    dismissPerfNotice();
+    announce('已关闭性能模式');
+  }, [announce, dismissPerfNotice]);
 
   useEffect(() => {
     saveHistoryToStorage(window.localStorage, history);
@@ -276,11 +448,7 @@ export default function App() {
         }
       }
 
-      const reduceMotion =
-        typeof window !== 'undefined' &&
-        Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
-
-      if (reduceMotion) {
+      if (reducedMotion) {
         setPhase('open');
         params.onSettled?.();
       } else {
@@ -291,7 +459,7 @@ export default function App() {
         }, plan.durationMs);
       }
     },
-    [clearPhaseTimer, soundEnabled, virtualPage],
+    [clearPhaseTimer, reducedMotion, soundEnabled, virtualPage],
   );
 
   const executeBookFlip = useCallback(
@@ -424,11 +592,7 @@ export default function App() {
       playLeatherCoverCloseSound();
     }
 
-    const reduceMotion =
-      typeof window !== 'undefined' &&
-      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
-
-    if (reduceMotion) {
+    if (reducedMotion) {
       setPhase('closed');
       if (hadReading) {
         setAfterglow(true);
@@ -444,7 +608,7 @@ export default function App() {
         announce('已合上书本');
       }, COVER_ANIM_MS);
     }
-  }, [announce, clearPhaseTimer, currentRecord, soundEnabled, virtualPage]);
+  }, [announce, clearPhaseTimer, currentRecord, reducedMotion, soundEnabled, virtualPage]);
 
   const handleDrawFromChapter = (chapterId: ChapterId | null) => {
     setSelectedChapter(chapterId);
@@ -497,6 +661,7 @@ export default function App() {
   // Keyboard navigation: Esc closes book, ArrowRight flips again, ArrowLeft visits previous record
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (keepsakeRecord !== null) return;
       const target = event.target as HTMLElement | null;
@@ -661,7 +826,7 @@ export default function App() {
       </div>
 
       {/* Off-screen upper-left candlelight background wash & dynamic shadow projection */}
-      <CandleLighting stageRef={deskStageRef} />
+      <CandleLighting stageRef={deskStageRef} reducedMotion={reducedMotion} />
 
       <PWAInstallButton variant="corner" />
 
@@ -689,6 +854,11 @@ export default function App() {
           soundEnabled={soundEnabled}
           musicEnabled={musicEnabled}
           themePreference={themePreference}
+          lightThemeId={lightThemeId}
+          darkThemeId={darkThemeId}
+          activeThemeId={activeThemeId}
+          reducedMotion={reducedMotion}
+          reducedMotionPreference={reducedMotionPreference}
           patinaLevel={patinaLevel}
           afterglow={afterglow}
           onChangeQuestion={(val) => {
@@ -714,12 +884,43 @@ export default function App() {
           onToggleSound={() => setSoundEnabled((prev) => !prev)}
           onToggleMusic={() => setMusicEnabled((prev) => !prev)}
           onChangeTheme={setThemePreference}
+          onSelectThemePalette={handleSelectThemePalette}
+          onToggleReducedMotion={handleToggleReducedMotion}
         />
       </main>
 
+      {perfNoticeVisible && autoPerfReason ? (
+        <div
+          role="status"
+          data-testid="performance-auto-notice"
+          className="theme-dropdown-panel fixed bottom-4 left-1/2 z-40 flex w-[min(92vw,440px)] -translate-x-1/2 items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-xs [@media(max-height:540px)]:bottom-2 [@media(max-height:540px)]:py-2"
+        >
+          <span className="min-w-0 leading-snug">
+            {getPerformanceAutoNoticeMessage(autoPerfReason)}
+          </span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleDisablePerfModeFromNotice}
+              className="cursor-pointer whitespace-nowrap rounded-lg border border-current/25 px-2.5 py-1 text-[11px] font-medium transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982]"
+            >
+              关闭
+            </button>
+            <button
+              type="button"
+              aria-label="知道了"
+              onClick={dismissPerfNotice}
+              className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg opacity-70 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982]"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       <KeepsakeDialog
         record={keepsakeRecord}
-        isDarkMode={isDarkMode}
+        defaultThemeId={activeThemeId}
         isCopied={keepsakeRecord !== null && copiedId === keepsakeRecord.id}
         isLinkCopied={keepsakeRecord !== null && copiedLinkId === keepsakeRecord.id}
         onCopy={handleCopyRecord}

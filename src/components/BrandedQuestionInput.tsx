@@ -19,6 +19,7 @@ interface BrandedQuestionInputProps {
   disabled: boolean;
   errorId?: string;
   invalid?: boolean;
+  reducedMotion?: boolean;
   onChange: (value: string) => void;
   onSubmit: () => void;
 }
@@ -154,6 +155,7 @@ export function BrandedQuestionInput({
   disabled,
   errorId,
   invalid = false,
+  reducedMotion = false,
   onChange,
   onSubmit,
 }: BrandedQuestionInputProps) {
@@ -306,7 +308,7 @@ export function BrandedQuestionInput({
     prevText: string,
     removed: Array<{ char: string; index: number }>,
   ) => {
-    if (removed.length === 0) return;
+    if (removed.length === 0 || reducedMotion) return;
     if (
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -412,7 +414,7 @@ export function BrandedQuestionInput({
     const currentText = prevValueRef.current;
     const nextQuestion = pickRandomQuestion(currentText);
 
-    if (currentText.length > 0) {
+    if (currentText.length > 0 && !reducedMotion) {
       // Phase 1: clear all current characters in a golden ash/smoke burst
       onChange('');
       syncVisualDiff(currentText, '');

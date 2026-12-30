@@ -1,10 +1,17 @@
-import { useState } from 'react';
-import { Monitor, Moon, Music, Sun, Volume2, VolumeX } from 'lucide-react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { Check, ChevronDown, Monitor, Moon, Music, Sun, Volume2, VolumeX } from 'lucide-react';
 import { ORACLE_ANSWERS } from '../data/answers';
 import { OMEN_CATALOG_GROUPS } from '../data/omenCatalog';
-import type { ThemePreference } from '../types/oracle';
+import type {
+  BookThemeId,
+  DarkThemeId,
+  LightThemeId,
+  ReducedMotionPreference,
+  ThemePreference,
+} from '../types/oracle';
 import { toChineseUppercaseNumber } from '../utils/oracle';
 import { BOOK_PLATES } from '../utils/plates';
+import { BOOK_THEME_MAP, BOOK_THEMES, type BookThemeSpec } from '../utils/themes';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface BookAboutSpreadProps {
@@ -12,9 +19,16 @@ interface BookAboutSpreadProps {
   soundEnabled: boolean;
   musicEnabled: boolean;
   themePreference: ThemePreference;
+  lightThemeId: LightThemeId;
+  darkThemeId: DarkThemeId;
+  activeThemeId: BookThemeId;
+  reducedMotion: boolean;
+  reducedMotionPreference?: ReducedMotionPreference;
   onToggleSound: () => void;
   onToggleMusic: () => void;
   onChangeTheme: (pref: ThemePreference) => void;
+  onSelectThemePalette: (themeId: BookThemeId) => void;
+  onToggleReducedMotion: () => void;
 }
 
 const THEME_OPTIONS: Array<{ id: ThemePreference; label: string; Icon: typeof Monitor }> = [
@@ -23,16 +37,171 @@ const THEME_OPTIONS: Array<{ id: ThemePreference; label: string; Icon: typeof Mo
   { id: 'dark', label: '深色', Icon: Moon },
 ];
 
+const LIGHT_THEMES = BOOK_THEMES.filter((t) => t.isLight);
+const DARK_THEMES = BOOK_THEMES.filter((t) => !t.isLight);
+
+type OpenThemeMenu = 'light' | 'dark' | null;
+
 export function BookAboutSpread({
   isPortrait = false,
   soundEnabled,
   musicEnabled,
   themePreference,
+  lightThemeId,
+  darkThemeId,
+  activeThemeId,
+  reducedMotion,
   onToggleSound,
   onToggleMusic,
   onChangeTheme,
+  onSelectThemePalette,
+  onToggleReducedMotion,
 }: BookAboutSpreadProps) {
   const [leftTab, setLeftTab] = useState<'colophon' | 'catalog'>('colophon');
+  const [openMenu, setOpenMenu] = useState<OpenThemeMenu>(null);
+  const themeGroupRef = useRef<HTMLDivElement>(null);
+  const lightTriggerRef = useRef<HTMLButtonElement>(null);
+  const darkTriggerRef = useRef<HTMLButtonElement>(null);
+  const lightMenuRef = useRef<HTMLDivElement>(null);
+  const darkMenuRef = useRef<HTMLDivElement>(null);
+
+  const lightTheme = BOOK_THEME_MAP[lightThemeId];
+  const darkTheme = BOOK_THEME_MAP[darkThemeId];
+
+  useEffect(() => {
+    if (!openMenu) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (
+        themeGroupRef.current &&
+        event.target instanceof Node &&
+        !themeGroupRef.current.contains(event.target)
+      ) {
+        setOpenMenu(null);
+      }
+    };
+    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        const closing = openMenu;
+        setOpenMenu(null);
+        (closing === 'light' ? lightTriggerRef : darkTriggerRef).current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [openMenu]);
+
+  useEffect(() => {
+    if (!openMenu) return;
+    const menuEl = openMenu === 'light' ? lightMenuRef.current : darkMenuRef.current;
+    const currentItem =
+      menuEl?.querySelector<HTMLButtonElement>('[role="menuitemradio"][aria-checked="true"]') ??
+      menuEl?.querySelector<HTMLButtonElement>('[role="menuitemradio"]');
+    currentItem?.focus();
+  }, [openMenu]);
+
+  const handleToggleMenu = (menu: 'light' | 'dark') => {
+    setOpenMenu((prev) => (prev === menu ? null : menu));
+  };
+
+  const handleTriggerKeyDown = (menu: 'light' | 'dark', event: KeyboardEvent<HTMLButtonElement>) => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      setOpenMenu(menu);
+    }
+  };
+
+  const handleMenuKeyDown = (menu: 'light' | 'dark', event: KeyboardEvent<HTMLDivElement>) => {
+    const menuEl = menu === 'light' ? lightMenuRef.current : darkMenuRef.current;
+    if (!menuEl) return;
+    const items = Array.from(menuEl.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'));
+    if (items.length === 0) return;
+    const activeIndex = items.indexOf(document.activeElement as HTMLButtonElement);
+
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      items[(activeIndex + 1 + items.length) % items.length]?.focus();
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      items[(activeIndex - 1 + items.length) % items.length]?.focus();
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      items[0]?.focus();
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      items[items.length - 1]?.focus();
+    } else if (event.key === 'Tab') {
+      setOpenMenu(null);
+    }
+  };
+
+  const handlePickPalette = (theme: BookThemeSpec) => {
+    onSelectThemePalette(theme.id);
+    onChangeTheme(theme.isLight ? 'light' : 'dark');
+    setOpenMenu(null);
+    (theme.isLight ? lightTriggerRef : darkTriggerRef).current?.focus();
+  };
+
+  const renderPaletteMenu = (menu: 'light' | 'dark', items: BookThemeSpec[]) => {
+    const selectedId = menu === 'light' ? lightThemeId : darkThemeId;
+    const menuId = menu === 'light' ? 'theme-menu-light' : 'theme-menu-dark';
+    const menuLabel = menu === 'light' ? '选择浅色主题' : '选择深色主题';
+    const alignClass = menu === 'light' ? 'left-0 sm:left-1/2 sm:-translate-x-1/2' : 'right-0';
+
+    return (
+      <div
+        ref={menu === 'light' ? lightMenuRef : darkMenuRef}
+        id={menuId}
+        role="menu"
+        aria-label={menuLabel}
+        data-testid={`theme-dropdown-${menu}`}
+        onKeyDown={(e) => handleMenuKeyDown(menu, e)}
+        className={`theme-dropdown-panel absolute top-full z-30 mt-1.5 min-w-[144px] rounded-xl border p-1.5 ${alignClass} [@media(max-height:540px)]:min-w-[132px] [@media(max-height:540px)]:p-1`}
+      >
+        {items.map((theme) => {
+          const isSelected = selectedId === theme.id;
+          const isCurrent = activeThemeId === theme.id;
+          return (
+            <button
+              key={theme.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={isSelected}
+              data-testid={`theme-palette-${theme.id}`}
+              data-current={isCurrent ? 'true' : 'false'}
+              onClick={() => handlePickPalette(theme)}
+              className="theme-dropdown-item flex min-h-[34px] w-full cursor-pointer items-center justify-between gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:min-h-[29px] [@media(max-height:540px)]:px-2 [@media(max-height:540px)]:py-1 [@media(max-height:540px)]:text-[11px]"
+            >
+              <span className="flex items-center gap-2">
+                <span
+                  aria-hidden="true"
+                  style={{
+                    backgroundColor: theme.swatch,
+                    borderColor: theme.frame,
+                  }}
+                  className="h-3.5 w-3.5 shrink-0 rounded-full border-[1.5px] shadow-[inset_0_0_0_1px_rgba(0,0,0,0.08)]"
+                />
+                <span>{theme.label}</span>
+              </span>
+              {isSelected ? (
+                <Check
+                  className="h-3.5 w-3.5 shrink-0 text-[#8d6833] dark:text-[#d7b982]"
+                  aria-hidden="true"
+                />
+              ) : (
+                <span className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              )}
+            </button>
+          );
+        })}
+      </div>
+    );
+  };
 
   return (
     <div className="contents">
@@ -193,62 +362,97 @@ export function BookAboutSpread({
           <span className="text-[#8d6833] dark:text-[#d7b982]">偏好</span>
         </div>
 
-        <div className="paper-scroll my-2.5 flex min-h-0 flex-1 flex-col overflow-y-auto pr-1 [@media(max-height:540px)]:my-1.5">
-          <div className="my-auto w-full space-y-5 [@media(max-height:540px)]:space-y-3">
-          {/* Theme Mode: Auto / Light / Dark */}
-          <div className="space-y-2.5 border-b border-[#231d17]/10 pb-4 dark:border-[#d7b982]/14 [@media(max-height:540px)]:pb-3">
-            <div>
-              <p className="text-sm font-medium text-[#231d17] dark:text-[#f2ede2] [@media(max-height:540px)]:text-xs">
-                外观主题
-              </p>
-              <p className="mt-0.5 text-xs text-[#6b6052] dark:text-[#8f99ab] [@media(max-height:540px)]:text-[11px]">
-                切换内页与签卡的浅色或曜夜配色
-              </p>
-            </div>
+        <div className="paper-scroll my-2 flex min-h-0 flex-1 flex-col overflow-y-auto pr-1 [@media(max-height:540px)]:my-1">
+          <div className="my-auto w-full space-y-4 [@media(max-height:540px)]:space-y-2.5">
+          {/* Theme Mode: Auto + custom dropdown menus for Light & Dark palettes */}
+          <div
+            ref={themeGroupRef}
+            className={`relative space-y-2.5 border-b border-[#231d17]/10 pb-4 dark:border-[#d7b982]/14 [@media(max-height:540px)]:space-y-1.5 [@media(max-height:540px)]:pb-2.5 ${
+              openMenu ? 'z-20' : ''
+            }`}
+          >
+            <p className="text-sm font-medium text-[#231d17] dark:text-[#f2ede2] [@media(max-height:540px)]:text-xs">
+              外观主题
+            </p>
             <div
               role="group"
-              aria-label="选择外观主题"
-              className="grid grid-cols-3 gap-2"
+              aria-label="选择外观模式"
+              className="grid grid-cols-3 gap-2 [@media(max-height:540px)]:gap-1.5"
             >
               {THEME_OPTIONS.map(({ id, label, Icon }) => {
                 const isActive = themePreference === id;
+                const baseBtnClass = `inline-flex min-h-[38px] w-full cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:min-h-[30px] [@media(max-height:540px)]:gap-1 [@media(max-height:540px)]:px-1.5 [@media(max-height:540px)]:text-[11px] ${
+                  isActive
+                    ? 'border-[#b58c4c] bg-gradient-to-b from-[#efe0be] to-[#e4cd9a] font-medium text-[#442d10] shadow-[inset_0_1px_0_rgba(255,252,245,0.7),0_1px_3px_rgba(116,84,36,0.12)] dark:border-[#d7b982] dark:bg-none dark:bg-[#d7b982] dark:text-[#121722] dark:shadow-none'
+                    : 'border-[#8d6833]/24 bg-[#fbf7ee]/65 text-[#5a4b38] hover:border-[#8d6833]/55 hover:bg-[#f2e8d4] dark:border-[#d7b982]/20 dark:bg-transparent dark:text-[#c5cddb] dark:hover:border-[#d7b982]/55 dark:hover:bg-[#d7b982]/10'
+                }`;
+
+                if (id === 'auto') {
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-pressed={isActive}
+                      onClick={() => {
+                        setOpenMenu(null);
+                        onChangeTheme('auto');
+                      }}
+                      className={baseBtnClass}
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>{label}</span>
+                    </button>
+                  );
+                }
+
+                const isMenuOpen = openMenu === id;
+                const activePalette = id === 'light' ? lightTheme : darkTheme;
+
                 return (
-                  <button
-                    key={id}
-                    type="button"
-                    aria-pressed={isActive}
-                    onClick={() => onChangeTheme(id)}
-                    className={`inline-flex min-h-[38px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] [@media(max-height:540px)]:min-h-[32px] ${
-                      isActive
-                        ? 'border-[#b58c4c] bg-gradient-to-b from-[#efe0be] to-[#e4cd9a] font-medium text-[#442d10] shadow-[inset_0_1px_0_rgba(255,252,245,0.7),0_1px_3px_rgba(116,84,36,0.12)] dark:border-[#d7b982] dark:bg-none dark:bg-[#d7b982] dark:text-[#121722] dark:shadow-none'
-                        : 'border-[#8d6833]/24 bg-[#fbf7ee]/65 text-[#5a4b38] hover:border-[#8d6833]/55 hover:bg-[#f2e8d4] dark:border-[#d7b982]/20 dark:bg-transparent dark:text-[#c5cddb] dark:hover:border-[#d7b982]/55 dark:hover:bg-[#d7b982]/10'
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{label}</span>
-                  </button>
+                  <div key={id} className="relative">
+                    <button
+                      ref={id === 'light' ? lightTriggerRef : darkTriggerRef}
+                      type="button"
+                      data-testid={`theme-trigger-${id}`}
+                      data-active={isActive ? 'true' : 'false'}
+                      aria-haspopup="menu"
+                      aria-expanded={isMenuOpen}
+                      aria-controls={id === 'light' ? 'theme-menu-light' : 'theme-menu-dark'}
+                      aria-label={`${label}主题，当前${activePalette.label}`}
+                      onClick={() => handleToggleMenu(id)}
+                      onKeyDown={(e) => handleTriggerKeyDown(id, e)}
+                      className={baseBtnClass}
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>{label}</span>
+                      <ChevronDown
+                        className={`h-3 w-3 shrink-0 opacity-75 transition-transform duration-150 ${
+                          isMenuOpen ? 'rotate-180' : ''
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                    {isMenuOpen
+                      ? renderPaletteMenu(id, id === 'light' ? LIGHT_THEMES : DARK_THEMES)
+                      : null}
+                  </div>
                 );
               })}
             </div>
           </div>
 
           {/* Sound effects & looping piano music */}
-          <div className="space-y-2.5">
-            <div>
-              <p className="text-sm font-medium text-[#231d17] dark:text-[#f2ede2] [@media(max-height:540px)]:text-xs">
-                声音与伴奏
-              </p>
-              <p className="mt-0.5 text-xs text-[#6b6052] dark:text-[#8f99ab] [@media(max-height:540px)]:text-[11px]">
-                翻页纸声与轻柔背景伴奏
-              </p>
-            </div>
+          <div className="space-y-2.5 border-b border-[#231d17]/10 pb-4 dark:border-[#d7b982]/14 [@media(max-height:540px)]:space-y-1.5 [@media(max-height:540px)]:pb-2.5">
+            <p className="text-sm font-medium text-[#231d17] dark:text-[#f2ede2] [@media(max-height:540px)]:text-xs">
+              声音与伴奏
+            </p>
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={onToggleSound}
                 aria-pressed={soundEnabled}
-                className={`flex min-h-[42px] cursor-pointer items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-left text-xs transition-colors [@media(max-height:540px)]:min-h-[34px] [@media(max-height:540px)]:py-1.5 ${
+                className={`flex min-h-[38px] cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-left text-xs transition-colors [@media(max-height:540px)]:min-h-[30px] [@media(max-height:540px)]:py-1 [@media(max-height:540px)]:text-[11px] ${
                   soundEnabled
                     ? 'border-[#b58c4c] bg-gradient-to-b from-[#efe0be] to-[#e4cd9a] text-[#442d10] shadow-[inset_0_1px_0_rgba(255,252,245,0.7),0_1px_3px_rgba(116,84,36,0.12)] dark:border-[#d7b982] dark:bg-none dark:bg-[#d7b982] dark:text-[#121722] dark:shadow-none'
                     : 'border-[#8d6833]/24 bg-[#fbf7ee]/65 text-[#5a4b38] hover:border-[#8d6833]/55 hover:bg-[#f2e8d4] dark:border-[#d7b982]/22 dark:bg-transparent dark:text-[#b2bac9] dark:hover:bg-[#d7b982]/10'
@@ -269,7 +473,7 @@ export function BookAboutSpread({
                 type="button"
                 onClick={onToggleMusic}
                 aria-pressed={musicEnabled}
-                className={`flex min-h-[42px] cursor-pointer items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-left text-xs transition-colors [@media(max-height:540px)]:min-h-[34px] [@media(max-height:540px)]:py-1.5 ${
+                className={`flex min-h-[38px] cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-left text-xs transition-colors [@media(max-height:540px)]:min-h-[30px] [@media(max-height:540px)]:py-1 [@media(max-height:540px)]:text-[11px] ${
                   musicEnabled
                     ? 'border-[#b58c4c] bg-gradient-to-b from-[#efe0be] to-[#e4cd9a] text-[#442d10] shadow-[inset_0_1px_0_rgba(255,252,245,0.7),0_1px_3px_rgba(116,84,36,0.12)] dark:border-[#d7b982] dark:bg-none dark:bg-[#d7b982] dark:text-[#121722] dark:shadow-none'
                     : 'border-[#8d6833]/24 bg-[#fbf7ee]/65 text-[#5a4b38] hover:border-[#8d6833]/55 hover:bg-[#f2e8d4] dark:border-[#d7b982]/22 dark:bg-transparent dark:text-[#b2bac9] dark:hover:bg-[#d7b982]/10'
@@ -280,6 +484,47 @@ export function BookAboutSpread({
                   <span>背景乐</span>
                 </span>
                 <span className="text-[11px] opacity-80">{musicEnabled ? '开' : '关'}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Performance options */}
+          <div className="space-y-2.5 [@media(max-height:540px)]:space-y-1.5">
+            <p className="text-sm font-medium text-[#231d17] dark:text-[#f2ede2] [@media(max-height:540px)]:text-xs">
+              性能选项
+            </p>
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-[#8d6833]/20 bg-[#fbf7ee]/55 px-3 py-2 dark:border-[#d7b982]/18 dark:bg-transparent [@media(max-height:540px)]:py-1.5">
+              <p className="text-xs font-medium text-[#231d17] dark:text-[#f2ede2] [@media(max-height:540px)]:text-[11px]">
+                性能模式
+              </p>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={reducedMotion}
+                aria-label="性能模式"
+                data-testid="performance-mode-toggle"
+                onClick={onToggleReducedMotion}
+                className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] tracking-wider transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982] ${
+                  reducedMotion
+                    ? 'border-[#b58c4c] bg-[#c29b5f]/20 text-[#4e3310] dark:border-[#d7b982]/55 dark:bg-[#d7b982]/20 dark:text-[#f2ede2]'
+                    : 'border-[#231d17]/15 text-[#6a5e50] hover:bg-[#231d17]/5 dark:border-[#d7b982]/20 dark:text-[#98a2b4] dark:hover:bg-[#d7b982]/8'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`relative inline-flex h-3.5 w-6 items-center rounded-full transition-colors ${
+                    reducedMotion
+                      ? 'bg-[#9a7338] dark:bg-[#d7b982]'
+                      : 'bg-[#231d17]/22 dark:bg-white/20'
+                  }`}
+                >
+                  <span
+                    className={`h-2.5 w-2.5 rounded-full bg-[#fffdf8] transition-transform dark:bg-[#141a26] ${
+                      reducedMotion ? 'translate-x-3' : 'translate-x-0.5'
+                    }`}
+                  />
+                </span>
+                <span>{reducedMotion ? '开' : '关'}</span>
               </button>
             </div>
           </div>

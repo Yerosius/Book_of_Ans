@@ -10,6 +10,7 @@ import {
 interface CandleLightingProps {
   /** Root container element receiving live CSS lighting & shadow projection variables */
   stageRef: RefObject<HTMLDivElement | null>;
+  reducedMotion?: boolean;
 }
 
 /**
@@ -18,7 +19,7 @@ interface CandleLightingProps {
  * elevation angle (stretching book cast shadows), and each depleted candle automatically
  * resets with a newly randomized starting height.
  */
-export function CandleLighting({ stageRef }: CandleLightingProps) {
+export function CandleLighting({ stageRef, reducedMotion = false }: CandleLightingProps) {
   const cycleRef = useRef<CandleCycleState | null>(null);
   const washRef = useRef<HTMLDivElement>(null);
   const beamRef = useRef<HTMLDivElement>(null);
@@ -33,13 +34,13 @@ export function CandleLighting({ stageRef }: CandleLightingProps) {
     cycleRef.current = createCandleCycle(nowInit, Math.random, FULL_BURN_CYCLE_SEC, 0);
 
     const tick = (now: number) => {
-      const reducedMotion = Boolean(reducedMq?.matches);
+      const effectiveReducedMotion = reducedMotion || Boolean(reducedMq?.matches);
 
       let cycle = cycleRef.current;
       if (!cycle) {
         cycle = createCandleCycle(now, Math.random, FULL_BURN_CYCLE_SEC, 0);
         cycleRef.current = cycle;
-      } else {
+      } else if (!effectiveReducedMotion) {
         const nextCycle = advanceCandleCycle(cycle, now, Math.random, FULL_BURN_CYCLE_SEC);
         if (nextCycle !== cycle) {
           cycle = nextCycle;
@@ -55,7 +56,7 @@ export function CandleLighting({ stageRef }: CandleLightingProps) {
         burnDurationSec: cycle.burnDurationSec,
         timeSec,
         initialHeightRatio: cycle.initialHeightRatio,
-        reducedMotion,
+        reducedMotion: effectiveReducedMotion,
       });
 
       // Off-screen light wash anchored beyond upper-left viewport corner, swaying in air currents
@@ -69,7 +70,7 @@ export function CandleLighting({ stageRef }: CandleLightingProps) {
         wash.style.opacity = String((0.92 * proj.flame.intensity * proj.envelopeAlpha).toFixed(3));
 
         // Update non-visible DOM attributes periodically for state observability
-        if (lastCssUpdate === 0 || now - lastCssUpdate >= 50 || reducedMotion) {
+        if (lastCssUpdate === 0 || now - lastCssUpdate >= 50 || effectiveReducedMotion) {
           wash.dataset.cycle = String(cycle.cycleIndex);
           wash.dataset.heightRatio = String(proj.heightRatio);
           wash.dataset.elevationDeg = String(proj.elevationDeg);
@@ -88,7 +89,7 @@ export function CandleLighting({ stageRef }: CandleLightingProps) {
 
       // Sync stage cast-shadow projection variables (~20fps keeps software compositors fast)
       const stage = stageRef.current;
-      if (stage && (lastCssUpdate === 0 || now - lastCssUpdate >= 50 || reducedMotion)) {
+      if (stage && (lastCssUpdate === 0 || now - lastCssUpdate >= 50 || effectiveReducedMotion)) {
         lastCssUpdate = now;
         const s = stage.style;
         s.setProperty('--candle-burn', String(proj.burnProgress));
@@ -100,7 +101,7 @@ export function CandleLighting({ stageRef }: CandleLightingProps) {
         s.setProperty('--candle-intensity', String(proj.flame.intensity));
       }
 
-      if (!reducedMotion) {
+      if (!effectiveReducedMotion) {
         rafId = window.requestAnimationFrame(tick);
       }
     };
@@ -109,7 +110,7 @@ export function CandleLighting({ stageRef }: CandleLightingProps) {
     return () => {
       if (rafId !== null) window.cancelAnimationFrame(rafId);
     };
-  }, [stageRef]);
+  }, [stageRef, reducedMotion]);
 
   return (
     <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-[1] overflow-hidden">
