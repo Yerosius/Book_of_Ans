@@ -29,8 +29,10 @@ function ChapterRow({
     <button
       type="button"
       onClick={() => onSelect(chapterId)}
-      className={`group flex w-full cursor-pointer items-start justify-between gap-3 border-b border-[#231d17]/10 py-3.5 text-left transition-colors hover:bg-[#8d6833]/6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:border-[#d7b982]/14 dark:hover:bg-[#d7b982]/8 [@media(max-height:540px)]:py-1.5 ${
-        isSelected ? '-mx-2.5 rounded-xl bg-[#c29b5f]/12 px-2.5 dark:bg-[#d7b982]/14' : ''
+      className={`group flex w-full cursor-pointer items-start justify-between gap-3 rounded-xl border-b px-2.5 py-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] [@media(max-height:540px)]:py-1.5 ${
+        isSelected
+          ? 'border-transparent bg-[#c29b5f]/12 dark:bg-[#d7b982]/14'
+          : 'border-[#231d17]/10 hover:bg-[#8d6833]/6 dark:border-[#d7b982]/14 dark:hover:bg-[#d7b982]/8'
       }`}
     >
       <div className="min-w-0">

@@ -37,6 +37,7 @@ import {
   preloadRelatedPlates,
   resolvePlateAsset,
 } from '../utils/plates';
+import { useIsPortraitPhone } from '../hooks/useIsPortraitPhone';
 import { BookAboutSpread } from './BookAboutSpread';
 import { BookHistorySpread } from './BookHistorySpread';
 import { BookIndexSpread } from './BookIndexSpread';
@@ -129,6 +130,8 @@ interface CoverFaceContentProps {
   questionError: string | null;
   coverImgError: boolean;
   afterglow: boolean;
+  showPortraitRotateIntro: boolean;
+  onDismissRotateIntro: () => void;
   onCoverImgError: () => void;
   onChangeQuestion: (val: string) => void;
   onSubmitFlip: (e?: FormEvent) => void;
@@ -141,6 +144,8 @@ function CoverFaceContent({
   questionError,
   coverImgError,
   afterglow,
+  showPortraitRotateIntro,
+  onDismissRotateIntro,
   onCoverImgError,
   onChangeQuestion,
   onSubmitFlip,
@@ -319,109 +324,123 @@ function CoverFaceContent({
 
       {/* Interactive content gently inlaid on the embossed leather cover */}
       <div className="book-cover-pad relative z-10 flex h-full flex-col justify-between">
-        {/* Top embossed Chinese title + live full Ganzhi */}
+        {/* Top embossed Chinese title + calligraphic English subtitle */}
         <header className="pt-1 text-center [@media(max-height:540px)]:pt-0">
           <div
             className="mx-auto mb-2.5 h-px w-12 bg-gradient-to-r from-transparent via-[#d4b073]/80 to-transparent [@media(max-height:540px)]:mb-1"
             aria-hidden="true"
           />
-          <h1 className="font-oracle pl-[0.28em] text-[clamp(2rem,3.6vw,2.75rem)] font-semibold tracking-[0.28em] text-[#f8f0dc] drop-shadow-[0_3px_14px_rgba(0,0,0,0.85)] [@media(max-height:540px)]:text-[1.45rem]">
+          <h1 className="font-oracle pl-[0.28em] text-[clamp(2.45rem,4.4vw,3.35rem)] font-semibold tracking-[0.28em] text-[#f8f0dc] drop-shadow-[0_3px_14px_rgba(0,0,0,0.85)] [@media(max-height:540px)]:text-[1.8rem]">
             答案之書
           </h1>
-          <p className="mt-2 text-xs tracking-[0.22em] text-[#e8d9bc]/90 drop-shadow-[0_1px_6px_rgba(0,0,0,0.75)] [@media(max-height:540px)]:mt-0.5 [@media(max-height:540px)]:text-[11px]">
-            静默片刻 · 翻页见答
-          </p>
-          <p
-            data-testid="cover-ganzhi"
-            className="mt-1.5 whitespace-nowrap text-[10.5px] tracking-[0.08em] text-[#d5deef]/84 drop-shadow-[0_1px_6px_rgba(0,0,0,0.85)] sm:text-[11px] sm:tracking-[0.14em] [@media(max-height:540px)]:mt-0.5 [@media(max-height:540px)]:text-[9.5px]"
-          >
-            {coverGanzhi.yearStr} · {coverGanzhi.monthStr} · {coverGanzhi.dayStr} · {coverGanzhi.hourStr}
+          <p className="font-engraved-italic mt-1.5 text-[15px] tracking-[0.14em] text-[#e8d9bc]/92 drop-shadow-[0_1px_6px_rgba(0,0,0,0.75)] sm:text-[17px] [@media(max-height:540px)]:mt-0.5 [@media(max-height:540px)]:text-[13px]">
+            The Book of Answers
           </p>
         </header>
 
-        {/* Boxless leather-engraved question branding surface (hidden in portrait mobile) */}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (hasQuestion) {
-              onSubmitFlip(e);
-            } else {
-              onRandomFlip();
-            }
-          }}
-          noValidate
-          className="cover-question-form my-auto flex flex-col gap-3 pb-4 [@media(max-height:540px)]:gap-1.5 [@media(max-height:540px)]:pb-1"
-        >
-          <BrandedQuestionInput
-            value={question}
-            disabled={disabled}
-            errorId="cover-question-error"
-            invalid={Boolean(questionError)}
-            onChange={onChangeQuestion}
-            onSubmit={() => {
+        {/* Middle engraved cover slot: crossfades from one-time portrait rotate cue into question input */}
+        <div className="my-auto grid pb-4 [@media(max-height:540px)]:pb-1">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
               if (hasQuestion) {
-                onSubmitFlip();
+                onSubmitFlip(e);
               } else {
                 onRandomFlip();
               }
             }}
-          />
-
-          {questionError ? (
-            <p
-              id="cover-question-error"
-              role="alert"
-              className="text-center text-xs leading-relaxed text-[#f7c5b6] drop-shadow-[0_1px_4px_rgba(0,0,0,0.75)]"
-            >
-              {questionError}
-            </p>
-          ) : null}
-        </form>
-
-        {/* Portrait-only rotate-to-landscape guidance engraved directly onto the leather cover */}
-        <div
-          data-testid="portrait-rotate-gate"
-          aria-label="横屏浏览提示"
-          className="cover-rotate-prompt my-auto flex-col items-center pb-4 text-center"
-        >
-          <div
-            aria-hidden="true"
-            className="rotate-device-cue mb-4 flex h-12 w-12 items-center justify-center text-[#edd199] drop-shadow-[0_3px_12px_rgba(0,0,0,0.85)]"
+            noValidate
+            inert={showPortraitRotateIntro}
+            aria-hidden={showPortraitRotateIntro || undefined}
+            className={`cover-question-form col-start-1 row-start-1 flex flex-col justify-center gap-3 transition-opacity duration-500 [@media(max-height:540px)]:gap-1.5 ${
+              showPortraitRotateIntro ? 'pointer-events-none opacity-0' : 'opacity-100'
+            }`}
           >
-            <svg
-              viewBox="0 0 64 64"
-              className="h-11 w-11"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+            <BrandedQuestionInput
+              value={question}
+              disabled={disabled || showPortraitRotateIntro}
+              errorId="cover-question-error"
+              invalid={Boolean(questionError)}
+              onChange={onChangeQuestion}
+              onSubmit={() => {
+                if (hasQuestion) {
+                  onSubmitFlip();
+                } else {
+                  onRandomFlip();
+                }
+              }}
+            />
+
+            {questionError ? (
+              <p
+                id="cover-question-error"
+                role="alert"
+                className="text-center text-xs leading-relaxed text-[#f7c5b6] drop-shadow-[0_1px_4px_rgba(0,0,0,0.75)]"
+              >
+                {questionError}
+              </p>
+            ) : null}
+          </form>
+
+          {/* Reused engraved rotate-to-landscape cue shown briefly on portrait page open, fades out to reveal input */}
+          <button
+            type="button"
+            data-testid="portrait-landscape-hint"
+            onClick={onDismissRotateIntro}
+            aria-label="横屏体验更佳，轻点跳过提示"
+            inert={!showPortraitRotateIntro}
+            aria-hidden={!showPortraitRotateIntro || undefined}
+            className={`col-start-1 row-start-1 flex cursor-pointer flex-col items-center justify-center text-center transition-opacity duration-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d7b982] ${
+              showPortraitRotateIntro ? 'opacity-100' : 'pointer-events-none opacity-0'
+            }`}
+          >
+            <div
+              aria-hidden="true"
+              className="rotate-device-cue mb-3 flex h-11 w-11 items-center justify-center text-[#edd199] drop-shadow-[0_3px_12px_rgba(0,0,0,0.85)]"
             >
-              <rect x="20" y="10" width="24" height="42" rx="4" />
-              <line x1="29" y1="47" x2="35" y2="47" />
-              <path d="M12 24a20 20 0 0 1 8-12" strokeOpacity="0.88" />
-              <polyline points="11 19 12 25 17 22" strokeOpacity="0.88" />
-              <path d="M52 40a20 20 0 0 1-8 12" strokeOpacity="0.88" />
-              <polyline points="53 45 52 39 47 42" strokeOpacity="0.88" />
-            </svg>
-          </div>
+              <svg
+                viewBox="0 0 64 64"
+                className="h-10 w-10"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <rect x="20" y="10" width="24" height="42" rx="4" />
+                <line x1="29" y1="47" x2="35" y2="47" />
+                <path d="M12 24a20 20 0 0 1 8-12" strokeOpacity="0.88" />
+                <polyline points="11 19 12 25 17 22" strokeOpacity="0.88" />
+                <path d="M52 40a20 20 0 0 1-8 12" strokeOpacity="0.88" />
+                <polyline points="53 45 52 39 47 42" strokeOpacity="0.88" />
+              </svg>
+            </div>
 
-          <h2 className="font-oracle pl-[0.18em] text-lg font-semibold tracking-[0.18em] text-[#f8f0dc] drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
-            请横屏翻阅此書
-          </h2>
+            <h2 className="font-oracle pl-[0.18em] text-base font-semibold tracking-[0.18em] text-[#f8f0dc] drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
+              横屏体验更佳
+            </h2>
 
-          <div aria-hidden="true" className="mt-4 flex w-40 items-center justify-center">
-            <span className="h-1 w-1 rotate-45 bg-[#cfa86a]/70" />
-            <span className="h-px flex-1 bg-gradient-to-r from-transparent via-[#cfa86a]/75 to-transparent" />
-            <span className="h-1 w-1 rotate-45 bg-[#cfa86a]/70" />
-          </div>
+            <div aria-hidden="true" className="mt-3 flex w-32 items-center justify-center">
+              <span className="h-1 w-1 rotate-45 bg-[#cfa86a]/70" />
+              <span className="h-px flex-1 bg-gradient-to-r from-transparent via-[#cfa86a]/75 to-transparent" />
+              <span className="h-1 w-1 rotate-45 bg-[#cfa86a]/70" />
+            </div>
+          </button>
         </div>
 
-        {/* Quiet bottom ornamental rule on leather cover */}
-        <div
-          aria-hidden="true"
-          className="mx-auto h-px w-16 bg-gradient-to-r from-transparent via-[#d4b073]/48 to-transparent"
-        />
+        {/* Bottom ornamental rule + live Ganzhi date without middle dots */}
+        <footer className="pb-0.5 text-center [@media(max-height:540px)]:pb-0">
+          <div
+            aria-hidden="true"
+            className="mx-auto mb-2 h-px w-16 bg-gradient-to-r from-transparent via-[#d4b073]/48 to-transparent [@media(max-height:540px)]:mb-1"
+          />
+          <p
+            data-testid="cover-ganzhi"
+            className="whitespace-nowrap text-[10.5px] tracking-[0.12em] text-[#d5deef]/84 drop-shadow-[0_1px_6px_rgba(0,0,0,0.85)] sm:text-[11px] sm:tracking-[0.18em] [@media(max-height:540px)]:text-[9.5px]"
+          >
+            {coverGanzhi.yearStr} {coverGanzhi.monthStr} {coverGanzhi.dayStr} {coverGanzhi.hourStr}
+          </p>
+        </footer>
       </div>
     </div>
   );
@@ -474,9 +493,152 @@ export function InteractiveBook({
   const [bookmarkPopTick, setBookmarkPopTick] = useState(0);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
+  const [cameraSide, setCameraSide] = useState<'left' | 'right'>('right');
+  const [isCameraMoving, setIsCameraMoving] = useState(false);
+  const [isPendingAnswerReveal, setIsPendingAnswerReveal] = useState(false);
+  const [displaySpreadKind, setDisplaySpreadKind] = useState<SpreadKind>(spreadKind);
+  const [showRotateHint, setShowRotateHint] = useState(false);
+  const hasShownRotateHintRef = useRef(false);
+  const prevPhaseRef = useRef<BookPhase>(phase);
+  const prevRecordIdRef = useRef<string | undefined>(currentRecord?.id);
+  const prevCameraSideRef = useRef<'left' | 'right'>('right');
+  const cameraMoveTimerRef = useRef<number | null>(null);
+  const spreadSwapTimerRef = useRef<number | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const isPortraitPhone = useIsPortraitPhone();
 
   const isEditingNote = currentRecord !== null && editingNoteId === currentRecord.id;
+
+  const prefersReducedMotion = () =>
+    typeof window !== 'undefined' &&
+    Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+
+  useEffect(() => {
+    return () => {
+      if (cameraMoveTimerRef.current !== null) {
+        window.clearTimeout(cameraMoveTimerRef.current);
+      }
+      if (spreadSwapTimerRef.current !== null) {
+        window.clearTimeout(spreadSwapTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Show "横屏体验更佳" once per webpage open when on portrait homepage (closed cover)
+  useEffect(() => {
+    if (!isPortraitPhone || phase !== 'closed') {
+      setShowRotateHint(false);
+      return;
+    }
+    if (hasShownRotateHintRef.current) return;
+    hasShownRotateHintRef.current = true;
+    setShowRotateHint(true);
+  }, [isPortraitPhone, phase]);
+
+  useEffect(() => {
+    if (!showRotateHint) return;
+    const timer = window.setTimeout(() => setShowRotateHint(false), 2400);
+    return () => window.clearTimeout(timer);
+  }, [showRotateHint]);
+
+  // Camera rules in portrait mode:
+  // - Closed / closing -> cover ('right')
+  // - Opening straight from cover -> 'right' for answers, 'left' for index/history/about
+  // - Already open + drawing a brand-new answer -> 'right'
+  // - Switching across tabs while open -> NEVER move the camera (stay on current half-page)
+  useEffect(() => {
+    const prevPhase = prevPhaseRef.current;
+    const prevRecordId = prevRecordIdRef.current;
+    prevPhaseRef.current = phase;
+    prevRecordIdRef.current = currentRecord?.id;
+
+    if (!isPortraitPhone) return;
+
+    const wasClosed = prevPhase === 'closed' || prevPhase === 'closing';
+    const isNowClosed = phase === 'closed' || phase === 'closing';
+
+    if (isNowClosed) {
+      setCameraSide('right');
+      setIsPendingAnswerReveal(false);
+      return;
+    }
+
+    if (wasClosed) {
+      const targetSide = spreadKind === 'answer' ? 'right' : 'left';
+      setCameraSide(targetSide);
+      if (spreadKind === 'answer' && targetSide !== prevCameraSideRef.current && !prefersReducedMotion()) {
+        setIsPendingAnswerReveal(true);
+      }
+      return;
+    }
+
+    // While already open, only auto-pan to 'right' when a brand-new answer record is drawn/opened
+    if (spreadKind === 'answer' && currentRecord?.id && currentRecord.id !== prevRecordId) {
+      if (prevCameraSideRef.current !== 'right' && !prefersReducedMotion()) {
+        setIsPendingAnswerReveal(true);
+      }
+      setCameraSide('right');
+    }
+  }, [isPortraitPhone, phase, spreadKind, currentRecord?.id]);
+
+  // Track active portrait camera dolly motion so new ink waits until the pan settles
+  useEffect(() => {
+    if (!isPortraitPhone) {
+      prevCameraSideRef.current = cameraSide;
+      setIsCameraMoving(false);
+      setIsPendingAnswerReveal(false);
+      return;
+    }
+    if (cameraSide === prevCameraSideRef.current) return;
+    prevCameraSideRef.current = cameraSide;
+
+    if (cameraMoveTimerRef.current !== null) {
+      window.clearTimeout(cameraMoveTimerRef.current);
+      cameraMoveTimerRef.current = null;
+    }
+
+    if (prefersReducedMotion()) {
+      setIsCameraMoving(false);
+      return;
+    }
+
+    setIsCameraMoving(true);
+    cameraMoveTimerRef.current = window.setTimeout(() => {
+      cameraMoveTimerRef.current = null;
+      setIsCameraMoving(false);
+    }, 560);
+  }, [isPortraitPhone, cameraSide]);
+
+  // Swap visible spread at the midpoint of a page turn so text never flashes in before the leaves cross
+  useEffect(() => {
+    if (spreadSwapTimerRef.current !== null) {
+      window.clearTimeout(spreadSwapTimerRef.current);
+      spreadSwapTimerRef.current = null;
+    }
+
+    if (spreadKind === displaySpreadKind) return;
+
+    if (phase === 'open' || phase === 'opening' || phase === 'closed' || prefersReducedMotion()) {
+      setDisplaySpreadKind(spreadKind);
+      return;
+    }
+
+    if (phase === 'turning') {
+      const delayMs = Math.max(120, Math.round(flipPlan.durationMs * 0.42));
+      spreadSwapTimerRef.current = window.setTimeout(() => {
+        spreadSwapTimerRef.current = null;
+        setDisplaySpreadKind(spreadKind);
+      }, delayMs);
+    }
+  }, [spreadKind, displaySpreadKind, phase, flipPlan.durationMs]);
+
+  // Clear pending answer reveal once both flip leaves and camera dolly settle
+  useEffect(() => {
+    if (!isPendingAnswerReveal) return;
+    if (phase === 'open' && !isCameraMoving) {
+      setIsPendingAnswerReveal(false);
+    }
+  }, [isPendingAnswerReveal, phase, isCameraMoving]);
 
   const openNoteEditor = (record: ReadingRecord) => {
     setNoteDraft(record.note ?? '');
@@ -496,7 +658,13 @@ export function InteractiveBook({
 
   const isClosedVisual = phase === 'closed' || phase === 'closing';
   const isTurning = phase === 'turning' || phase === 'opening';
-  const isTurningAnswer = isTurning && spreadKind === 'answer';
+  const isTurningAnswer =
+    (isTurning && spreadKind === 'answer') ||
+    (isPendingAnswerReveal && spreadKind === 'answer');
+  const isMaskingUtilityInk =
+    (phase === 'turning' && (spreadKind !== displaySpreadKind || displaySpreadKind !== 'answer')) ||
+    (phase === 'opening' && displaySpreadKind !== 'answer' && isCameraMoving) ||
+    (isPortraitPhone && displaySpreadKind !== 'answer' && isCameraMoving && isPendingAnswerReveal);
   const chapter = currentRecord ? CHAPTER_MAP[currentRecord.chapterId] : null;
   const activeChapterScope = selectedChapter ? CHAPTER_MAP[selectedChapter] : null;
   const plateAsset = resolvePlateAsset(
@@ -530,9 +698,13 @@ export function InteractiveBook({
     toPage,
     flipPlan.leafCount,
   );
-  const positionPercent = computeReadingProgressPercent(
-    isTurningAnswer ? toPage : currentRecord?.page ?? virtualPage,
-  );
+  const progressPage =
+    spreadKind === 'answer'
+      ? isTurningAnswer
+        ? toPage
+        : currentRecord?.page ?? null
+      : null;
+  const positionPercent = computeReadingProgressPercent(progressPage);
   const activeGanzhi = getGanzhiDateInfo(currentRecord?.createdAt ?? Date.now());
 
   const ribbonTabs: Array<{ id: SpreadKind | 'toggle'; label: string }> = [
@@ -594,7 +766,7 @@ export function InteractiveBook({
   };
 
   const renderSpreadContent = () => {
-    if (spreadKind === 'index') {
+    if (displaySpreadKind === 'index') {
       return (
         <BookIndexSpread
           selectedChapter={selectedChapter}
@@ -603,20 +775,25 @@ export function InteractiveBook({
         />
       );
     }
-    if (spreadKind === 'history') {
+    if (displaySpreadKind === 'history') {
       return (
         <BookHistorySpread
           records={history}
+          isPortrait={isPortraitPhone}
           onReopen={onReopenRecord}
           onToggleFavorite={onToggleFavorite}
+          onUpdateNote={onUpdateNote}
+          onOpenKeepsake={onOpenKeepsake}
           onDelete={onDeleteRecord}
           onClearAll={onClearAllHistory}
+          onFocusDetail={isPortraitPhone ? () => setCameraSide('right') : undefined}
         />
       );
     }
-    if (spreadKind === 'about') {
+    if (displaySpreadKind === 'about') {
       return (
         <BookAboutSpread
+          isPortrait={isPortraitPhone}
           soundEnabled={soundEnabled}
           musicEnabled={musicEnabled}
           themePreference={themePreference}
@@ -647,14 +824,14 @@ export function InteractiveBook({
           <div className="paper-scroll my-2 flex min-h-0 flex-1 flex-col overflow-y-auto py-2 text-center">
             <div className="my-auto flex w-full flex-col items-center">
             {/* Circular blended copperplate bookplate framed concentrically by celestial astrolabe */}
-            <div className="relative my-3 mb-7 flex shrink-0 items-center justify-center [@media(max-height:540px)]:my-1 [@media(max-height:540px)]:mb-3">
+            <div className="portrait-medallion-wrap relative my-3 mb-7 flex shrink-0 items-center justify-center [@media(max-height:540px)]:my-1 [@media(max-height:540px)]:mb-3">
               <CelestialAstrolabe
                 activeBranchIdx={activeGanzhi.hourBranchIdx}
                 lunarPhaseIdx={activeGanzhi.lunarPhaseIdx}
                 solarDialDeg={activeGanzhi.branchDialAngleDeg}
                 eclipticLonDeg={activeGanzhi.solarLongitudeDeg}
                 variant="medallion"
-                className="pointer-events-none absolute top-1/2 left-1/2 h-[15.25rem] w-[15.25rem] -translate-x-1/2 -translate-y-1/2 text-[#8d744a]/34 dark:text-[#b4c6e6]/30 [@media(max-height:540px)]:h-[7.75rem] [@media(max-height:540px)]:w-[7.75rem]"
+                className="portrait-medallion-ring pointer-events-none absolute top-1/2 left-1/2 h-[15.25rem] w-[15.25rem] -translate-x-1/2 -translate-y-1/2 text-[#8d744a]/44 dark:text-[#b4c6e6]/38 [@media(max-height:540px)]:h-[7.75rem] [@media(max-height:540px)]:w-[7.75rem]"
               />
               <div className="bookplate-frame book-plate-medallion !mb-0 relative z-10 flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#8d6833]/24 shadow-[inset_0_1px_10px_rgba(64,44,20,0.05)] dark:border-[#d7b982]/28 dark:shadow-[inset_0_1px_14px_rgba(0,0,0,0.3)]">
                 {!plateFailed ? (
@@ -693,15 +870,8 @@ export function InteractiveBook({
                 <p className="font-oracle text-balance text-lg leading-relaxed text-[#2a231c] dark:text-[#f2ede2] [@media(max-height:540px)]:text-sm [@media(max-height:540px)]:leading-snug">
                   {currentRecord.question}
                 </p>
-                <p className="pt-0.5 text-[11px] tabular-nums text-[#5c5043] dark:text-[#98a2b4] [@media(max-height:540px)]:text-[10px]">
-                  <span>{formatChineseDate(currentRecord.createdAt)}</span>
-                  <span
-                    aria-hidden="true"
-                    className="mx-1.5 text-[#8d6833] dark:text-[#d7b982]"
-                  >
-                    ·
-                  </span>
-                  <span>意象：{currentRecord.omen}</span>
+                <p className="pt-0.5 text-[11px] text-[#5c5043] dark:text-[#98a2b4] [@media(max-height:540px)]:text-[10px]">
+                  意象：{currentRecord.omen}
                 </p>
                 <p
                   data-testid="plate-title"
@@ -724,7 +894,7 @@ export function InteractiveBook({
             ) : (
               <div className="flex flex-col items-center gap-3 [@media(max-height:540px)]:gap-2">
                 <p className="text-xs text-[#776a5b] dark:text-[#8993a6]">
-                  点击下方「再问一题」，或点右侧书签。
+                  点击下方「再问一题」，或点{isPortraitPhone ? '下方' : '右侧'}书签。
                 </p>
                 <button
                   type="button"
@@ -742,9 +912,14 @@ export function InteractiveBook({
 
           <div
             data-testid="answer-footer-left"
-            className="book-bar-bottom flex shrink-0 items-center justify-between border-t border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#8993a6]"
+            className="book-bar-bottom flex shrink-0 items-center justify-between gap-2 border-t border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#8993a6]"
           >
-            <span className="tracking-wider opacity-80">答案之書</span>
+            <span className="shrink-0 tracking-wider opacity-80">答案之書</span>
+            {currentRecord && !isTurningAnswer ? (
+              <span className="truncate text-[11px] tabular-nums tracking-[0.04em] opacity-85 [@media(max-height:540px)]:text-[10px]">
+                {formatChineseDate(currentRecord.createdAt)}
+              </span>
+            ) : null}
           </div>
         </section>
 
@@ -763,7 +938,7 @@ export function InteractiveBook({
                   : '答案'}
             </span>
             <span className="text-[#735222] dark:text-[#d7b982]">
-              {isTurningAnswer || currentRecord
+              {positionPercent !== null && (isTurningAnswer || currentRecord)
                 ? `書页进度 佰分之${toChineseUppercaseNumber(positionPercent)}`
                 : ''}
             </span>
@@ -996,11 +1171,14 @@ export function InteractiveBook({
       data-theme={isDarkMode ? 'dark' : 'light'}
       data-bookmarked={isBookmarked ? 'true' : 'false'}
     >
-      {/* ─── ANTIQUE LEATHER TOME (Portrait shows closed cover with rotate prompt; Landscape & Desktop open 2-page spread) ─── */}
+      {/* ─── ANTIQUE LEATHER TOME (Portrait pans a camera across one half-page; Landscape & Desktop show full 2-page spread) ─── */}
       <div
+        data-camera-side={isClosedVisual ? 'right' : cameraSide}
         style={{ ['--book-patina' as string]: String(patinaLevel) }}
         className={`book-assembly book-frame-size ${
-          isClosedVisual ? 'book-assembly-closed' : 'book-assembly-open'
+          isClosedVisual
+            ? 'book-assembly-closed'
+            : `book-assembly-open ${cameraSide === 'left' ? 'book-camera-left' : 'book-camera-right'}`
         }`}
       >
         {/* LEFT desk contact AO + soft diagonal walnut-table penumbra (reveals smoothly with left board) */}
@@ -1024,7 +1202,7 @@ export function InteractiveBook({
         {/* LEFT backing leather board & rounded stack */}
         <div
           aria-hidden="true"
-          className={`book-open-only pointer-events-none absolute inset-y-0 left-0 z-10 w-1/2 rounded-l-[22px] bg-[#1a2436] p-3 pr-0 book-desk-shadow-open ${leftBoardStateClass}`}
+          className={`book-open-only book-board-left-pad pointer-events-none absolute inset-y-0 left-0 z-10 w-1/2 rounded-l-[22px] bg-[#1a2436] p-3 pr-0 book-desk-shadow-open ${leftBoardStateClass}`}
         >
           <div
             style={{ boxShadow: leftStackShadow }}
@@ -1035,7 +1213,7 @@ export function InteractiveBook({
         {/* RIGHT backing leather board & rounded stack */}
         <div
           aria-hidden="true"
-          className={`book-open-only pointer-events-none absolute inset-y-0 left-1/2 z-10 w-1/2 rounded-r-[22px] bg-[#1a2436] p-3 pl-0 transition-opacity duration-200 book-desk-shadow-open ${
+          className={`book-open-only book-board-right-pad pointer-events-none absolute inset-y-0 left-1/2 z-10 w-1/2 rounded-r-[22px] bg-[#1a2436] p-3 pl-0 transition-opacity duration-200 book-desk-shadow-open ${
             phase === 'closed' ? 'opacity-0' : 'opacity-100'
           }`}
         >
@@ -1057,12 +1235,12 @@ export function InteractiveBook({
         ) : null}
 
         {/* Foreground single-piece silk bookmark ribbon draping down the crease and wrapping OVER the bottom book edge */}
-        {phase !== 'closed' && spreadKind === 'answer' ? (
+        {phase !== 'closed' && displaySpreadKind === 'answer' ? (
           <div
             key={isBookmarked && !isTurningAnswer ? `fg-bm-${currentRecord?.id ?? 'none'}` : 'fg-bm-idle'}
             data-testid="spine-ribbon-foreground"
             aria-hidden="true"
-            className={`book-open-only spine-silk-ribbon-foreground pointer-events-none absolute top-[12px] -bottom-[22px] left-1/2 z-30 w-[16px] ${
+            className={`book-open-only book-spine-ribbon-fg spine-silk-ribbon-foreground pointer-events-none absolute top-[12px] -bottom-[22px] left-1/2 z-30 w-[16px] ${
               !isClosedVisual && isBookmarked && !isTurningAnswer
                 ? 'spine-silk-ribbon-foreground-in'
                 : 'spine-silk-ribbon-foreground-out'
@@ -1074,22 +1252,23 @@ export function InteractiveBook({
         <div
           inert={isClosedVisual}
           aria-hidden={isClosedVisual || undefined}
-          className={`book-open-only absolute inset-3 z-20 overflow-hidden rounded-[12px] ${spreadClipClass}`}
+          className={`book-open-only book-spread-inset absolute inset-3 z-20 overflow-hidden rounded-[12px] ${spreadClipClass}`}
         >
           <div
             aria-hidden="true"
             style={{
               left: `calc(50% + ${geometry.gutterShiftPct}%)`,
               background: isDarkMode
-                ? `linear-gradient(to right, transparent 0%, rgba(2,4,10,${Math.min(0.68, geometry.leftShadowAlpha + 0.3)}) 47%, rgba(0,0,0,0.78) 50%, rgba(2,4,10,${Math.min(0.68, geometry.rightShadowAlpha + 0.3)}) 53%, transparent 100%)`
-                : `linear-gradient(to right, transparent 0%, rgba(44,30,16,${geometry.leftShadowAlpha}) 47%, rgba(26,17,8,0.36) 50%, rgba(44,30,16,${geometry.rightShadowAlpha}) 53%, transparent 100%)`,
+                ? `linear-gradient(to right, transparent 0%, rgba(2,4,10,${Math.min(0.42, geometry.leftShadowAlpha + 0.14)}) 46%, rgba(0,0,0,0.58) 50%, rgba(2,4,10,${Math.min(0.42, geometry.rightShadowAlpha + 0.14)}) 54%, transparent 100%)`
+                : `linear-gradient(to right, transparent 0%, rgba(44,30,16,${Math.min(0.2, geometry.leftShadowAlpha * 0.85)}) 46%, rgba(26,17,8,0.28) 50%, rgba(44,30,16,${Math.min(0.2, geometry.rightShadowAlpha * 0.85)}) 54%, transparent 100%)`,
             }}
-            className="pointer-events-none absolute inset-y-0 z-20 w-16 -translate-x-1/2 transition-[left,background] duration-500"
+            className="book-spine-gutter pointer-events-none absolute inset-y-0 z-20 -translate-x-1/2 transition-[left,background] duration-500"
           />
 
           <div
             onTouchStart={(e) => {
-              if (phase !== 'open' || spreadKind !== 'answer') return;
+              if (phase !== 'open') return;
+              if (!isPortraitPhone && spreadKind !== 'answer') return;
               const target = e.target as HTMLElement | null;
               if (target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA') return;
               const touch = e.touches[0];
@@ -1100,19 +1279,27 @@ export function InteractiveBook({
             onTouchEnd={(e) => {
               const start = touchStartRef.current;
               touchStartRef.current = null;
-              if (!start || phase !== 'open' || spreadKind !== 'answer') return;
+              if (!start || phase !== 'open') return;
               const touch = e.changedTouches[0];
               if (!touch) return;
               const dx = touch.clientX - start.x;
               const dy = touch.clientY - start.y;
-              if (Math.abs(dy) >= 42 || Math.abs(dx) < 64) return;
+              if (Math.abs(dy) >= 48 || Math.abs(dx) < 56) return;
+              if (isPortraitPhone) {
+                // Camera-pan gesture: keep the book still, pan left/right across the spine
+                setCameraSide(dx < 0 ? 'right' : 'left');
+                return;
+              }
+              if (spreadKind !== 'answer') return;
               if (dx < 0) {
                 onFlipAgain();
               } else {
                 onPrevRecord?.();
               }
             }}
-            className="grid h-full w-full grid-cols-2 grid-rows-[minmax(0,1fr)]"
+            className={`grid h-full w-full grid-cols-2 grid-rows-[minmax(0,1fr)] ${
+              isMaskingUtilityInk ? 'spread-ink-hidden' : 'spread-ink-visible'
+            }`}
           >
             {renderSpreadContent()}
           </div>
@@ -1150,8 +1337,8 @@ export function InteractiveBook({
           aria-label="书页书签"
           className={`book-tabs-nav absolute z-50 flex flex-col gap-2 transition-[right] duration-300 [@media(max-height:540px)]:gap-1.5 ${
             isClosedVisual
-              ? '-right-[52px] [@media(max-height:540px)]:-right-[42px]'
-              : '-right-[44px] [@media(max-height:540px)]:-right-[38px]'
+              ? '-right-[60px] [@media(max-height:540px)]:-right-[56px]'
+              : '-right-[52px] [@media(max-height:540px)]:-right-[48px]'
           }`}
         >
           {ribbonTabs.map((tab) => {
@@ -1209,6 +1396,8 @@ export function InteractiveBook({
               questionError={questionError}
               coverImgError={coverImgError}
               afterglow={afterglow}
+              showPortraitRotateIntro={isPortraitPhone && phase === 'closed' && showRotateHint}
+              onDismissRotateIntro={() => setShowRotateHint(false)}
               onCoverImgError={() => setCoverImgError(true)}
               onChangeQuestion={onChangeQuestion}
               onSubmitFlip={onSubmitFlip}
@@ -1229,6 +1418,105 @@ export function InteractiveBook({
           </div>
         </div>
       </div>
+
+      {/* Portrait-only slim silk bookmarks hanging directly beneath the book edge + quiet page-pan switch */}
+      {isPortraitPhone ? (
+        <div
+          data-testid="portrait-camera-dock"
+          className="relative z-40 flex flex-col items-center"
+        >
+          <nav
+            aria-label="竖屏书页书签"
+            className="flex items-start justify-center gap-1"
+          >
+            {ribbonTabs.map((tab) => {
+              const isToggleTab = tab.id === 'toggle';
+              const active = !isClosedVisual && tab.id === spreadKind;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    if (tab.id === 'toggle') {
+                      if (isClosedVisual) {
+                        onOpenFromCover();
+                      } else {
+                        onCloseBook();
+                      }
+                    } else {
+                      onOpenSpread(tab.id);
+                    }
+                  }}
+                  aria-current={active ? 'page' : undefined}
+                  className={`flex h-8 min-w-[48px] cursor-pointer items-center justify-center rounded-b-[10px] border border-t-0 px-2.5 text-[11px] tracking-[0.12em] shadow-[0_5px_12px_rgba(0,0,0,0.44)] transition-transform duration-150 active:translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d6b47c] ${
+                    isToggleTab
+                      ? isClosedVisual
+                        ? 'border-[#ebd09c]/90 bg-gradient-to-b from-[#e4c489] via-[#cfa86a] to-[#b58b49] font-semibold text-[#1b140c]'
+                        : 'border-[#8f683b]/55 bg-[#2d2119] text-[#e6cba7]'
+                      : active
+                        ? 'border-[#e0be82]/85 bg-gradient-to-b from-[#d8b67b] to-[#b48c50] font-medium text-[#1b140c]'
+                        : 'border-[#33425a] bg-[#172235] text-[#cbd0da]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </nav>
+
+          {!isClosedVisual ? (
+            <div
+              role="group"
+              aria-label="镜头切换左右书页"
+              className="mt-3 inline-flex items-center gap-0.5 rounded-full border border-[#d7b982]/26 bg-[#121a28]/78 p-0.5 text-[10.5px] shadow-[0_4px_12px_rgba(0,0,0,0.38)] backdrop-blur-sm"
+            >
+              {(
+                [
+                  {
+                    id: 'left' as const,
+                    label:
+                      spreadKind === 'answer'
+                        ? '问页'
+                        : spreadKind === 'index'
+                          ? '前卷'
+                          : spreadKind === 'history'
+                            ? '列表'
+                            : '版权',
+                  },
+                  {
+                    id: 'right' as const,
+                    label:
+                      spreadKind === 'answer'
+                        ? '答页'
+                        : spreadKind === 'index'
+                          ? '后卷'
+                          : spreadKind === 'history'
+                            ? '详情'
+                            : '设置',
+                  },
+                ]
+              ).map((sideOpt) => {
+                const active = cameraSide === sideOpt.id;
+                return (
+                  <button
+                    key={sideOpt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setCameraSide(sideOpt.id)}
+                    className={`cursor-pointer rounded-full px-3 py-0.5 tracking-[0.12em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d7b982] ${
+                      active
+                        ? 'bg-[#d7b982]/90 font-medium text-[#15100a]'
+                        : 'text-[#b9c2d1] hover:text-[#f8f0dc]'
+                    }`}
+                  >
+                    {sideOpt.label}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -77,13 +77,23 @@ export function computeBookGeometry(virtualPage: number): BookGeometry {
   };
 }
 
+export function isAnswerBookPage(page: number | null | undefined): page is number {
+  return (
+    typeof page === 'number' &&
+    Number.isFinite(page) &&
+    page >= BOOK_MIN_PAGE &&
+    page <= BOOK_MAX_PAGE
+  );
+}
+
 /**
  * Computes exact reading progress percentage across the actual answer book pages
- * (BOOK_MIN_PAGE..BOOK_MAX_PAGE => 0..100) without the paper-stack thickness clamp.
+ * (BOOK_MIN_PAGE..BOOK_MAX_PAGE => 0..100). Returns null for virtual utility spreads
+ * (index=6, history=355, about=356) so they never masquerade as 0% or 99%/100%.
  */
-export function computeReadingProgressPercent(page: number): number {
-  const clamped = clampNumber(page, BOOK_MIN_PAGE, BOOK_MAX_PAGE);
-  return Math.round(((clamped - BOOK_MIN_PAGE) / (BOOK_MAX_PAGE - BOOK_MIN_PAGE)) * 100);
+export function computeReadingProgressPercent(page: number | null | undefined): number | null {
+  if (!isAnswerBookPage(page)) return null;
+  return Math.round(((page - BOOK_MIN_PAGE) / (BOOK_MAX_PAGE - BOOK_MIN_PAGE)) * 100);
 }
 
 export const COVER_ANIM_MS = 720;

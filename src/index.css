@@ -34,6 +34,11 @@ body {
   font-family: var(--font-serif);
 }
 
+.font-engraved-italic {
+  font-family: "Cormorant Garamond", Georgia, "Times New Roman", serif;
+  font-style: italic;
+}
+
 /* Accessible skip link hidden visually until keyboard focus (EN 301 549 / WCAG 2.4.1) */
 .skip-link {
   position: fixed;
@@ -352,63 +357,127 @@ body {
 
 .book-tabs-nav {
   top: 3.5rem;
+  transform: translateZ(4px);
+}
+
+.book-tabs-nav .ribbon-tab {
+  width: 3.25rem;
+  padding-left: 0.625rem;
+  padding-right: 0.375rem;
+}
+
+.book-spine-gutter {
+  width: 3.5rem;
 }
 
 @media (max-width: 767px) and (orientation: portrait) {
+  .book-main {
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+  }
+
   .book-stage {
-    perspective: none;
+    flex-direction: column;
+    overflow-x: clip;
+    padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
   }
 
+  /* Maximize effective reading area (~96vw per page) while locked to exact desktop hardcover ratio (980:600) */
   .book-frame-size {
-    width: min(82vw, 336px);
-    height: min(68vh, 480px);
+    width: min(192vw, 880px, calc(82dvh * 980 / 600));
+    aspect-ratio: 980 / 600;
+    height: auto;
   }
 
+  .book-board-left-pad {
+    padding: 0.5rem 0 0.5rem 0.5rem !important;
+  }
+
+  .book-board-right-pad {
+    padding: 0.5rem 0.5rem 0.5rem 0 !important;
+  }
+
+  .book-spread-inset {
+    inset: 0.5rem !important;
+  }
+
+  .book-spine-ribbon-fg {
+    top: 0.5rem !important;
+  }
+
+  /* Smooth camera dolly gliding horizontally across the stationary book */
   .book-assembly {
-    transform: none !important;
-    transform-style: flat !important;
-    will-change: auto !important;
+    flex-shrink: 0;
+    transition: transform 560ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  .book-open-only,
-  .book-tabs-nav,
-  .cover-question-form {
+  .book-assembly-closed,
+  .book-camera-right {
+    transform: translate3d(-25%, 0, 0);
+  }
+
+  .book-camera-left {
+    transform: translate3d(25%, 0, 0);
+  }
+
+  /* Hide off-screen/mobile scrollbar thumb so it never peeks into the spine gutter */
+  .paper-scroll {
+    scrollbar-width: none;
+  }
+
+  .paper-scroll::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Portrait uses the slim bottom-hanging silk bookmarks attached beneath the book edge */
+  .book-tabs-nav {
     display: none !important;
   }
 
-  .book-cover-desk-shadow {
-    left: -1.5rem !important;
-    right: -2.25rem !important;
-  }
-
-  .book-front-cover-leaf {
-    left: 0 !important;
-    width: 100% !important;
-    transform: none !important;
-    transform-style: flat !important;
-    will-change: auto !important;
-    opacity: 1 !important;
-    z-index: 40 !important;
-    animation: none !important;
-  }
-
-  .book-cover-face {
-    opacity: 1 !important;
-    animation: none !important;
-    backface-visibility: visible !important;
-    -webkit-backface-visibility: visible !important;
-  }
-
-  .closed-page-edge {
-    opacity: 0.95 !important;
-  }
-
   .book-cover-pad {
-    padding: 2.25rem 1.75rem;
+    padding: 1.4rem 1.15rem;
   }
 
-  .cover-rotate-prompt {
-    display: flex;
+  .book-page-pad {
+    padding: 0.55rem 0.7rem;
+  }
+
+  .paper-page-left.book-page-pad {
+    padding-right: 1.75rem;
+  }
+
+  .paper-page-right.book-page-pad {
+    padding-left: 1.75rem;
+  }
+
+  .book-spine-gutter {
+    width: 1.85rem;
+  }
+
+  .book-bar-top {
+    height: 1.75rem;
+  }
+
+  .book-bar-bottom {
+    height: 1.95rem;
+  }
+
+  /* Scale copperplate & concentric astrolabe ring together so full compass + button fit without clipping */
+  .portrait-medallion-wrap {
+    margin-top: 1.05rem !important;
+    margin-bottom: 1.1rem !important;
+  }
+
+  .book-plate-medallion {
+    width: 4.65rem;
+    height: 4.65rem;
+    margin-bottom: 0;
+  }
+
+  .portrait-medallion-ring {
+    width: 7.9rem !important;
+    height: 7.9rem !important;
+    opacity: 1 !important;
   }
 }
 
@@ -419,7 +488,19 @@ body {
   }
 
   .book-page-pad {
-    padding: 0.9rem 1.35rem;
+    padding: 0.9rem 1.25rem;
+  }
+
+  .paper-page-left.book-page-pad {
+    padding-right: 2.25rem;
+  }
+
+  .paper-page-right.book-page-pad {
+    padding-left: 2.25rem;
+  }
+
+  .book-spine-gutter {
+    width: 2.5rem;
   }
 
   .book-bar-top {
@@ -445,8 +526,10 @@ body {
   }
 
   .book-tabs-nav .ribbon-tab {
-    height: 2.15rem;
-    width: 2.35rem;
+    height: 2.2rem;
+    width: 3rem;
+    padding-left: 0.55rem;
+    padding-right: 0.3rem;
     font-size: 11px;
   }
 }
@@ -469,6 +552,11 @@ body {
 .dark .bookplate-etching {
   filter: grayscale(1) brightness(1.12) contrast(1.66) invert(1) sepia(0.48) saturate(1.15) brightness(0.94);
   mix-blend-mode: screen;
+}
+
+.history-plate-watermark {
+  -webkit-mask-image: radial-gradient(circle, black 46%, rgba(0, 0, 0, 0.68) 74%, transparent 98%);
+  mask-image: radial-gradient(circle, black 46%, rgba(0, 0, 0, 0.68) 74%, transparent 98%);
 }
 
 /* Hot gold-foil branding & ash smoke dissolution for cover question input */
@@ -836,8 +924,8 @@ body {
     #d2c3a8 2px
   );
   box-shadow:
-    inset 2px 0 4px rgba(24, 16, 8, 0.28),
-    2px 3px 8px rgba(0, 0, 0, 0.35);
+    inset 2px 0 4px rgba(24, 16, 8, 0.24),
+    1px 2px 4px rgba(0, 0, 0, 0.22);
 }
 
 .dark .closed-page-edge {
@@ -948,6 +1036,16 @@ body {
 /* Soft ink emergence once turning settles */
 .reveal-ink {
   animation: ink-emerge 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.spread-ink-hidden section > * {
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.spread-ink-visible section > * {
+  opacity: 1;
+  transition: opacity 280ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @keyframes ink-emerge {
@@ -1098,7 +1196,9 @@ body {
   .spine-silk-ribbon-foreground-in,
   .bookmark-icon-pop,
   .cover-afterglow,
-  .ribbon-tab {
+  .ribbon-tab,
+  .spread-ink-hidden section > *,
+  .spread-ink-visible section > * {
     animation: none !important;
     transition: none !important;
   }

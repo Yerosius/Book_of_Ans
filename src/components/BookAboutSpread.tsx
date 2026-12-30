@@ -8,6 +8,7 @@ import { BOOK_PLATES } from '../utils/plates';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface BookAboutSpreadProps {
+  isPortrait?: boolean;
   soundEnabled: boolean;
   musicEnabled: boolean;
   themePreference: ThemePreference;
@@ -23,6 +24,7 @@ const THEME_OPTIONS: Array<{ id: ThemePreference; label: string; Icon: typeof Mo
 ];
 
 export function BookAboutSpread({
+  isPortrait = false,
   soundEnabled,
   musicEnabled,
   themePreference,
@@ -55,7 +57,7 @@ export function BookAboutSpread({
                   : 'text-[#5c5043] hover:text-[#231d17] dark:text-[#98a2b4] dark:hover:text-[#f2ede2]'
               }`}
             >
-              版权页
+              版权与无障碍
             </button>
             <span aria-hidden="true" className="opacity-35">/</span>
             <button
@@ -88,7 +90,7 @@ export function BookAboutSpread({
                 则答复，按主题重编陆卷，页码与原书对应；每次翻页皆为独立随机抽取，如实还原实体书翻阅之感。
               </p>
               <p>
-                在封面写下心中所问或直接点右侧书签「翻开」见答；内页亦可点「再问一题」合卷重问，或点「再翻一页」续占此问。
+                在封面写下心中所问或直接点{isPortrait ? '下方' : '右侧'}书签「翻开」见答；内页亦可点「再问一题」合卷重问，或点「再翻一页」续占此问。
               </p>
               <div className="space-y-2 border-t border-[#231d17]/10 pt-2.5 text-xs leading-relaxed text-[#5c5043] dark:border-[#d7b982]/14 dark:text-[#98a2b4] [@media(max-height:540px)]:space-y-1.5 [@media(max-height:540px)]:pt-2 [@media(max-height:540px)]:text-[11px]">
                 <p>
@@ -109,7 +111,7 @@ export function BookAboutSpread({
                 </p>
                 <p>
                   <span className="font-medium text-[#3a332a] dark:text-[#cfd5e0]">无障碍：</span>
-                  参照欧盟 EAA / EN 301 549 与 WCAG 2.1 AA 标准适配键盘导航、焦点隔离、读屏播报及减弱动态效果；窄屏竖屏需横屏翻阅。详见{' '}
+                  参照欧盟 EAA / EN 301 549 与 WCAG 2.1 AA 标准适配键盘导航、焦点隔离、读屏播报、高对比度与减弱动态效果；竖屏每次打开封面短暂提示「横屏体验更佳」，内页以单页镜头平移阅览并配有底部书签与左右页切换。详见{' '}
                   <a
                     href="https://github.com/Yerosius/Book_of_Ans/blob/main/ACCESSIBILITY.md"
                     target="_blank"

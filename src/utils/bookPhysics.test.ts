@@ -7,6 +7,7 @@ import {
   computeIntermediatePages,
   computeReadingProgressPercent,
   COVER_ANIM_MS,
+  isAnswerBookPage,
   resolveVirtualPage,
 } from './bookPhysics';
 
@@ -61,10 +62,17 @@ test('buildPageStackShadow formats multi-layer shadows matching side sign', () =
   assert.match(right, /^\d+px/);
 });
 
-test('computeReadingProgressPercent returns exact 0..100 span without stack clamp', () => {
+test('computeReadingProgressPercent returns exact 0..100 for answer pages and null for utility spreads', () => {
+  assert.equal(isAnswerBookPage(6), false);
+  assert.equal(isAnswerBookPage(7), true);
+  assert.equal(isAnswerBookPage(354), true);
+  assert.equal(isAnswerBookPage(355), false);
+  assert.equal(isAnswerBookPage(356), false);
   assert.equal(computeReadingProgressPercent(7), 0);
   assert.equal(computeReadingProgressPercent(354), 100);
   assert.equal(computeReadingProgressPercent(180), 50);
-  assert.equal(computeReadingProgressPercent(1), 0);
-  assert.equal(computeReadingProgressPercent(360), 100);
+  assert.equal(computeReadingProgressPercent(6), null);
+  assert.equal(computeReadingProgressPercent(355), null);
+  assert.equal(computeReadingProgressPercent(356), null);
+  assert.equal(computeReadingProgressPercent(null), null);
 });

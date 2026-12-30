@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { CandleLighting } from './components/CandleLighting';
 import { InteractiveBook } from './components/InteractiveBook';
 import { KeepsakeDialog } from './components/KeepsakeDialog';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { ORACLE_ANSWERS } from './data/answers';
 import type {
   BookPhase,
@@ -640,12 +641,14 @@ export default function App() {
       {/* Off-screen upper-left candlelight background wash & dynamic shadow projection */}
       <CandleLighting stageRef={deskStageRef} />
 
+      <PWAInstallButton variant="corner" />
+
       {/* Single centered antique leather book */}
       <main
         id="main-content"
         tabIndex={-1}
         aria-label="答案之書主阅读区"
-        className="relative z-10 flex w-full flex-1 items-center justify-center px-3 py-3 focus:outline-none sm:px-6 md:px-14 md:py-6 [@media(max-height:540px)]:py-1.5"
+        className="book-main relative z-10 flex w-full flex-1 items-center justify-center px-3 py-3 focus:outline-none sm:px-6 md:px-14 md:py-6 [@media(max-height:540px)]:py-1.5"
       >
         <InteractiveBook
           isDarkMode={isDarkMode}

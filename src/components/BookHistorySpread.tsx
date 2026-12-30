@@ -1,5 +1,5 @@
 import { useId, useMemo, useRef, useState } from 'react';
-import { Bookmark, BookOpen, Search, Trash2 } from 'lucide-react';
+import { Bookmark, BookOpen, Check, Download, PenLine, Search, Trash2, X } from 'lucide-react';
 import { CHAPTER_MAP } from '../data/answers';
 import type { ReadingRecord } from '../types/oracle';
 import {
@@ -14,6 +14,7 @@ import {
   getGanzhiDateInfo,
   toChineseUppercaseNumber,
 } from '../utils/oracle';
+import { resolvePlateAsset } from '../utils/plates';
 import { BurningPageOverlay } from './BurningPageOverlay';
 import { CelestialAstrolabe } from './CelestialAstrolabe';
 
@@ -31,24 +32,35 @@ interface ActiveBurnState {
 
 interface BookHistorySpreadProps {
   records: ReadingRecord[];
+  isPortrait?: boolean;
   onReopen: (record: ReadingRecord) => void;
   onToggleFavorite: (id: string) => void;
+  onUpdateNote?: (id: string, note: string) => void;
+  onOpenKeepsake?: (record: ReadingRecord) => void;
   onDelete: (id: string) => void;
   onClearAll: () => void;
+  onFocusDetail?: () => void;
 }
 
 export function BookHistorySpread({
   records,
+  isPortrait = false,
   onReopen,
   onToggleFavorite,
+  onUpdateNote,
+  onOpenKeepsake,
   onDelete,
   onClearAll,
+  onFocusDetail,
 }: BookHistorySpreadProps) {
   const searchInputId = useId();
   const [query, setQuery] = useState('');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(records[0]?.id ?? null);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [noteDraft, setNoteDraft] = useState('');
+  const [failedPlateSrcs, setFailedPlateSrcs] = useState<Record<string, boolean>>({});
   const [burnSeq, setBurnSeq] = useState(1);
   const [burningRight, setBurningRight] = useState<ActiveBurnState | null>(null);
   const [burningSpread, setBurningSpread] = useState<ActiveBurnState | null>(null);
@@ -63,6 +75,14 @@ export function BookHistorySpread({
 
   const activeRecord =
     visibleRecords.find((r) => r.id === selectedId) ?? visibleRecords[0] ?? null;
+
+  const activePlateAsset = useMemo(
+    () =>
+      activeRecord
+        ? resolvePlateAsset(activeRecord.plateIndex, activeRecord.id, activeRecord)
+        : null,
+    [activeRecord],
+  );
 
   const sameQuestionMatches = useMemo(() => {
     if (!activeRecord || activeRecord.isSilentQuestion) return [];
@@ -121,6 +141,24 @@ export function BookHistorySpread({
     setConfirmClear(false);
   };
 
+  const isEditingNote = activeRecord !== null && editingNoteId === activeRecord.id;
+
+  const openNoteEditor = (record: ReadingRecord) => {
+    setNoteDraft(record.note ?? '');
+    setEditingNoteId(record.id);
+  };
+
+  const commitNoteDraft = () => {
+    if (activeRecord && onUpdateNote) {
+      onUpdateNote(activeRecord.id, noteDraft);
+    }
+    setEditingNoteId(null);
+  };
+
+  const cancelNoteDraft = () => {
+    setEditingNoteId(null);
+  };
+
   const renderRecordDetailBody = (record: ReadingRecord) => (
     <div className="flex w-full max-w-sm flex-col items-center">
       <p className="text-xs text-[#7c7060] dark:text-[#98a2b4]">
@@ -140,20 +178,67 @@ export function BookHistorySpread({
       <p className="text-balance text-sm text-[#4a4138] dark:text-[#c7cfdc] [@media(max-height:540px)]:text-xs">
         {record.isSilentQuestion ? '心中默念之问' : record.question}
       </p>
-      <p className="mt-1.5 text-xs tabular-nums text-[#7b7063] dark:text-[#8993a6] [@media(max-height:540px)]:text-[11px]">
-        {formatChineseDate(record.createdAt)} · {record.keyword} · {record.omen}
+      <p className="mt-1.5 text-xs text-[#7b7063] dark:text-[#8993a6] [@media(max-height:540px)]:text-[11px]">
+        {record.keyword} · {record.omen}
       </p>
-      {record.note ? (
-        <div className="mt-2.5 flex max-w-[16rem] flex-col items-center gap-0.5 text-[#725b3e]/90 dark:text-[#d7b982]/80">
-          <p className="font-oracle text-balance text-xs italic leading-relaxed">
+      {isEditingNote ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            commitNoteDraft();
+          }}
+          className="mt-2.5 flex w-full max-w-[16rem] items-center gap-1.5 border-b border-[#8d6833]/45 pb-1 dark:border-[#d7b982]/45"
+        >
+          <input
+            type="text"
+            maxLength={60}
+            autoFocus
+            value={noteDraft}
+            onChange={(e) => setNoteDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                cancelNoteDraft();
+              }
+            }}
+            placeholder="写下一句此刻批注…"
+            aria-label="手写批注"
+            className="font-oracle min-w-0 flex-1 bg-transparent text-center text-xs text-[#3b2f23] placeholder:text-[#9c8c76] focus:outline-none dark:text-[#eadbc0] dark:placeholder:text-[#7c879b]"
+          />
+          <button
+            type="submit"
+            aria-label="保存批注"
+            className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#785624] hover:bg-[#8d6833]/12 dark:text-[#d7b982] dark:hover:bg-[#d7b982]/14"
+          >
+            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={cancelNoteDraft}
+            aria-label="取消批注"
+            className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#7d6f5f] hover:bg-[#231d17]/8 dark:text-[#94a0b5] dark:hover:bg-[#d7b982]/12"
+          >
+            <X className="h-3 w-3" aria-hidden="true" />
+          </button>
+        </form>
+      ) : record.note ? (
+        <button
+          type="button"
+          onClick={() => onUpdateNote && openNoteEditor(record)}
+          title={onUpdateNote ? '点击修改批注' : undefined}
+          className={`mt-2.5 flex max-w-[16rem] flex-col items-center gap-0.5 text-[#725b3e]/90 transition-colors dark:text-[#d7b982]/80 ${
+            onUpdateNote ? 'cursor-pointer hover:text-[#4e3b24] dark:hover:text-[#ebd4a6]' : 'cursor-default'
+          }`}
+        >
+          <span className="font-oracle text-balance text-xs italic leading-relaxed">
             注：{record.note}
-          </p>
+          </span>
           {record.noteUpdatedAt ? (
-            <p className="text-[10px] tracking-[0.06em] opacity-70">
+            <span className="text-[10px] tracking-[0.06em] opacity-70">
               {formatNoteTimestamp(record.noteUpdatedAt, record.createdAt)} 记
-            </p>
+            </span>
           ) : null}
-        </div>
+        </button>
       ) : null}
     </div>
   );
@@ -229,8 +314,31 @@ export function BookHistorySpread({
           </p>
 
           {visibleRecords.length === 0 ? (
-            <div className="my-auto py-6 text-center text-xs text-[#5c5043] dark:text-[#98a2b4]">
-              {records.length === 0 ? '还没有翻过书页。' : '没有找到匹配的记录。'}
+            <div className="my-auto flex flex-col items-center justify-center py-2 text-center [@media(max-height:540px)]:py-1">
+              <div
+                aria-hidden="true"
+                className="portrait-medallion-wrap relative my-3 mb-7 flex shrink-0 items-center justify-center [@media(max-height:540px)]:my-1 [@media(max-height:540px)]:mb-3"
+              >
+                <CelestialAstrolabe
+                  activeBranchIdx={rightAstrolabeGanzhi.hourBranchIdx}
+                  lunarPhaseIdx={rightAstrolabeGanzhi.lunarPhaseIdx}
+                  solarDialDeg={rightAstrolabeGanzhi.branchDialAngleDeg}
+                  eclipticLonDeg={rightAstrolabeGanzhi.solarLongitudeDeg}
+                  variant="medallion"
+                  className="portrait-medallion-ring pointer-events-none absolute top-1/2 left-1/2 h-[15.25rem] w-[15.25rem] -translate-x-1/2 -translate-y-1/2 text-[#8d744a]/38 dark:text-[#b4c6e6]/34 [@media(max-height:540px)]:h-[7.75rem] [@media(max-height:540px)]:w-[7.75rem]"
+                />
+                <div className="bookplate-frame book-plate-medallion !mb-0 relative z-10 flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#8d6833]/20 shadow-[inset_0_1px_10px_rgba(64,44,20,0.04)] dark:border-[#d7b982]/22 dark:shadow-[inset_0_1px_14px_rgba(0,0,0,0.28)]">
+                  <img
+                    src={EMPTY_PLATE_SRC}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    className="bookplate-etching h-full w-full scale-[1.48] object-cover opacity-52 dark:opacity-55"
+                  />
+                </div>
+              </div>
+              <p className="text-xs tracking-wider text-[#5c5043] dark:text-[#98a2b4]">
+                {records.length === 0 ? '还没有翻过书页。' : '没有找到匹配的记录。'}
+              </p>
             </div>
           ) : (
             <ul aria-label="历史记录列表" className="paper-scroll min-h-0 flex-1 space-y-0.5 overflow-y-auto pr-1">
@@ -241,7 +349,11 @@ export function BookHistorySpread({
                     <button
                       type="button"
                       aria-current={isSelected ? 'true' : undefined}
-                      onClick={() => setSelectedId(rec.id)}
+                      onClick={() => {
+                        setSelectedId(rec.id);
+                        setEditingNoteId(null);
+                        onFocusDetail?.();
+                      }}
                       className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border-b border-[#231d17]/8 px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:border-[#d7b982]/10 dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:py-1.5 ${
                         isSelected
                           ? 'bg-[#c29b5f]/18 text-[#231d17] dark:bg-[#d7b982]/16 dark:text-[#f2ede2]'
@@ -316,22 +428,43 @@ export function BookHistorySpread({
         aria-label="记录右页"
         className="paper-page-right book-page-pad relative flex h-full min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-r-[12px] text-[#231d17] dark:text-[#ece6d9]"
       >
-        {/* Restrained concentric astrolabe watermark when viewing an active record */}
+        {/* Restrained concentric astrolabe + faint copperplate watermark when viewing an active record */}
         {activeRecord ? (
-          <CelestialAstrolabe
-            activeBranchIdx={rightAstrolabeGanzhi.hourBranchIdx}
-            lunarPhaseIdx={rightAstrolabeGanzhi.lunarPhaseIdx}
-            solarDialDeg={rightAstrolabeGanzhi.branchDialAngleDeg}
-            eclipticLonDeg={rightAstrolabeGanzhi.solarLongitudeDeg}
-            variant="medallion"
-            className="pointer-events-none absolute top-1/2 left-1/2 z-0 h-[17.5rem] w-[17.5rem] -translate-x-1/2 -translate-y-1/2 text-[#8d744a]/16 dark:text-[#b4c6e6]/14 [@media(max-height:540px)]:h-[10.5rem] [@media(max-height:540px)]:w-[10.5rem]"
-          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 left-1/2 z-0 flex h-[17.5rem] w-[17.5rem] -translate-x-1/2 -translate-y-1/2 items-center justify-center [@media(max-height:540px)]:h-[10.5rem] [@media(max-height:540px)]:w-[10.5rem]"
+          >
+            {activePlateAsset && !failedPlateSrcs[activePlateAsset.src] ? (
+              <div className="bookplate-frame history-plate-watermark absolute h-[60%] w-[60%] overflow-hidden rounded-full opacity-[0.13] dark:opacity-[0.15]">
+                <img
+                  key={activePlateAsset.src}
+                  src={activePlateAsset.src}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  onError={() =>
+                    setFailedPlateSrcs((prev) => ({ ...prev, [activePlateAsset.src]: true }))
+                  }
+                  className={`bookplate-etching h-full w-full object-cover ${activePlateAsset.scaleClass}`}
+                />
+              </div>
+            ) : null}
+            <CelestialAstrolabe
+              activeBranchIdx={rightAstrolabeGanzhi.hourBranchIdx}
+              lunarPhaseIdx={rightAstrolabeGanzhi.lunarPhaseIdx}
+              solarDialDeg={rightAstrolabeGanzhi.branchDialAngleDeg}
+              eclipticLonDeg={rightAstrolabeGanzhi.solarLongitudeDeg}
+              variant="medallion"
+              className="relative h-full w-full text-[#8d744a]/28 dark:text-[#b4c6e6]/25"
+            />
+          </div>
         ) : null}
 
-        <div className="book-bar-top relative z-10 flex shrink-0 items-center justify-between border-b border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
-          <span className="tracking-widest">页签回看</span>
+        <div className="book-bar-top relative z-10 flex shrink-0 items-center justify-between gap-2 border-b border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
+          <span className="truncate text-[11px] tabular-nums tracking-[0.04em] [@media(max-height:540px)]:text-[10px]">
+            {activeRecord ? formatChineseDate(activeRecord.createdAt) : '页签回看'}
+          </span>
           {activeRecord ? (
-            <span className="tabular-nums text-[#8d6833] dark:text-[#d7b982]">
+            <span className="shrink-0 tabular-nums text-[#8d6833] dark:text-[#d7b982]">
               {formatRecordPageLabel(activeRecord)}
             </span>
           ) : null}
@@ -350,8 +483,11 @@ export function BookHistorySpread({
                   <button
                     type="button"
                     data-testid="same-question-compare"
-                    onClick={() => setSelectedId(prev.id)}
-                    className="mt-3 max-w-[19rem] cursor-pointer rounded-xl border border-[#8d6833]/22 bg-[#fbf7ee]/65 px-3 py-1.5 text-[11px] leading-snug text-[#6e5635] transition-colors hover:border-[#8d6833]/50 hover:bg-[#c29b5f]/12 dark:border-[#d7b982]/22 dark:bg-[#1a2232]/70 dark:text-[#d7b982]/88 dark:hover:border-[#d7b982]/48 dark:hover:bg-[#d7b982]/12 [@media(max-height:540px)]:mt-2"
+                    onClick={() => {
+                      setSelectedId(prev.id);
+                      setEditingNoteId(null);
+                    }}
+                    className="mt-4 max-w-[19rem] cursor-pointer rounded-xl border border-[#8d6833]/22 bg-[#fbf7ee]/65 px-3 py-1.5 text-[11px] leading-snug text-[#6e5635] transition-colors hover:border-[#8d6833]/50 hover:bg-[#c29b5f]/12 dark:border-[#d7b982]/22 dark:bg-[#1a2232]/70 dark:text-[#d7b982]/88 dark:hover:border-[#d7b982]/48 dark:hover:bg-[#d7b982]/12 [@media(max-height:540px)]:mt-2.5"
                   >
                     同问 {toChineseUppercaseNumber(sameQuestionMatches.length + 1)} 次 · 上次：
                     <span className="font-oracle font-medium">「{prev.answer}」</span>
@@ -361,52 +497,17 @@ export function BookHistorySpread({
                   </button>
                 );
               })() : null}
-
-              <div className="mt-5 flex items-center gap-2 [@media(max-height:540px)]:mt-3">
-                <button
-                  type="button"
-                  onClick={() => onReopen(activeRecord)}
-                  className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-xl border border-[#9b7439] bg-gradient-to-b from-[#d8b67b] to-[#b98f4d] px-4 py-1.5 text-xs font-medium tracking-wider text-[#211509] shadow-[0_2px_8px_rgba(110,78,32,0.18),inset_0_1px_0_rgba(255,248,228,0.5)] transition-colors hover:from-[#e0bf86] hover:to-[#c29958] dark:border-[#d7b982] dark:bg-none dark:bg-[#d7b982] dark:text-[#121722] dark:shadow-none dark:hover:bg-[#e5ca95] [@media(max-height:540px)]:min-h-[32px]"
-                >
-                  <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                  翻到这页
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onToggleFavorite(activeRecord.id)}
-                  aria-label={activeRecord.isFavorite ? '移出书签' : '加上书签'}
-                  className={`inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border transition-colors [@media(max-height:540px)]:h-8 [@media(max-height:540px)]:w-8 ${
-                    activeRecord.isFavorite
-                      ? 'border-[#9d3a36]/60 bg-[#9d3a36]/14 text-[#8c2f2c] dark:border-[#d2655d]/60 dark:bg-[#d2655d]/18 dark:text-[#f0a59c]'
-                      : 'border-[#231d17]/18 text-[#5c5043] hover:bg-[#231d17]/6 dark:border-[#d7b982]/20 dark:text-[#9ea7b8] dark:hover:bg-[#d7b982]/10'
-                  }`}
-                >
-                  <Bookmark
-                    className="h-3.5 w-3.5"
-                    fill={activeRecord.isFavorite ? 'currentColor' : 'none'}
-                    aria-hidden="true"
-                  />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleBurnDelete(activeRecord)}
-                  aria-label="删除此条记录"
-                  className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-[#231d17]/18 text-[#7d5245] transition-colors hover:bg-[#8b3827]/10 dark:border-[#d7b982]/20 dark:text-[#d9a093] dark:hover:bg-[#8b3827]/25 [@media(max-height:540px)]:h-8 [@media(max-height:540px)]:w-8"
-                >
-                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              </div>
             </div>
           ) : (
             <div className="flex flex-col items-center gap-2">
-              <div className="relative my-3 mb-7 flex shrink-0 items-center justify-center [@media(max-height:540px)]:my-1 [@media(max-height:540px)]:mb-3">
+              <div className="portrait-medallion-wrap relative my-3 mb-7 flex shrink-0 items-center justify-center [@media(max-height:540px)]:my-1 [@media(max-height:540px)]:mb-3">
                 <CelestialAstrolabe
                   activeBranchIdx={rightAstrolabeGanzhi.hourBranchIdx}
                   lunarPhaseIdx={rightAstrolabeGanzhi.lunarPhaseIdx}
                   solarDialDeg={rightAstrolabeGanzhi.branchDialAngleDeg}
                   eclipticLonDeg={rightAstrolabeGanzhi.solarLongitudeDeg}
                   variant="medallion"
-                  className="pointer-events-none absolute top-1/2 left-1/2 h-[15.25rem] w-[15.25rem] -translate-x-1/2 -translate-y-1/2 text-[#8d744a]/26 dark:text-[#b4c6e6]/22 [@media(max-height:540px)]:h-[7.75rem] [@media(max-height:540px)]:w-[7.75rem]"
+                  className="portrait-medallion-ring pointer-events-none absolute top-1/2 left-1/2 h-[15.25rem] w-[15.25rem] -translate-x-1/2 -translate-y-1/2 text-[#8d744a]/38 dark:text-[#b4c6e6]/34 [@media(max-height:540px)]:h-[7.75rem] [@media(max-height:540px)]:w-[7.75rem]"
                 />
                 <div className="bookplate-frame book-plate-medallion !mb-0 relative z-10 flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#8d6833]/20 shadow-[inset_0_1px_10px_rgba(64,44,20,0.04)] dark:border-[#d7b982]/22 dark:shadow-[inset_0_1px_14px_rgba(0,0,0,0.28)]">
                   <img
@@ -421,15 +522,86 @@ export function BookHistorySpread({
                 当前无记录
               </p>
               <p className="max-w-[220px] text-xs leading-relaxed text-[#7c7060] dark:text-[#8993a6]">
-                合卷写下心中之问，或轻点右侧书签翻开一页。
+                合卷写下心中之问，或轻点{isPortrait ? '下方' : '右侧'}书签翻开一页。
               </p>
             </div>
           )}
           </div>
         </div>
 
-        <div className="book-bar-bottom relative z-10 flex shrink-0 items-center justify-end border-t border-[#231d17]/10 text-xs text-[#7b7164] dark:border-[#d7b982]/14 dark:text-[#8993a6]">
-          <span className="tabular-nums">誌 · 贰</span>
+        <div className="book-bar-bottom relative z-10 flex shrink-0 items-center justify-between gap-2 border-t border-[#231d17]/10 text-xs text-[#7b7164] dark:border-[#d7b982]/14 dark:text-[#8993a6]">
+          {activeRecord ? (
+            <div className="flex items-center gap-0.5 sm:gap-1">
+              <button
+                type="button"
+                onClick={() => onReopen(activeRecord)}
+                aria-label="翻到这页"
+                title="翻到这页"
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[#785624] transition-colors hover:bg-[#8d6833]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#d7b982] dark:hover:bg-[#d7b982]/14 [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
+              >
+                <BookOpen className="h-[16px] w-[16px] [@media(max-height:540px)]:h-[14px] [@media(max-height:540px)]:w-[14px]" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onToggleFavorite(activeRecord.id)}
+                aria-pressed={activeRecord.isFavorite}
+                aria-label={activeRecord.isFavorite ? '移出书签' : '加上书签'}
+                title={activeRecord.isFavorite ? '移出书签' : '加上书签'}
+                className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7 ${
+                  activeRecord.isFavorite
+                    ? 'bg-[#9d3a36]/14 text-[#8c2f2c] dark:bg-[#d2655d]/20 dark:text-[#f2a89f]'
+                    : 'text-[#615547] hover:bg-[#231d17]/8 hover:text-[#231d17] dark:text-[#9ea7b8] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2]'
+                }`}
+              >
+                <Bookmark
+                  className="h-[16px] w-[16px] [@media(max-height:540px)]:h-[14px] [@media(max-height:540px)]:w-[14px]"
+                  fill={activeRecord.isFavorite ? 'currentColor' : 'none'}
+                  aria-hidden="true"
+                />
+              </button>
+              {onUpdateNote ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    isEditingNote ? cancelNoteDraft() : openNoteEditor(activeRecord)
+                  }
+                  aria-pressed={isEditingNote}
+                  aria-label={activeRecord.note ? '修改批注' : '题写批注'}
+                  title={activeRecord.note ? '修改批注' : '题写批注'}
+                  className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7 ${
+                    isEditingNote || activeRecord.note
+                      ? 'text-[#8d6833] hover:bg-[#8d6833]/10 dark:text-[#d7b982] dark:hover:bg-[#d7b982]/14'
+                      : 'text-[#615547] hover:bg-[#231d17]/8 hover:text-[#231d17] dark:text-[#9ea7b8] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2]'
+                  }`}
+                >
+                  <PenLine className="h-[15px] w-[15px] [@media(max-height:540px)]:h-[13.5px] [@media(max-height:540px)]:w-[13.5px]" aria-hidden="true" />
+                </button>
+              ) : null}
+              {onOpenKeepsake ? (
+                <button
+                  type="button"
+                  onClick={() => onOpenKeepsake(activeRecord)}
+                  aria-label="生成签卡图片"
+                  title="生成签卡图片"
+                  className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[#615547] transition-colors hover:bg-[#231d17]/8 hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#9ea7b8] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
+                >
+                  <Download className="h-[16px] w-[16px] [@media(max-height:540px)]:h-[14px] [@media(max-height:540px)]:w-[14px]" aria-hidden="true" />
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => handleBurnDelete(activeRecord)}
+                aria-label="删除此条记录"
+                title="删除此条记录"
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[#7d5245] transition-colors hover:bg-[#8b3827]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#d9a093] dark:hover:bg-[#8b3827]/25 [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
+              >
+                <Trash2 className="h-[15.5px] w-[15.5px] [@media(max-height:540px)]:h-[14px] [@media(max-height:540px)]:w-[14px]" aria-hidden="true" />
+              </button>
+            </div>
+          ) : (
+            <span aria-hidden="true" />
+          )}
+          <span className="shrink-0 tabular-nums">誌 · 贰</span>
         </div>
 
         {/* Physically modeled burning-paper simulation consuming the deleted record page */}
