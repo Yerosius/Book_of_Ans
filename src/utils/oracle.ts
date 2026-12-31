@@ -2,8 +2,9 @@ import type { ChapterId, OracleAnswer, ReadingRecord } from '../types/oracle';
 
 export const HISTORY_STORAGE_KEY = 'book_of_answers_history_v1';
 export const USAGE_COUNT_STORAGE_KEY = 'book_of_answers_usage_v1';
+export const ACTIVE_RECORD_ID_SESSION_KEY = 'book_of_answers_active_record_id_v1';
 export const MAX_QUESTION_LENGTH = 120;
-export const MAX_HISTORY_RECORDS = 100;
+export const MAX_HISTORY_RECORDS = 5000;
 
 export function computePatinaLevel(usageCount: number): number {
   const safe = Math.max(0, Math.floor(usageCount));
@@ -549,6 +550,116 @@ export function buildPageShareUrl(
       ? `?page=${safePage}&q=${encodeURIComponent(cleanQuestion)}`
       : `?page=${safePage}`;
   }
+}
+
+export interface ResolveSharedDeepLinkInput {
+  page: number;
+  question: string | null;
+  history: ReadingRecord[];
+  sessionActiveRecordId?: string | null;
+  matchedAnswer: OracleAnswer;
+  nowMs?: number;
+  plateIndex?: number;
+}
+
+export interface ResolveSharedDeepLinkResult {
+  record: ReadingRecord;
+  isNew: boolean;
+}
+
+/**
+ * Resolves a deep-linked `?page=` / `?q=` visit against existing reading
+ * history so newly scanned QR links are persisted cleanly without duplicating
+ * records across page refreshes or same-tab reloads.
+ */
+export function resolveSharedDeepLinkRecord(
+  input: ResolveSharedDeepLinkInput,
+): ResolveSharedDeepLinkResult {
+  const {
+    page,
+    question,
+    history,
+    sessionActiveRecordId = null,
+    matchedAnswer,
+    nowMs = Date.now(),
+    plateIndex,
+  } = input;
+
+  const normalizedQuestion = question ? question.trim() : null;
+
+  if (normalizedQuestion) {
+    if (sessionActiveRecordId) {
+      const sessionMatch = history.find(
+        (item) =>
+          item.id === sessionActiveRecordId &&
+          item.page === page &&
+          !item.isSilentQuestion &&
+          item.question.trim() === normalizedQuestion,
+      );
+      if (sessionMatch) {
+        return { record: sessionMatch, isNew: false };
+      }
+    }
+
+    const existing =
+      history.find(
+        (item) =>
+          item.page === page &&
+          !item.isSilentQuestion &&
+          item.question.trim() === normalizedQuestion &&
+          !item.resolved,
+      ) ??
+      history.find(
+        (item) =>
+          item.page === page &&
+          !item.isSilentQuestion &&
+          item.question.trim() === normalizedQuestion,
+      );
+    if (existing) {
+      return { record: existing, isNew: false };
+    }
+
+    return {
+      record: createReadingRecord(
+        matchedAnswer,
+        normalizedQuestion,
+        false,
+        nowMs,
+        plateIndex,
+      ),
+      isNew: true,
+    };
+  }
+
+  if (sessionActiveRecordId) {
+    const sessionMatch = history.find(
+      (item) => item.id === sessionActiveRecordId && item.page === page,
+    );
+    if (sessionMatch) {
+      return { record: sessionMatch, isNew: false };
+    }
+  }
+
+  const existingPlaceholder = history.find(
+    (item) =>
+      item.page === page &&
+      !item.isSilentQuestion &&
+      item.question.trim() === SHARED_PLACEHOLDER_QUESTION,
+  );
+  if (existingPlaceholder) {
+    return { record: existingPlaceholder, isNew: false };
+  }
+
+  return {
+    record: createReadingRecord(
+      matchedAnswer,
+      SHARED_PLACEHOLDER_QUESTION,
+      false,
+      nowMs,
+      plateIndex,
+    ),
+    isNew: true,
+  };
 }
 
 export function buildShareText(

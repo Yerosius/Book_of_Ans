@@ -1,9 +1,18 @@
+import { HISTORY_DB_NAME, resetHistoryPersistenceState } from './historyStorage';
+
 /**
  * Completely clears all client-side browser storage owned by this origin:
  * localStorage, sessionStorage, Cache Storage, IndexedDB databases, and cookies.
  */
 export async function clearAllSiteLocalData(): Promise<void> {
   if (typeof window === 'undefined') return;
+
+  // Release any open IndexedDB connection and cancel queued writes before deleting databases
+  try {
+    resetHistoryPersistenceState();
+  } catch {
+    // Ignore reset errors
+  }
 
   try {
     window.localStorage.clear();
@@ -48,28 +57,53 @@ export async function clearAllSiteLocalData(): Promise<void> {
     const idb = window.indexedDB as IDBFactory & {
       databases?: () => Promise<Array<{ name?: string }>>;
     };
-    if (idb && typeof idb.databases === 'function') {
-      const dbs = await idb.databases();
+    if (idb && typeof idb.deleteDatabase === 'function') {
+      const dbNames = new Set<string>([HISTORY_DB_NAME]);
+      if (typeof idb.databases === 'function') {
+        try {
+          const dbs = await idb.databases();
+          for (const db of dbs) {
+            if (db.name) dbNames.add(db.name);
+          }
+        } catch {
+          // Proceed with known HISTORY_DB_NAME
+        }
+      }
       await Promise.all(
-        dbs
-          .map((db) => db.name)
-          .filter((name): name is string => Boolean(name))
-          .map(
-            (name) =>
-              new Promise<void>((resolve) => {
-                try {
-                  const req = idb.deleteDatabase(name);
-                  req.onsuccess = () => resolve();
-                  req.onerror = () => resolve();
-                  req.onblocked = () => resolve();
-                } catch {
+        Array.from(dbNames).map(
+          (name) =>
+            new Promise<void>((resolve) => {
+              let settled = false;
+              const finish = () => {
+                if (!settled) {
+                  settled = true;
                   resolve();
                 }
-              }),
-          ),
+              };
+              const timer = window.setTimeout(finish, 800);
+              try {
+                const req = idb.deleteDatabase(name);
+                req.onsuccess = () => {
+                  window.clearTimeout(timer);
+                  finish();
+                };
+                req.onerror = () => {
+                  window.clearTimeout(timer);
+                  finish();
+                };
+                req.onblocked = () => {
+                  window.clearTimeout(timer);
+                  finish();
+                };
+              } catch {
+                window.clearTimeout(timer);
+                finish();
+              }
+            }),
+        ),
       );
     }
   } catch {
-    // Ignore browsers without indexedDB.databases()
+    // Ignore restricted IndexedDB environments
   }
 }

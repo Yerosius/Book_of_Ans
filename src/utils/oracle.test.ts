@@ -382,3 +382,73 @@ test('shared link Chinese question encoding/decoding and resolve eligibility rul
   assert.equal(canShareQuestionInLink(silentRec), false);
   assert.equal(canShareQuestionInLink(placeholderRec), false);
 });
+
+test('resolveSharedDeepLinkRecord persists new QR reads, deduplicates refreshes, and preserves same-tab reads', async () => {
+  const {
+    canResolveRecord,
+    resolveSharedDeepLinkRecord,
+    SHARED_PLACEHOLDER_QUESTION,
+  } = await import('./oracle');
+
+  const answer42 = ORACLE_ANSWERS.find((a) => a.page === 42)!;
+  const answer88 = ORACLE_ANSWERS.find((a) => a.page === 88)!;
+
+  // 1. Fresh scan of ?page=42&q=中文问题 -> creates new resolvable record to persist
+  const firstScan = resolveSharedDeepLinkRecord({
+    page: 42,
+    question: '我该出发吗？',
+    history: [],
+    matchedAnswer: answer42,
+    nowMs: 1700000000000,
+    plateIndex: 2,
+  });
+  assert.equal(firstScan.isNew, true);
+  assert.equal(firstScan.record.page, 42);
+  assert.equal(firstScan.record.question, '我该出发吗？');
+  assert.equal(canResolveRecord(firstScan.record), true);
+
+  // 2. Refresh / revisit with same ?page=42&q=中文问题 -> reuses existing record, zero duplicates
+  const refreshSame = resolveSharedDeepLinkRecord({
+    page: 42,
+    question: '我该出发吗？',
+    history: [firstScan.record],
+    matchedAnswer: answer42,
+  });
+  assert.equal(refreshSame.isNew, false);
+  assert.equal(refreshSame.record.id, firstScan.record.id);
+
+  // 3. Fresh scan of un-parameterized ?page=88 -> saves 同阅此页 record (not resolvable), dedupes on refresh
+  const firstPlaceholder = resolveSharedDeepLinkRecord({
+    page: 88,
+    question: null,
+    history: [firstScan.record],
+    matchedAnswer: answer88,
+    nowMs: 1700000001000,
+  });
+  assert.equal(firstPlaceholder.isNew, true);
+  assert.equal(firstPlaceholder.record.question, SHARED_PLACEHOLDER_QUESTION);
+  assert.equal(canResolveRecord(firstPlaceholder.record), false);
+
+  const refreshPlaceholder = resolveSharedDeepLinkRecord({
+    page: 88,
+    question: null,
+    history: [firstPlaceholder.record, firstScan.record],
+    matchedAnswer: answer88,
+  });
+  assert.equal(refreshPlaceholder.isNew, false);
+  assert.equal(refreshPlaceholder.record.id, firstPlaceholder.record.id);
+
+  // 4. Same-tab F5 reload of an active 静默之问 on ?page=42 (no &q=) restores exact active record
+  const silentActive = createReadingRecord(answer42, '', true, 1700000002000);
+  const reloadedSilent = resolveSharedDeepLinkRecord({
+    page: 42,
+    question: null,
+    history: [silentActive, firstScan.record],
+    sessionActiveRecordId: silentActive.id,
+    matchedAnswer: answer42,
+  });
+  assert.equal(reloadedSilent.isNew, false);
+  assert.equal(reloadedSilent.record.id, silentActive.id);
+  assert.equal(reloadedSilent.record.isSilentQuestion, true);
+});
+

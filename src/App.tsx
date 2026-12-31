@@ -27,6 +27,7 @@ import {
   type FlipPlan,
 } from './utils/bookPhysics';
 import {
+  ACTIVE_RECORD_ID_SESSION_KEY,
   canResolveRecord,
   canShareQuestionInLink,
   computePatinaLevel,
@@ -37,9 +38,7 @@ import {
   MAX_HISTORY_RECORDS,
   parseSharedLinkParams,
   pickOracleAnswer,
-  saveHistoryToStorage,
-  saveUsageCountToStorage,
-  SHARED_PLACEHOLDER_QUESTION,
+  resolveSharedDeepLinkRecord,
   validateQuestion,
 } from './utils/oracle';
 import {
@@ -77,6 +76,11 @@ import {
   playPageFlipSound,
   playPaperBurnSound,
 } from './utils/sound';
+import {
+  hydrateHistoryStore,
+  syncHistoryRecords,
+  syncUsageCount,
+} from './utils/historyStorage';
 import { clearAllSiteLocalData } from './utils/storageReset';
 import { startPianoMusic, stopPianoMusic } from './utils/pianoMusic';
 import {
@@ -157,6 +161,7 @@ export default function App() {
     const savedHistory = loadHistoryFromStorage(window.localStorage);
     return loadUsageCountFromStorage(window.localStorage, savedHistory.length);
   });
+  const [isHistoryHydrated, setIsHistoryHydrated] = useState<boolean>(false);
   const patinaLevel = computePatinaLevel(usageCount);
   const [afterglow, setAfterglow] = useState<boolean>(false);
 
@@ -221,6 +226,9 @@ export default function App() {
 
   const deskStageRef = useRef<HTMLDivElement>(null);
   const suppressPersistRef = useRef(false);
+  const historyHydratedRef = useRef(false);
+  const [deepLinkChecked, setDeepLinkChecked] = useState(false);
+  const resetEpochRef = useRef(0);
   const resetRebirthTimerRef = useRef<number | null>(null);
   const [isResetDialogOpen, setIsResetDialogOpen] = useState(false);
   const [resetAnimState, setResetAnimState] = useState<'idle' | 'burning' | 'rebirth'>('idle');
@@ -465,19 +473,50 @@ export default function App() {
     announce('已关闭精简动效');
   }, [announce, dismissPerfNotice]);
 
+  // Hydrate reading history & usageCount from IndexedDB (migrating legacy localStorage losslessly)
   useEffect(() => {
-    if (suppressPersistRef.current) return;
-    saveHistoryToStorage(window.localStorage, history);
+    if (typeof window === 'undefined') {
+      historyHydratedRef.current = true;
+      setIsHistoryHydrated(true);
+      return;
+    }
+    const startEpoch = resetEpochRef.current;
+    let cancelled = false;
+    void hydrateHistoryStore()
+      .then((snapshot) => {
+        if (cancelled || startEpoch !== resetEpochRef.current) return;
+        historyHydratedRef.current = true;
+        setHistory(snapshot.records);
+        setUsageCount(snapshot.usageCount);
+        setIsHistoryHydrated(true);
+      })
+      .catch(() => {
+        if (cancelled || startEpoch !== resetEpochRef.current) return;
+        historyHydratedRef.current = true;
+        setIsHistoryHydrated(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!historyHydratedRef.current || suppressPersistRef.current) return;
+    void syncHistoryRecords(history);
   }, [history]);
 
   useEffect(() => {
-    if (suppressPersistRef.current) return;
-    saveUsageCountToStorage(window.localStorage, usageCount);
+    if (!historyHydratedRef.current || suppressPersistRef.current) return;
+    void syncUsageCount(usageCount);
   }, [usageCount]);
 
-  // Hydrate deep-linked ?page=<num>&q=<utf8-question> once on initial mount
+  // Hydrate deep-linked ?page=<num>&q=<utf8-question> once history finishes hydrating
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !isHistoryHydrated || deepLinkChecked) {
+      return;
+    }
+    setDeepLinkChecked(true);
+
     const { page: parsedPage, question: parsedQuestion } = parseSharedLinkParams(
       window.location.search,
     );
@@ -485,36 +524,55 @@ export default function App() {
     const matchedAnswer = ORACLE_ANSWERS.find((item) => item.page === parsedPage);
     if (!matchedAnswer) return;
 
-    const existing = parsedQuestion
-      ? history.find(
-          (item) =>
-            item.page === parsedPage &&
-            !item.isSilentQuestion &&
-            item.question.trim() === parsedQuestion,
-        )
-      : undefined;
+    let sessionActiveRecordId: string | null = null;
+    try {
+      sessionActiveRecordId = window.sessionStorage.getItem(ACTIVE_RECORD_ID_SESSION_KEY);
+    } catch {
+      sessionActiveRecordId = null;
+    }
 
-    const displayRecord =
-      existing ??
-      createReadingRecord(
-        matchedAnswer,
-        parsedQuestion ?? SHARED_PLACEHOLDER_QUESTION,
-        false,
-        Date.now(),
-        pickMatchingPlateIndex(matchedAnswer),
-      );
-    setCurrentRecord(displayRecord);
+    const resolved = resolveSharedDeepLinkRecord({
+      page: parsedPage,
+      question: parsedQuestion,
+      history,
+      sessionActiveRecordId,
+      matchedAnswer,
+      nowMs: Date.now(),
+      plateIndex: pickMatchingPlateIndex(matchedAnswer),
+    });
+
+    if (resolved.isNew) {
+      setHistory((prev) => {
+        if (prev.some((item) => item.id === resolved.record.id)) return prev;
+        return [resolved.record, ...prev].slice(0, MAX_HISTORY_RECORDS);
+      });
+      setUsageCount((prev) => prev + 1);
+    }
+
+    setCurrentRecord(resolved.record);
     setSpreadKind('answer');
     setVirtualPage(matchedAnswer.page);
     setFromPage(matchedAnswer.page);
     setToPage(matchedAnswer.page);
     setPhase('open');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [deepLinkChecked, history, isHistoryHydrated]);
 
-  // Keep ?page=<num> (and valid shared &q=) in sync gently when viewing an answer or closing the book
+  // Keep ?page=<num> (and valid shared &q=) + same-tab active record ID in sync once deep-link check completes
   useEffect(() => {
-    if (typeof window === 'undefined' || !window.history?.replaceState) return;
+    if (typeof window === 'undefined' || !isHistoryHydrated || !deepLinkChecked) {
+      return;
+    }
+    try {
+      if (phase === 'open' && currentRecord) {
+        window.sessionStorage.setItem(ACTIVE_RECORD_ID_SESSION_KEY, currentRecord.id);
+      } else if (phase === 'closed') {
+        window.sessionStorage.removeItem(ACTIVE_RECORD_ID_SESSION_KEY);
+      }
+    } catch {
+      // Ignore sessionStorage failures
+    }
+
+    if (!window.history?.replaceState) return;
     const url = new URL(window.location.href);
     if (phase === 'open' && spreadKind === 'answer' && currentRecord) {
       let changed = false;
@@ -540,7 +598,7 @@ export default function App() {
       url.searchParams.delete('q');
       window.history.replaceState(null, '', url.toString());
     }
-  }, [phase, spreadKind, currentRecord]);
+  }, [phase, spreadKind, currentRecord, isHistoryHydrated, deepLinkChecked]);
 
   useEffect(() => {
     if (suppressPersistRef.current) return;
@@ -824,12 +882,20 @@ export default function App() {
         item.id === id
           ? { ...item, note: cleaned, noteUpdatedAt: nextTimestamp }
           : item;
-      setHistory((prev) => prev.map(applyNote));
+      setHistory((prev) => {
+        if (prev.some((item) => item.id === id)) {
+          return prev.map(applyNote);
+        }
+        if (currentRecord?.id === id) {
+          return [applyNote(currentRecord), ...prev].slice(0, MAX_HISTORY_RECORDS);
+        }
+        return prev;
+      });
       setCurrentRecord((prev) => (prev ? applyNote(prev) : prev));
       setKeepsakeState((prev) => (prev ? { ...prev, record: applyNote(prev.record) } : prev));
       announce(cleaned ? '批注已保存' : '批注已清除');
     },
-    [announce],
+    [announce, currentRecord],
   );
 
   const handleToggleAllAudio = useCallback(() => {
@@ -900,17 +966,26 @@ export default function App() {
       playBookmarkSound(nextIsFavorite);
     }
 
-    setHistory((prev) =>
-      prev.map((item) =>
-        item.id === id ? { ...item, isFavorite: !item.isFavorite } : item,
-      ),
-    );
+    setHistory((prev) => {
+      if (prev.some((item) => item.id === id)) {
+        return prev.map((item) =>
+          item.id === id ? { ...item, isFavorite: nextIsFavorite } : item,
+        );
+      }
+      if (currentRecord?.id === id) {
+        return [{ ...currentRecord, isFavorite: nextIsFavorite }, ...prev].slice(
+          0,
+          MAX_HISTORY_RECORDS,
+        );
+      }
+      return prev;
+    });
     setCurrentRecord((prev) =>
-      prev && prev.id === id ? { ...prev, isFavorite: !prev.isFavorite } : prev,
+      prev && prev.id === id ? { ...prev, isFavorite: nextIsFavorite } : prev,
     );
     setKeepsakeState((prev) =>
       prev && prev.record.id === id
-        ? { ...prev, record: { ...prev.record, isFavorite: !prev.record.isFavorite } }
+        ? { ...prev, record: { ...prev.record, isFavorite: nextIsFavorite } }
         : prev,
     );
     announce(nextIsFavorite ? '已加上书签' : '已移出书签');
@@ -993,6 +1068,7 @@ export default function App() {
 
   const handleResetBurnFinished = useCallback(() => {
     suppressPersistRef.current = true;
+    resetEpochRef.current += 1;
     clearPhaseTimer();
 
     // Reset all in-memory state to brand-new initial defaults
