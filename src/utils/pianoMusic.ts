@@ -107,8 +107,18 @@ function triggerPianoNote(ctx: AudioContext, note: PianoNoteEvent, when: number)
   });
 
   filter.connect(noteGain);
-  noteGain.connect(master);
-  noteGain.connect(reverb);
+
+  if (typeof ctx.createStereoPanner === 'function') {
+    const panner = ctx.createStereoPanner();
+    const pan = Math.max(-0.36, Math.min(0.36, (note.midi - 62) / 42));
+    panner.pan.setValueAtTime(pan, when);
+    noteGain.connect(panner);
+    panner.connect(master);
+    panner.connect(reverb);
+  } else {
+    noteGain.connect(master);
+    noteGain.connect(reverb);
+  }
 }
 
 const LOOKAHEAD_SEC = 0.22;

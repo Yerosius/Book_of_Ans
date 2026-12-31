@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Download, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
+const PWA_CORNER_TEASER_SHOWN_KEY = 'book_of_answers_pwa_teaser_shown_v1';
+
 interface PWAInstallButtonProps {
   variant?: 'settings' | 'corner';
 }
@@ -9,9 +11,45 @@ interface PWAInstallButtonProps {
 export function PWAInstallButton({ variant = 'settings' }: PWAInstallButtonProps) {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
+  const [teaserExpanded, setTeaserExpanded] = useState(false);
+  const teaserAttemptedRef = useRef(false);
   const titleId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
+
+  const canShowInstall = !isInstalled && (isInstallable || isIOS);
+
+  // YouTube-style one-time teaser bubble at top-left: expand once on first eligible visit, then collapse smoothly into a compact icon
+  useEffect(() => {
+    if (variant !== 'corner' || !canShowInstall || teaserAttemptedRef.current) return;
+    teaserAttemptedRef.current = true;
+
+    let alreadyShown = false;
+    try {
+      alreadyShown = window.localStorage.getItem(PWA_CORNER_TEASER_SHOWN_KEY) === 'true';
+    } catch {
+      alreadyShown = false;
+    }
+    if (alreadyShown) return;
+
+    try {
+      window.localStorage.setItem(PWA_CORNER_TEASER_SHOWN_KEY, 'true');
+    } catch {
+      // Ignore storage errors in private browsing
+    }
+
+    const expandTimer = window.setTimeout(() => {
+      setTeaserExpanded(true);
+    }, 520);
+    const collapseTimer = window.setTimeout(() => {
+      setTeaserExpanded(false);
+    }, 4000);
+
+    return () => {
+      window.clearTimeout(expandTimer);
+      window.clearTimeout(collapseTimer);
+    };
+  }, [variant, canShowInstall]);
 
   useEffect(() => {
     if (!showIOSGuide) return;
@@ -27,11 +65,14 @@ export function PWAInstallButton({ variant = 'settings' }: PWAInstallButtonProps
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [showIOSGuide]);
 
-  if (isInstalled || (!isInstallable && !isIOS)) {
+  if (!canShowInstall) {
     return null;
   }
 
   const handleInstallClick = () => {
+    if (teaserExpanded) {
+      setTeaserExpanded(false);
+    }
     if (isInstallable) {
       void install();
     } else {
@@ -45,14 +86,27 @@ export function PWAInstallButton({ variant = 'settings' }: PWAInstallButtonProps
         <button
           ref={triggerRef}
           type="button"
+          data-testid="pwa-corner-btn"
+          data-teaser-expanded={teaserExpanded ? 'true' : 'false'}
           onClick={handleInstallClick}
           aria-label="安装离线版《答案之書》到主屏幕"
           title="安装离线版"
-          className="fixed top-3 right-3 z-30 inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-[#cfa86a]/30 bg-[#141d2c]/82 px-2.5 text-[11px] font-medium tracking-[0.1em] text-[#ecd8b1] shadow-[0_6px_18px_rgba(0,0,0,0.45)] backdrop-blur-sm transition-colors hover:border-[#cfa86a]/65 hover:bg-[#1a263a]/95 hover:text-[#faf1dd] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0cf8b] sm:top-4 sm:right-5 [@media(max-height:540px)]:top-2 [@media(max-height:540px)]:right-2.5 [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:px-2"
+          className={`fixed top-3 left-3 z-30 inline-flex h-8 min-w-[32px] cursor-pointer items-center justify-center overflow-hidden rounded-full border border-[#cfa86a]/30 bg-[#141d2c]/95 text-[11px] font-medium tracking-[0.1em] text-[#ecd8b1] shadow-[0_6px_18px_rgba(0,0,0,0.45)] transition-[padding,max-width,border-color,background-color,color] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-[#cfa86a]/65 hover:bg-[#1a263a] hover:text-[#faf1dd] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0cf8b] sm:top-4 sm:left-5 [@media(max-height:540px)]:top-2 [@media(max-height:540px)]:left-2.5 [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:min-w-[28px] ${
+            teaserExpanded
+              ? 'max-w-[140px] gap-1.5 px-3 [@media(max-height:540px)]:max-w-[100px] [@media(max-height:540px)]:px-2.5'
+              : 'max-w-[32px] gap-0 px-0 [@media(max-height:540px)]:max-w-[28px]'
+          }`}
         >
           <Download className="h-3.5 w-3.5 shrink-0 text-[#d7b982]" aria-hidden="true" />
-          <span className="[@media(max-height:540px)]:hidden">安装离线版</span>
-          <span className="hidden [@media(max-height:540px)]:inline">安装</span>
+          <span
+            aria-hidden={!teaserExpanded}
+            className={`whitespace-nowrap transition-[max-width,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              teaserExpanded ? 'max-w-[84px] opacity-100' : 'max-w-0 opacity-0'
+            }`}
+          >
+            <span className="[@media(max-height:540px)]:hidden">安装离线版</span>
+            <span className="hidden [@media(max-height:540px)]:inline">安装</span>
+          </span>
         </button>
       ) : (
         <div className="space-y-2 border-t border-[#231d17]/10 pt-4 dark:border-[#d7b982]/14 [@media(max-height:540px)]:pt-2.5">

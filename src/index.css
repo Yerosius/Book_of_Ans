@@ -226,6 +226,7 @@ body {
   color: #f0e9dd;
   font-family: var(--font-sans);
   overflow-x: hidden;
+  overscroll-behavior-y: none;
 }
 
 .font-oracle {
@@ -288,47 +289,60 @@ body {
 .desk-candle-wash {
   background:
     radial-gradient(
-      circle at 46% 46%,
+      circle closest-side at 48% 48%,
       rgba(255, 224, 152, 0.34) 0%,
-      rgba(244, 174, 82, 0.21) 14%,
-      rgba(216, 134, 52, 0.13) 30%,
-      rgba(148, 80, 28, 0.055) 48%,
-      rgba(36, 18, 8, 0) 70%
+      rgba(244, 174, 82, 0.21) 24%,
+      rgba(216, 134, 52, 0.13) 48%,
+      rgba(148, 80, 28, 0.055) 74%,
+      rgba(36, 18, 8, 0) 98%
     );
-  will-change: transform, opacity;
 }
 
 /* Directional warm candlelight sweep grazing diagonally across the desk toward bottom-right */
 .desk-candle-beam {
   background:
     radial-gradient(
-      ellipse 68% 42% at 22% 28%,
+      ellipse closest-side at 42% 44%,
       rgba(255, 214, 132, 0.2) 0%,
-      rgba(232, 152, 66, 0.1) 36%,
-      rgba(160, 86, 30, 0.03) 64%,
-      transparent 86%
+      rgba(232, 152, 66, 0.1) 42%,
+      rgba(160, 86, 30, 0.035) 72%,
+      transparent 98%
     );
-  will-change: transform, opacity;
 }
 
-/* 3D perspective stage for the centered antique leather tome */
+/* 3D perspective stage for the centered antique leather tome (flattened at rest to stop mobile pinch-zoom tile tearing) */
 .book-stage {
   perspective: 2200px;
   perspective-origin: 50% 48%;
 }
 
+.book-stage[data-phase="open"],
+.book-stage[data-phase="closed"] {
+  perspective: none;
+}
+
 .book-assembly {
   position: relative;
+  left: 0;
   transform-style: preserve-3d;
-  transition: transform var(--cover-duration) cubic-bezier(0.28, 0.08, 0.18, 1);
+  transition: left var(--cover-duration) cubic-bezier(0.28, 0.08, 0.18, 1);
+}
+
+.book-stage[data-phase="open"] .book-assembly,
+.book-stage[data-phase="closed"] .book-assembly {
+  transform-style: flat;
+}
+
+.book-stage[data-phase="closed"] .book-open-only {
+  visibility: hidden;
 }
 
 .book-assembly-closed {
-  transform: translateX(-25%);
+  left: calc(var(--book-frame-w) * -0.25);
 }
 
 .book-assembly-open {
-  transform: translateX(0%);
+  left: 0;
 }
 
 /* Sculpted outer leather board edge & contact shadows */
@@ -357,14 +371,12 @@ body {
     rgba(8, 4, 2, 0.24) 72%,
     rgba(8, 4, 2, 0) 98%
   );
-  transform: translate3d(
+  transform: translate(
       calc(var(--candle-shadow-dx, 14px) * 1.25),
-      calc(var(--candle-shadow-dy, 12px) * 1.25),
-      0
+      calc(var(--candle-shadow-dy, 12px) * 1.25)
     )
     scale(var(--candle-shadow-scale, 1));
   opacity: var(--candle-shadow-alpha, 0.84);
-  will-change: transform, opacity;
 }
 
 /* Tight dark contact ambient occlusion right where spine & board corners touch wood */
@@ -375,18 +387,21 @@ body {
     rgba(4, 2, 1, 0.62) 58%,
     rgba(4, 2, 1, 0) 98%
   );
-  transform: translate3d(
+  transform: translate(
     calc(var(--candle-shadow-dx, 14px) * 0.28),
-    calc(var(--candle-shadow-dy, 12px) * 0.28),
-    0
+    calc(var(--candle-shadow-dy, 12px) * 0.28)
   );
-  will-change: transform;
 }
 
 /* Curved cotton rag paper illusions (LIGHT mode archival ivory) */
+/* Patina yellowing uses a pure background wash instead of CSS filter: sepia() so pages never flatten into blurry/tearing GPU tiles when zoomed on mobile */
 .paper-page-left {
   background-color: #f6f1e4;
   background-image:
+    linear-gradient(
+      rgba(164, 118, 48, calc(var(--book-patina, 0) * 0.085)),
+      rgba(154, 108, 42, calc(var(--book-patina, 0) * 0.085))
+    ),
     linear-gradient(
       to right,
       rgba(176, 154, 122, 0.24) 0%,
@@ -396,7 +411,6 @@ body {
       rgba(54, 38, 22, 0.28) 100%
     ),
     radial-gradient(circle at 38% 28%, rgba(255, 252, 246, 0.72), transparent 62%);
-  filter: sepia(calc(var(--book-patina, 0) * 0.13));
   box-shadow:
     inset calc(var(--book-patina, 0) * 14px) 0 calc(var(--book-patina, 0) * 28px)
       rgba(96, 66, 28, calc(var(--book-patina, 0) * 0.16)),
@@ -408,6 +422,10 @@ body {
   background-color: #f6f1e4;
   background-image:
     linear-gradient(
+      rgba(164, 118, 48, calc(var(--book-patina, 0) * 0.085)),
+      rgba(154, 108, 42, calc(var(--book-patina, 0) * 0.085))
+    ),
+    linear-gradient(
       to left,
       rgba(176, 154, 122, 0.24) 0%,
       rgba(255, 252, 244, 0.62) 10%,
@@ -416,7 +434,6 @@ body {
       rgba(54, 38, 22, 0.28) 100%
     ),
     radial-gradient(circle at 62% 28%, rgba(255, 252, 246, 0.72), transparent 62%);
-  filter: sepia(calc(var(--book-patina, 0) * 0.13));
   box-shadow:
     inset calc(var(--book-patina, 0) * -14px) 0 calc(var(--book-patina, 0) * 28px)
       rgba(96, 66, 28, calc(var(--book-patina, 0) * 0.16)),
@@ -905,8 +922,9 @@ html[data-theme="burgundy"] .theme-dropdown-item[aria-checked="true"] {
 
 /* Short landscape phone adaptation (e.g. 667x375, 844x390) so the 2-page spread never clips */
 .book-frame-size {
+  --book-frame-w: min(90vw, 980px);
   height: min(78vh, 600px);
-  width: min(90vw, 980px);
+  width: var(--book-frame-w);
 }
 
 .book-page-pad {
@@ -936,6 +954,11 @@ html[data-theme="burgundy"] .theme-dropdown-item[aria-checked="true"] {
   transform: translateZ(4px);
 }
 
+.book-stage[data-phase="open"] .book-tabs-nav,
+.book-stage[data-phase="closed"] .book-tabs-nav {
+  transform: none;
+}
+
 .book-tabs-nav .ribbon-tab {
   width: 3.25rem;
   padding-left: 0.625rem;
@@ -960,7 +983,8 @@ html[data-theme="burgundy"] .theme-dropdown-item[aria-checked="true"] {
 
   /* Maximize effective reading area (~96vw per page) while locked to exact desktop hardcover ratio (980:600) */
   .book-frame-size {
-    width: min(192vw, 880px, calc(82dvh * 980 / 600));
+    --book-frame-w: min(192vw, 880px, calc(82dvh * 980 / 600));
+    width: var(--book-frame-w);
     aspect-ratio: 980 / 600;
     height: auto;
   }
@@ -981,19 +1005,66 @@ html[data-theme="burgundy"] .theme-dropdown-item[aria-checked="true"] {
     top: 0.5rem !important;
   }
 
-  /* Smooth camera dolly gliding horizontally across the stationary book */
+  /* Smooth camera dolly gliding horizontally across the stationary book without GPU transform layer promotion */
   .book-assembly {
     flex-shrink: 0;
-    transition: transform 560ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: left 560ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .book-stage[data-phase="opening"] .book-assembly,
+  .book-stage[data-phase="closing"] .book-assembly {
+    transition: left var(--cover-duration) cubic-bezier(0.28, 0.08, 0.18, 1);
+  }
+
+  /* Keep tall portrait walnut desk warmly lit instead of plunging bottom-right into pitch black */
+  .desk-ambient-halo {
+    background:
+      radial-gradient(
+        ellipse 118% 96% at 32% 28%,
+        rgba(58, 34, 14, 0.04) 0%,
+        rgba(20, 11, 5, 0.38) 64%,
+        rgba(7, 4, 2, 0.66) 100%
+      );
+  }
+
+  .desk-candle-wash {
+    top: -30%;
+    left: -32%;
+    width: 192%;
+    height: 162%;
+    background:
+      radial-gradient(
+        circle closest-side at 44% 42%,
+        rgba(255, 224, 152, 0.44) 0%,
+        rgba(244, 174, 82, 0.28) 28%,
+        rgba(216, 134, 52, 0.17) 54%,
+        rgba(148, 80, 28, 0.08) 78%,
+        rgba(36, 18, 8, 0) 98%
+      );
+  }
+
+  .desk-candle-beam {
+    top: -24%;
+    left: -22%;
+    width: 170%;
+    height: 158%;
+    background:
+      radial-gradient(
+        ellipse closest-side at 44% 46%,
+        rgba(255, 214, 132, 0.28) 0%,
+        rgba(232, 152, 66, 0.16) 44%,
+        rgba(160, 86, 30, 0.065) 74%,
+        transparent 98%
+      );
   }
 
   .book-assembly-closed,
   .book-camera-right {
-    transform: translate3d(-25%, 0, 0);
+    left: calc(var(--book-frame-w) * -0.25);
   }
 
   .book-camera-left {
-    transform: translate3d(25%, 0, 0);
+    left: calc(var(--book-frame-w) * 0.25);
   }
 
   /* Hide off-screen/mobile scrollbar thumb so it never peeks into the spine gutter */
@@ -1059,8 +1130,9 @@ html[data-theme="burgundy"] .theme-dropdown-item[aria-checked="true"] {
 
 @media (orientation: landscape) and (max-height: 540px) {
   .book-frame-size {
+    --book-frame-w: min(84vw, 760px);
     height: min(88vh, 450px);
-    width: min(84vw, 760px);
+    width: var(--book-frame-w);
   }
 
   .book-page-pad {
@@ -1306,16 +1378,17 @@ html[data-theme="burgundy"] .theme-dropdown-item[aria-checked="true"] {
   }
 }
 
-/* Synchronized clip-path for inner two-page content grid */
+/* Synchronized clip-path for inner two-page content grid (disabled at rest to avoid tiled offscreen RenderSurface) */
 .spread-clip-closed {
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
-  clip-path: inset(0 0 0 50%);
+  clip-path: none;
 }
 
 .spread-clip-open {
   opacity: 1;
-  clip-path: inset(0 0 0 0);
+  clip-path: none;
 }
 
 .spread-clip-opening {
@@ -1357,6 +1430,11 @@ html[data-theme="burgundy"] .theme-dropdown-item[aria-checked="true"] {
   transform-style: preserve-3d;
 }
 
+.book-stage[data-phase="open"] .book-front-cover-leaf,
+.book-stage[data-phase="closed"] .book-front-cover-leaf {
+  transform-style: flat;
+}
+
 .book-cover-face {
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
@@ -1368,6 +1446,14 @@ html[data-theme="burgundy"] .theme-dropdown-item[aria-checked="true"] {
   -webkit-backface-visibility: hidden;
 }
 
+.book-stage[data-phase="open"] .book-cover-face,
+.book-stage[data-phase="open"] .book-cover-inside,
+.book-stage[data-phase="closed"] .book-cover-face,
+.book-stage[data-phase="closed"] .book-cover-inside {
+  backface-visibility: visible;
+  -webkit-backface-visibility: visible;
+}
+
 /* Explicit 50%-midpoint opacity swap prevents mirrored front text bleed in Chromium */
 .cover-outer-closed {
   opacity: 1;
@@ -1375,6 +1461,7 @@ html[data-theme="burgundy"] .theme-dropdown-item[aria-checked="true"] {
 
 .cover-outer-open {
   opacity: 0;
+  visibility: hidden;
 }
 
 .cover-outer-opening {
@@ -1387,10 +1474,12 @@ html[data-theme="burgundy"] .theme-dropdown-item[aria-checked="true"] {
 
 .cover-inner-closed {
   opacity: 0;
+  visibility: hidden;
 }
 
 .cover-inner-open {
   opacity: 0;
+  visibility: hidden;
 }
 
 .cover-inner-opening {
@@ -1461,10 +1550,17 @@ html[data-theme="burgundy"] .theme-dropdown-item[aria-checked="true"] {
   opacity: 1;
 }
 
+.book-stage[data-phase="closed"] .book-cover-state-closed {
+  transform: none;
+  transform-style: flat;
+}
+
 .book-cover-state-open {
   transform: rotateY(-180deg) translateZ(-2px);
+  transform-style: flat;
   z-index: 0;
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
 }
 
@@ -1675,7 +1771,6 @@ html[data-theme="burgundy"] .theme-dropdown-item[aria-checked="true"] {
 .paper-scroll {
   touch-action: pan-y;
   overscroll-behavior-y: contain;
-  -webkit-overflow-scrolling: touch;
 }
 
 .paper-scroll::-webkit-scrollbar {
@@ -1738,8 +1833,10 @@ html[data-theme="burgundy"] .theme-dropdown-item[aria-checked="true"] {
 
 .spine-silk-ribbon-foreground-out {
   opacity: 0;
+  visibility: hidden;
+  filter: none;
+  clip-path: none;
   transform: translateX(-50%) scaleY(0);
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 9px), 0 100%);
   transition: opacity 260ms ease, transform 320ms cubic-bezier(0.4, 0, 0.6, 1);
 }
 
@@ -1814,9 +1911,24 @@ html[data-reduced-motion="reduce"] .book-table-penumbra,
 html[data-reduced-motion="reduce"] .book-table-contact,
 html[data-reduced-motion="reduce"] .desk-candle-wash,
 html[data-reduced-motion="reduce"] .desk-candle-beam,
-html[data-reduced-motion="reduce"] .theme-dropdown-panel {
+html[data-reduced-motion="reduce"] .theme-dropdown-panel,
+html[data-reduced-motion="reduce"] .audio-note-spinning {
   animation: none !important;
   transition: none !important;
+}
+
+@keyframes audio-note-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.audio-note-spinning {
+  animation: audio-note-spin 5.5s linear infinite;
+  transform-origin: center;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1846,7 +1958,8 @@ html[data-reduced-motion="reduce"] .theme-dropdown-panel {
   html:not([data-reduced-motion="no-preference"]) .ribbon-tab,
   html:not([data-reduced-motion="no-preference"]) .spread-ink-hidden section > *,
   html:not([data-reduced-motion="no-preference"]) .spread-ink-visible section > *,
-  html:not([data-reduced-motion="no-preference"]) .theme-dropdown-panel {
+  html:not([data-reduced-motion="no-preference"]) .theme-dropdown-panel,
+  html:not([data-reduced-motion="no-preference"]) .audio-note-spinning {
     animation: none !important;
     transition: none !important;
   }

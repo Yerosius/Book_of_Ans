@@ -1,5 +1,16 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Check, ChevronDown, Monitor, Moon, Music, Sun, Volume2, VolumeX } from 'lucide-react';
+import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
+import {
+  Check,
+  ChevronDown,
+  Download,
+  Monitor,
+  Moon,
+  Music,
+  Sun,
+  Upload,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import { ORACLE_ANSWERS } from '../data/answers';
 import { OMEN_CATALOG_GROUPS } from '../data/omenCatalog';
 import type {
@@ -29,6 +40,9 @@ interface BookAboutSpreadProps {
   onChangeTheme: (pref: ThemePreference) => void;
   onSelectThemePalette: (themeId: BookThemeId) => void;
   onToggleReducedMotion: () => void;
+  recordCount?: number;
+  onExportBackup?: () => { ok: boolean; message: string };
+  onImportBackup?: (file: File) => Promise<{ ok: boolean; message: string }>;
 }
 
 const THEME_OPTIONS: Array<{ id: ThemePreference; label: string; Icon: typeof Monitor }> = [
@@ -56,17 +70,61 @@ export function BookAboutSpread({
   onChangeTheme,
   onSelectThemePalette,
   onToggleReducedMotion,
+  recordCount = 0,
+  onExportBackup,
+  onImportBackup,
 }: BookAboutSpreadProps) {
   const [leftTab, setLeftTab] = useState<'colophon' | 'catalog'>('colophon');
   const [openMenu, setOpenMenu] = useState<OpenThemeMenu>(null);
+  const [backupStatus, setBackupStatus] = useState<{ ok: boolean; message: string } | null>(null);
+  const [isImportingBackup, setIsImportingBackup] = useState(false);
   const themeGroupRef = useRef<HTMLDivElement>(null);
   const lightTriggerRef = useRef<HTMLButtonElement>(null);
   const darkTriggerRef = useRef<HTMLButtonElement>(null);
   const lightMenuRef = useRef<HTMLDivElement>(null);
   const darkMenuRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const backupStatusTimerRef = useRef<number | null>(null);
 
   const lightTheme = BOOK_THEME_MAP[lightThemeId];
   const darkTheme = BOOK_THEME_MAP[darkThemeId];
+
+  useEffect(() => {
+    return () => {
+      if (backupStatusTimerRef.current !== null) {
+        window.clearTimeout(backupStatusTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showBackupStatus = (status: { ok: boolean; message: string }) => {
+    setBackupStatus(status);
+    if (backupStatusTimerRef.current !== null) {
+      window.clearTimeout(backupStatusTimerRef.current);
+    }
+    backupStatusTimerRef.current = window.setTimeout(() => {
+      backupStatusTimerRef.current = null;
+      setBackupStatus(null);
+    }, 4500);
+  };
+
+  const handleExportClick = () => {
+    if (!onExportBackup) return;
+    showBackupStatus(onExportBackup());
+  };
+
+  const handleImportFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !onImportBackup) return;
+    setIsImportingBackup(true);
+    try {
+      const result = await onImportBackup(file);
+      showBackupStatus(result);
+    } finally {
+      setIsImportingBackup(false);
+    }
+  };
 
   useEffect(() => {
     if (!openMenu) return;
@@ -208,7 +266,7 @@ export function BookAboutSpread({
       {/* LEFT PAGE: Colophon / Pure-taxonomy Omen Catalog */}
       <section
         aria-label="关于左页"
-        className="paper-page-left book-page-pad flex h-full min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-l-[12px] text-[#231d17] dark:text-[#ece6d9]"
+        className="paper-page-left book-page-pad flex h-full min-h-0 flex-1 flex-col justify-between overflow-clip rounded-l-[12px] text-[#231d17] dark:text-[#ece6d9]"
       >
         <div className="book-bar-top flex shrink-0 items-center justify-between border-b border-[#231d17]/10 text-xs text-[#5c5043] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
           <span className="tracking-widest">
@@ -264,7 +322,11 @@ export function BookAboutSpread({
               <div className="space-y-1.5 border-t border-[#231d17]/10 pt-2 text-[11.5px] leading-[1.58] text-[#5c5043] dark:border-[#d7b982]/14 dark:text-[#98a2b4] [@media(max-height:540px)]:space-y-1 [@media(max-height:540px)]:pt-1.5 [@media(max-height:540px)]:text-[11px]">
                 <p>
                   <span className="font-medium text-[#3a332a] dark:text-[#cfd5e0]">著作权：</span>
-                  原著《解答之書》（The Book of Answers）著作权归原作者卡罗尔·博尔特（Carol Bolt）及原出版方所有。本页内容仅作个人研习与灵感启发，不构成医疗、法律或财务建议。
+                  原著《解答之書》（The Book of Answers）著作权归原作者卡罗尔·博尔特（Carol Bolt）及原出版方所有。本页内容仅作个人研习与灵感启发，禁止用于任何商业用途。
+                </p>
+                <p>
+                  <span className="font-medium text-[#3a332a] dark:text-[#cfd5e0]">免责声明：</span>
+                  本书内容为随机抽取，仅供参考，不构成医疗、心理、法律、财务或其他任何专业建议；如遇重要抉择或困扰，请咨询相关领域专业人士。
                 </p>
                 <p>
                   <span className="font-medium text-[#3a332a] dark:text-[#cfd5e0]">隐私政策：</span>
@@ -355,7 +417,7 @@ export function BookAboutSpread({
       {/* RIGHT PAGE: Reading Preferences (Theme, Flip Sound, Background Music) */}
       <section
         aria-label="设置右页"
-        className="paper-page-right book-page-pad flex h-full min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-r-[12px] text-[#231d17] dark:text-[#ece6d9]"
+        className="paper-page-right book-page-pad flex h-full min-h-0 flex-1 flex-col justify-between overflow-clip rounded-r-[12px] text-[#231d17] dark:text-[#ece6d9]"
       >
         <div className="book-bar-top flex shrink-0 items-center justify-between border-b border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
           <span className="tracking-widest">阅读设置</span>
@@ -489,7 +551,7 @@ export function BookAboutSpread({
           </div>
 
           {/* Eco & motion options */}
-          <div className="space-y-2.5 [@media(max-height:540px)]:space-y-1.5">
+          <div className="space-y-2.5 border-b border-[#231d17]/10 pb-4 dark:border-[#d7b982]/14 [@media(max-height:540px)]:space-y-1.5 [@media(max-height:540px)]:pb-2.5">
             <p className="text-sm font-medium text-[#231d17] dark:text-[#f2ede2] [@media(max-height:540px)]:text-xs">
               动效与节能
             </p>
@@ -528,6 +590,68 @@ export function BookAboutSpread({
               </button>
             </div>
           </div>
+
+          {/* Local JSON backup & restore */}
+          {onExportBackup || onImportBackup ? (
+            <div className="space-y-2.5 [@media(max-height:540px)]:space-y-1.5">
+              <div className="flex items-baseline justify-between gap-2">
+                <p className="text-sm font-medium text-[#231d17] dark:text-[#f2ede2] [@media(max-height:540px)]:text-xs">
+                  记录备份
+                </p>
+                <span className="text-[11px] tabular-nums text-[#7c7060] dark:text-[#98a2b4] [@media(max-height:540px)]:text-[10px]">
+                  {recordCount > 0 ? `共 ${toChineseUppercaseNumber(recordCount)} 则` : '暂无记录'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  data-testid="backup-export-btn"
+                  onClick={handleExportClick}
+                  className="flex min-h-[38px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#8d6833]/24 bg-[#fbf7ee]/65 px-3 py-1.5 text-xs font-medium text-[#5a4b38] transition-colors hover:border-[#8d6833]/55 hover:bg-[#f2e8d4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:border-[#d7b982]/22 dark:bg-transparent dark:text-[#c5cddb] dark:hover:border-[#d7b982]/55 dark:hover:bg-[#d7b982]/10 dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:min-h-[30px] [@media(max-height:540px)]:py-1 [@media(max-height:540px)]:text-[11px]"
+                >
+                  <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>导出备份</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="backup-import-btn"
+                  disabled={isImportingBackup}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="flex min-h-[38px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#8d6833]/24 bg-[#fbf7ee]/65 px-3 py-1.5 text-xs font-medium text-[#5a4b38] transition-colors hover:border-[#8d6833]/55 hover:bg-[#f2e8d4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:cursor-not-allowed disabled:opacity-55 dark:border-[#d7b982]/22 dark:bg-transparent dark:text-[#c5cddb] dark:hover:border-[#d7b982]/55 dark:hover:bg-[#d7b982]/10 dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:min-h-[30px] [@media(max-height:540px)]:py-1 [@media(max-height:540px)]:text-[11px]"
+                >
+                  <Upload className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{isImportingBackup ? '导入中…' : '导入备份'}</span>
+                </button>
+              </div>
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".json,application/json"
+                data-testid="backup-file-input"
+                onChange={handleImportFileChange}
+                className="sr-only"
+                aria-label="选择备份 JSON 文件"
+              />
+
+              {backupStatus ? (
+                <p
+                  role="status"
+                  aria-live="polite"
+                  data-testid="backup-status"
+                  className={`text-[11px] leading-snug ${
+                    backupStatus.ok
+                      ? 'text-[#31633d] dark:text-[#86c796]'
+                      : 'text-[#8b3827] dark:text-[#f2aa9a]'
+                  }`}
+                >
+                  {backupStatus.message}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
 
           <PWAInstallButton />
           </div>

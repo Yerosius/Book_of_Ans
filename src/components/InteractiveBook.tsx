@@ -13,6 +13,7 @@ import type {
   BookThemeId,
   ChapterId,
   DarkThemeId,
+  KeepsakeShareMode,
   LightThemeId,
   ReadingRecord,
   ReducedMotionPreference,
@@ -24,6 +25,7 @@ import {
   computeBookGeometry,
   computeIntermediatePages,
   computeReadingProgressPercent,
+  COVER_ANIM_MS,
   LEAF_ANIM_MS,
   type FlipPlan,
 } from '../utils/bookPhysics';
@@ -104,7 +106,7 @@ interface InteractiveBookProps {
   onDrawFromChapter: (chapterId: ChapterId | null) => void;
   onReopenRecord: (record: ReadingRecord) => void;
   onToggleFavorite: (id: string) => void;
-  onOpenKeepsake: (record: ReadingRecord) => void;
+  onOpenKeepsake: (record: ReadingRecord, mode?: KeepsakeShareMode) => void;
   onDeleteRecord: (id: string) => void;
   onClearAllHistory: () => void;
   onToggleSound: () => void;
@@ -112,6 +114,8 @@ interface InteractiveBookProps {
   onChangeTheme: (pref: ThemePreference) => void;
   onSelectThemePalette: (themeId: BookThemeId) => void;
   onToggleReducedMotion: () => void;
+  onExportBackup?: () => { ok: boolean; message: string };
+  onImportBackup?: (file: File) => Promise<{ ok: boolean; message: string }>;
 }
 
 function PlateFallbackOrnament() {
@@ -503,6 +507,8 @@ export function InteractiveBook({
   reducedMotionPreference,
   onSelectThemePalette,
   onToggleReducedMotion,
+  onExportBackup,
+  onImportBackup,
 }: InteractiveBookProps) {
   const [coverImgError, setCoverImgError] = useState(false);
   const [plateImgErrors, setPlateImgErrors] = useState<Record<string, boolean>>({});
@@ -555,12 +561,12 @@ export function InteractiveBook({
     return () => window.clearTimeout(timer);
   }, [showRotateHint]);
 
-  // Camera rules in portrait mode:
+  // Camera rules in portrait mode (useLayoutEffect ensures cover -> left-page pan starts on the very first frame):
   // - Closed / closing -> cover ('right')
   // - Opening straight from cover -> 'right' for answers, 'left' for index/history/about
   // - Already open + drawing a brand-new answer -> 'right'
   // - Switching across tabs while open -> NEVER move the camera (stay on current half-page)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const prevPhase = prevPhaseRef.current;
     const prevRecordId = prevRecordIdRef.current;
     prevPhaseRef.current = phase;
@@ -596,7 +602,7 @@ export function InteractiveBook({
   }, [isPortraitPhone, phase, spreadKind, currentRecord?.id]);
 
   // Track active portrait camera dolly motion so new ink waits until the pan settles
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!isPortraitPhone) {
       prevCameraSideRef.current = cameraSide;
       setIsCameraMoving(false);
@@ -616,12 +622,13 @@ export function InteractiveBook({
       return;
     }
 
+    const durationMs = phase === 'opening' || phase === 'closing' ? COVER_ANIM_MS : 560;
     setIsCameraMoving(true);
     cameraMoveTimerRef.current = window.setTimeout(() => {
       cameraMoveTimerRef.current = null;
       setIsCameraMoving(false);
-    }, 560);
-  }, [isPortraitPhone, cameraSide]);
+    }, durationMs);
+  }, [isPortraitPhone, cameraSide, phase]);
 
   // Swap visible spread at the midpoint of a page turn so text never flashes in before the leaves cross
   useEffect(() => {
@@ -676,9 +683,7 @@ export function InteractiveBook({
     (isTurning && spreadKind === 'answer') ||
     (isPendingAnswerReveal && spreadKind === 'answer');
   const isMaskingUtilityInk =
-    (phase === 'turning' && (spreadKind !== displaySpreadKind || displaySpreadKind !== 'answer')) ||
-    (phase === 'opening' && displaySpreadKind !== 'answer' && isCameraMoving) ||
-    (isPortraitPhone && displaySpreadKind !== 'answer' && isCameraMoving && isPendingAnswerReveal);
+    phase === 'turning' && spreadKind !== displaySpreadKind;
   const chapter = currentRecord ? CHAPTER_MAP[currentRecord.chapterId] : null;
   const activeChapterScope = selectedChapter ? CHAPTER_MAP[selectedChapter] : null;
   const plateAsset = resolvePlateAsset(
@@ -822,6 +827,9 @@ export function InteractiveBook({
           onChangeTheme={onChangeTheme}
           onSelectThemePalette={onSelectThemePalette}
           onToggleReducedMotion={onToggleReducedMotion}
+          recordCount={history.length}
+          onExportBackup={onExportBackup}
+          onImportBackup={onImportBackup}
         />
       );
     }
@@ -831,7 +839,7 @@ export function InteractiveBook({
         {/* LEFT PAGE: Question folio & copperplate cameo with "再问一题" directly beneath question */}
         <section
           aria-label="提问之页"
-          className="paper-page-left book-page-pad flex h-full min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-l-[12px] text-[#231d17] dark:text-[#ece6d9]"
+          className="paper-page-left book-page-pad flex h-full min-h-0 flex-1 flex-col justify-between overflow-clip rounded-l-[12px] text-[#231d17] dark:text-[#ece6d9]"
         >
           <div className="book-bar-top flex shrink-0 items-center justify-between gap-2 border-b border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
             <span className="truncate tracking-wider">
@@ -885,17 +893,17 @@ export function InteractiveBook({
                 </p>
                 <p className="font-oracle text-lg text-[#3a3128] dark:text-[#e6e0d2] [@media(max-height:540px)]:text-sm">
                   {currentRecord?.isSilentQuestion
-                    ? '心中默念之问'
+                    ? '静默之问'
                     : currentRecord?.question || '心中所问'}
                 </p>
               </div>
             ) : currentRecord ? (
               <div className="reveal-ink flex max-w-xs flex-col items-center space-y-2.5 [@media(max-height:540px)]:space-y-1.5">
                 <p className="text-xs tracking-widest text-[#7c6f60] dark:text-[#8f99ab]">
-                  {currentRecord.isSilentQuestion ? '心中默念' : '所问'}
+                  所问
                 </p>
                 <p className="font-oracle text-balance text-lg leading-relaxed text-[#2a231c] dark:text-[#f2ede2] [@media(max-height:540px)]:text-sm [@media(max-height:540px)]:leading-snug">
-                  {currentRecord.question}
+                  {currentRecord.isSilentQuestion ? '静默之问' : currentRecord.question}
                 </p>
                 <p
                   data-testid="plate-title"
@@ -951,7 +959,7 @@ export function InteractiveBook({
         <section
           aria-label="答案之页"
           aria-live="polite"
-          className="paper-page-right book-page-pad flex h-full min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-r-[12px] text-[#231d17] dark:text-[#ece6d9]"
+          className="paper-page-right book-page-pad flex h-full min-h-0 flex-1 flex-col justify-between overflow-clip rounded-r-[12px] text-[#231d17] dark:text-[#ece6d9]"
         >
           <div className="book-bar-top flex shrink-0 items-center justify-between border-b border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
             <span className="tracking-wider">
@@ -1091,6 +1099,15 @@ export function InteractiveBook({
             </div>
           </div>
 
+          {currentRecord && !isTurningAnswer ? (
+            <p
+              data-testid="answer-disclaimer"
+              className="mb-1.5 shrink-0 text-balance text-center text-[10px] leading-snug tracking-[0.02em] text-[#7c7060]/78 dark:text-[#8993a6]/78 [@media(max-height:540px)]:mb-0.5 [@media(max-height:540px)]:text-[9px]"
+            >
+              仅供参考，不构成建议；如需帮助请咨询相关领域专业人士
+            </p>
+          ) : null}
+
           <div
             data-testid="answer-footer-right"
             className="book-bar-bottom flex shrink-0 items-center justify-between gap-2 border-t border-[#231d17]/10 dark:border-[#d7b982]/14"
@@ -1193,7 +1210,7 @@ export function InteractiveBook({
         {/* LEFT desk contact AO + soft diagonal walnut-table penumbra (reveals smoothly with left board) */}
         <div
           aria-hidden="true"
-          className={`book-open-only pointer-events-none absolute -top-10 right-[48%] -bottom-24 -left-16 z-0 transition-opacity duration-300 ${leftBoardStateClass}`}
+          className={`book-open-only book-shadow-host pointer-events-none absolute -top-10 right-[48%] -bottom-24 -left-16 z-0 transition-opacity duration-300 ${leftBoardStateClass}`}
         >
           <div className="book-table-penumbra absolute inset-0" />
           <div className="book-table-contact absolute top-8 right-0 bottom-16 left-12" />
@@ -1202,7 +1219,7 @@ export function InteractiveBook({
         {/* RIGHT / CLOSED-BOOK desk contact AO + soft diagonal walnut-table penumbra */}
         <div
           aria-hidden="true"
-          className="book-cover-desk-shadow pointer-events-none absolute -top-10 -right-28 -bottom-24 left-[42%] z-0"
+          className="book-cover-desk-shadow book-shadow-host pointer-events-none absolute -top-10 -right-28 -bottom-24 left-[42%] z-0"
         >
           <div className="book-table-penumbra absolute inset-0" />
           <div className="book-table-contact absolute top-8 right-20 bottom-16 left-4" />
@@ -1261,7 +1278,7 @@ export function InteractiveBook({
         <div
           inert={isClosedVisual}
           aria-hidden={isClosedVisual || undefined}
-          className={`book-open-only book-spread-inset absolute inset-3 z-20 overflow-hidden rounded-[12px] ${spreadClipClass}`}
+          className={`book-open-only book-spread-inset absolute inset-3 z-20 overflow-clip rounded-[12px] ${spreadClipClass}`}
         >
           <div
             aria-hidden="true"
@@ -1478,7 +1495,7 @@ export function InteractiveBook({
             <div
               role="group"
               aria-label="镜头切换左右书页"
-              className="mt-3 inline-flex items-center gap-0.5 rounded-full border border-[#d7b982]/26 bg-[#121a28]/78 p-0.5 text-[10.5px] shadow-[0_4px_12px_rgba(0,0,0,0.38)] backdrop-blur-sm"
+              className="mt-3 inline-flex items-center gap-0.5 rounded-full border border-[#d7b982]/26 bg-[#121a28]/95 p-0.5 text-[10.5px] shadow-[0_4px_12px_rgba(0,0,0,0.38)]"
             >
               {(
                 [

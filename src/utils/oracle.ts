@@ -238,7 +238,7 @@ export function createReadingRecord(
 ): ReadingRecord {
   return {
     id: `${timestamp}-${answer.id}-${Math.floor(Math.random() * 10000)}`,
-    question: isSilentQuestion ? '心中默念之问' : question.trim(),
+    question: isSilentQuestion ? '静默之问' : question.trim(),
     isSilentQuestion,
     answerId: answer.id,
     page: answer.page,
@@ -431,7 +431,7 @@ export function buildPageShareUrl(baseHref: string, page: number): string {
 
 export function buildShareText(record: ReadingRecord): string {
   const qLine = record.isSilentQuestion
-    ? '所问：心中默念之问'
+    ? '所问：静默之问'
     : `所问：${record.question}`;
   const lines = [
     '《答案之書》',
@@ -451,6 +451,55 @@ export function buildShareText(record: ReadingRecord): string {
   );
   return lines.join('\n');
 }
+
+/**
+ * Returns all records sharing the exact same explicit question as `anchor`,
+ * ordered chronologically from earliest to latest.
+ */
+export function getSameQuestionSeries(
+  records: ReadingRecord[],
+  anchor: ReadingRecord,
+): ReadingRecord[] {
+  const questionKey = anchor.isSilentQuestion ? '' : anchor.question.trim();
+  if (!questionKey || questionKey === '同阅此页') {
+    return [anchor];
+  }
+  const matched = records.filter(
+    (item) => !item.isSilentQuestion && item.question.trim() === questionKey,
+  );
+  if (!matched.some((item) => item.id === anchor.id)) {
+    matched.push(anchor);
+  }
+  return [...matched].sort((a, b) => a.createdAt - b.createdAt);
+}
+
+export function buildTimelineShareText(
+  series: ReadingRecord[],
+  options: { hideQuestion?: boolean; hideTime?: boolean } = {},
+): string {
+  if (series.length === 0) return '';
+  const { hideQuestion = false, hideTime = false } = options;
+  const first = series[0];
+  const lines = ['《答案之書 · 同问时间线》'];
+  if (!hideQuestion && !first.isSilentQuestion && first.question.trim()) {
+    lines.push(`所问：${first.question.trim()}`);
+  }
+  lines.push(`共 ${toChineseUppercaseNumber(series.length)} 次回响：`, '');
+
+  series.forEach((rec, idx) => {
+    const metaParts = [formatRecordPageLabel(rec), rec.keyword];
+    if (!hideTime) {
+      metaParts.push(formatChineseDate(rec.createdAt));
+    }
+    lines.push(`${idx + 1}. 「${rec.answer}」（${metaParts.join(' · ')}）`);
+    if (rec.note) {
+      lines.push(`   注：${rec.note}`);
+    }
+  });
+
+  return lines.join('\n');
+}
+
 
 export function loadHistoryFromStorage(storage: Pick<Storage, 'getItem'>): ReadingRecord[] {
   try {

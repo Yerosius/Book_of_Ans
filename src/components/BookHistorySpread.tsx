@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { CHAPTER_MAP } from '../data/answers';
-import type { ReadingRecord } from '../types/oracle';
+import type { KeepsakeShareMode, ReadingRecord } from '../types/oracle';
 import {
   captureElementToCanvas,
   type CapturedPageSnapshot,
@@ -49,7 +49,7 @@ interface BookHistorySpreadProps {
   onReopen: (record: ReadingRecord) => void;
   onToggleFavorite: (id: string) => void;
   onUpdateNote?: (id: string, note: string) => void;
-  onOpenKeepsake?: (record: ReadingRecord) => void;
+  onOpenKeepsake?: (record: ReadingRecord, mode?: KeepsakeShareMode) => void;
   onDelete: (id: string) => void;
   onClearAll: () => void;
   onFocusDetail?: () => void;
@@ -246,7 +246,7 @@ export function BookHistorySpread({
         aria-hidden="true"
       />
       <p className="text-balance text-sm text-[#4a4138] dark:text-[#c7cfdc] [@media(max-height:540px)]:text-xs">
-        {record.isSilentQuestion ? '心中默念之问' : record.question}
+        {record.isSilentQuestion ? '静默之问' : record.question}
       </p>
       <p className="mt-1.5 text-xs text-[#7b7063] dark:text-[#8993a6] [@media(max-height:540px)]:text-[11px]">
         {record.keyword} · {record.omen}
@@ -322,7 +322,7 @@ export function BookHistorySpread({
       <section
         ref={leftPageRef}
         aria-label="记录左页"
-        className="paper-page-left book-page-pad relative flex h-full min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-l-[12px] text-[#231d17] dark:text-[#ece6d9]"
+        className="paper-page-left book-page-pad relative flex h-full min-h-0 flex-1 flex-col justify-between overflow-clip rounded-l-[12px] text-[#231d17] dark:text-[#ece6d9]"
       >
         <div className="book-bar-top flex shrink-0 items-center justify-between border-b border-[#231d17]/10 text-xs text-[#5c5043] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
           <span className="tracking-widest">问卜记录</span>
@@ -480,7 +480,7 @@ export function BookHistorySpread({
                           {rec.answer}
                         </p>
                         <p className="truncate text-[11px] text-[#5c5043] dark:text-[#98a2b4]">
-                          {rec.isSilentQuestion ? '心中默念' : rec.question}
+                          {rec.isSilentQuestion ? '静默之问' : rec.question}
                         </p>
                       </div>
                       <div className="flex shrink-0 items-center gap-1.5 text-[11px] tabular-nums text-[#735222] dark:text-[#d7b982]">
@@ -581,7 +581,7 @@ export function BookHistorySpread({
           // Swipe up -> next (older) record; swipe down -> previous (newer) record
           handleSelectRelative(dy < 0 ? 1 : -1);
         }}
-        className="paper-page-right book-page-pad relative flex h-full min-h-0 flex-1 flex-col justify-between overflow-hidden overscroll-y-contain rounded-r-[12px] text-[#231d17] dark:text-[#ece6d9]"
+        className="paper-page-right book-page-pad relative flex h-full min-h-0 flex-1 flex-col justify-between overflow-clip overscroll-y-contain rounded-r-[12px] text-[#231d17] dark:text-[#ece6d9]"
       >
         {/* Restrained concentric astrolabe + faint copperplate watermark when viewing an active record */}
         {activeRecord ? (
@@ -704,6 +704,15 @@ export function BookHistorySpread({
           </div>
         ) : null}
 
+        {activeRecord ? (
+          <p
+            data-testid="history-disclaimer"
+            className="relative z-10 mb-1.5 shrink-0 text-balance text-center text-[10px] leading-snug tracking-[0.02em] text-[#7c7060]/78 dark:text-[#8993a6]/78 [@media(max-height:540px)]:mb-0.5 [@media(max-height:540px)]:text-[9px]"
+          >
+            仅供参考，不构成建议；如需帮助请咨询相关领域专业人士
+          </p>
+        ) : null}
+
         <div className="book-bar-bottom relative z-10 flex shrink-0 items-center justify-between gap-2 border-t border-[#231d17]/10 text-xs text-[#7b7164] dark:border-[#d7b982]/14 dark:text-[#8993a6]">
           {activeRecord ? (
             <div className="flex items-center gap-0.5 sm:gap-1">
@@ -755,9 +764,10 @@ export function BookHistorySpread({
               {onOpenKeepsake ? (
                 <button
                   type="button"
+                  data-testid="history-share-btn"
                   onClick={() => onOpenKeepsake(activeRecord)}
-                  aria-label="分享此页"
-                  title="分享此页"
+                  aria-label={sameQuestionTotalCount > 1 ? '分享此页或同问时间线' : '分享此页'}
+                  title={sameQuestionTotalCount > 1 ? '分享此页 / 同问时间线' : '分享此页'}
                   className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[#615547] transition-colors hover:bg-[#231d17]/8 hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#9ea7b8] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
                 >
                   <Share2 className="h-[15.5px] w-[15.5px] [@media(max-height:540px)]:h-[13.5px] [@media(max-height:540px)]:w-[13.5px]" aria-hidden="true" />

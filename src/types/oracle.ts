@@ -49,3 +49,5 @@ export type LightThemeId = 'ivory' | 'celadon';
 export type DarkThemeId = 'midnight' | 'slate' | 'burgundy';
 export type ThemePreference = 'auto' | 'light' | 'dark';
 export type ReducedMotionPreference = 'auto' | 'reduce' | 'no-preference';
+export type KeepsakeShareMode = 'single' | 'timeline';
+

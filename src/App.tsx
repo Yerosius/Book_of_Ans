@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
 import { CandleLighting } from './components/CandleLighting';
+import { CornerAudioButton } from './components/CornerAudioButton';
 import { InteractiveBook } from './components/InteractiveBook';
 import { KeepsakeDialog } from './components/KeepsakeDialog';
 import { PWAInstallButton } from './components/PWAInstallButton';
@@ -10,6 +11,7 @@ import type {
   BookThemeId,
   ChapterId,
   DarkThemeId,
+  KeepsakeShareMode,
   LightThemeId,
   ReadingRecord,
   ReducedMotionPreference,
@@ -25,6 +27,7 @@ import {
 import {
   buildPageShareUrl,
   buildShareText,
+  buildTimelineShareText,
   computePatinaLevel,
   createReadingRecord,
   loadHistoryFromStorage,
@@ -35,6 +38,13 @@ import {
   saveUsageCountToStorage,
   validateQuestion,
 } from './utils/oracle';
+import {
+  buildBackupFilename,
+  MAX_BACKUP_FILE_BYTES,
+  mergeReadingRecords,
+  parseAndValidateBackup,
+  serializeBackup,
+} from './utils/backup';
 import {
   detectStaticPerformanceReason,
   getPerformanceAutoNoticeMessage,
@@ -90,7 +100,10 @@ export default function App() {
   const [currentRecord, setCurrentRecord] = useState<ReadingRecord | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
-  const [keepsakeRecord, setKeepsakeRecord] = useState<ReadingRecord | null>(null);
+  const [keepsakeState, setKeepsakeState] = useState<{
+    record: ReadingRecord;
+    mode: KeepsakeShareMode;
+  } | null>(null);
   const [srAnnouncement, setSrAnnouncement] = useState<string>('');
 
   const announce = useCallback((message: string) => {
@@ -173,9 +186,47 @@ export default function App() {
       : resolveReducedMotion(reducedMotionPreference, systemReducedMotion);
 
   const deskStageRef = useRef<HTMLDivElement>(null);
+  const [deskBackdropSrc, setDeskBackdropSrc] = useState<string>(DESK_BACKDROP_SRC);
+  const [isDeskBackdropBaked, setIsDeskBackdropBaked] = useState<boolean>(false);
   const phaseTimerRef = useRef<number | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const linkCopyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let cancelled = false;
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      if (cancelled) return;
+      try {
+        const w = 144;
+        const h = 96;
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        const iw = img.naturalWidth || img.width;
+        const ih = img.naturalHeight || img.height;
+        if (!iw || !ih) return;
+        ctx.drawImage(img, iw * 0.03, ih * 0.03, iw * 0.94, ih * 0.94, 0, 0, w, h);
+        const baked = canvas.toDataURL('image/jpeg', 0.84);
+        canvas.width = 0;
+        canvas.height = 0;
+        if (!cancelled && baked.startsWith('data:image/')) {
+          setDeskBackdropSrc(baked);
+          setIsDeskBackdropBaked(true);
+        }
+      } catch {
+        // Keep original DESK_BACKDROP_SRC fallback
+      }
+    };
+    img.src = DESK_BACKDROP_SRC;
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const clearPhaseTimer = useCallback(() => {
     if (phaseTimerRef.current !== null) {
@@ -701,18 +752,25 @@ export default function App() {
           : item;
       setHistory((prev) => prev.map(applyNote));
       setCurrentRecord((prev) => (prev ? applyNote(prev) : prev));
-      setKeepsakeRecord((prev) => (prev ? applyNote(prev) : prev));
+      setKeepsakeState((prev) => (prev ? { ...prev, record: applyNote(prev.record) } : prev));
       announce(cleaned ? '批注已保存' : '批注已清除');
     },
     [announce],
   );
+
+  const handleToggleAllAudio = useCallback(() => {
+    const nextEnabled = !(musicEnabled || soundEnabled);
+    setMusicEnabled(nextEnabled);
+    setSoundEnabled(nextEnabled);
+    announce(nextEnabled ? '已开启背景音乐与翻页音效' : '已静音背景音乐与翻页音效');
+  }, [announce, musicEnabled, soundEnabled]);
 
   // Keyboard navigation: Esc closes book, ArrowRight flips again, ArrowLeft visits previous record
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
-      if (keepsakeRecord !== null) return;
+      if (keepsakeState !== null) return;
       const target = event.target as HTMLElement | null;
       const tag = target?.tagName;
       if (
@@ -752,7 +810,7 @@ export default function App() {
     executeBookFlip,
     handleCloseBook,
     handlePrevRecord,
-    keepsakeRecord,
+    keepsakeState,
     phase,
     question,
     spreadKind,
@@ -776,8 +834,10 @@ export default function App() {
     setCurrentRecord((prev) =>
       prev && prev.id === id ? { ...prev, isFavorite: !prev.isFavorite } : prev,
     );
-    setKeepsakeRecord((prev) =>
-      prev && prev.id === id ? { ...prev, isFavorite: !prev.isFavorite } : prev,
+    setKeepsakeState((prev) =>
+      prev && prev.record.id === id
+        ? { ...prev, record: { ...prev.record, isFavorite: !prev.record.isFavorite } }
+        : prev,
     );
     announce(nextIsFavorite ? '已加上书签' : '已移出书签');
   };
@@ -790,8 +850,8 @@ export default function App() {
     if (currentRecord?.id === id) {
       setCurrentRecord(null);
     }
-    if (keepsakeRecord?.id === id) {
-      setKeepsakeRecord(null);
+    if (keepsakeState?.record.id === id) {
+      setKeepsakeState(null);
     }
     announce('已删除该条记录');
   };
@@ -802,8 +862,81 @@ export default function App() {
     }
     setHistory([]);
     setCurrentRecord(null);
-    setKeepsakeRecord(null);
+    setKeepsakeState(null);
     announce('已清空所有记录');
+  };
+
+  const handleExportBackup = (): { ok: boolean; message: string } => {
+    try {
+      const json = serializeBackup({
+        history,
+        usageCount,
+        preferences: {
+          soundEnabled,
+          musicEnabled,
+          themePreference,
+          lightThemeId,
+          darkThemeId,
+          reducedMotionPreference,
+        },
+      });
+      const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.download = buildBackupFilename();
+      link.href = url;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      const message =
+        history.length > 0
+          ? `已导出 ${history.length} 条记录及偏好设置`
+          : '已导出偏好设置备份';
+      announce(message);
+      return { ok: true, message };
+    } catch {
+      return { ok: false, message: '导出失败，请重试。' };
+    }
+  };
+
+  const handleImportBackup = async (file: File): Promise<{ ok: boolean; message: string }> => {
+    if (file.size > MAX_BACKUP_FILE_BYTES) {
+      return { ok: false, message: '备份文件过大，无法导入。' };
+    }
+    let text = '';
+    try {
+      text = await file.text();
+    } catch {
+      return { ok: false, message: '读取备份文件失败。' };
+    }
+    const parsed = parseAndValidateBackup(text);
+    if (!parsed.ok) {
+      return { ok: false, message: parsed.error };
+    }
+
+    const merged = mergeReadingRecords(history, parsed.data.history, MAX_HISTORY_RECORDS);
+    setHistory(merged.records);
+    setUsageCount((prev) => Math.max(prev, parsed.data.usageCount, merged.records.length));
+
+    const prefs = parsed.data.preferences;
+    if (typeof prefs.soundEnabled === 'boolean') setSoundEnabled(prefs.soundEnabled);
+    if (typeof prefs.musicEnabled === 'boolean') setMusicEnabled(prefs.musicEnabled);
+    if (prefs.themePreference) setThemePreference(prefs.themePreference);
+    if (prefs.lightThemeId) setLightThemeId(prefs.lightThemeId);
+    if (prefs.darkThemeId) setDarkThemeId(prefs.darkThemeId);
+    if (prefs.reducedMotionPreference) {
+      setReducedMotionPreference(prefs.reducedMotionPreference);
+    }
+
+    const parts: string[] = [];
+    if (merged.addedCount > 0) parts.push(`新增 ${merged.addedCount} 条`);
+    if (merged.updatedCount > 0) parts.push(`更新 ${merged.updatedCount} 条`);
+    if (parts.length === 0 && parsed.data.history.length > 0) parts.push('记录已是最新');
+    if (Object.keys(prefs).length > 0 && parts.length === 0) parts.push('已恢复偏好设置');
+    if (parsed.skippedCount > 0) parts.push(`跳过 ${parsed.skippedCount} 条异常记录`);
+
+    const message = `已导入：${parts.join('，')}`;
+    announce(message);
+    return { ok: true, message };
   };
 
   const writeClipboardText = async (text: string) => {
@@ -821,10 +954,14 @@ export default function App() {
     }
   };
 
-  const handleCopyRecord = async (record: ReadingRecord) => {
-    await writeClipboardText(buildShareText(record));
+  const handleCopyRecord = async (record: ReadingRecord, timelineSeries?: ReadingRecord[]) => {
+    const text =
+      timelineSeries && timelineSeries.length >= 2
+        ? buildTimelineShareText(timelineSeries)
+        : buildShareText(record);
+    await writeClipboardText(text);
     setCopiedId(record.id);
-    announce('答复文字已复制');
+    announce(timelineSeries && timelineSeries.length >= 2 ? '同问时间线已复制' : '答复文字已复制');
     if (copyTimerRef.current !== null) {
       window.clearTimeout(copyTimerRef.current);
     }
@@ -849,7 +986,7 @@ export default function App() {
   return (
     <div
       ref={deskStageRef}
-      className="relative flex min-h-[100dvh] w-full items-center justify-center overflow-hidden bg-[#140d08] text-[#f0e9dd]"
+      className="relative flex min-h-[100dvh] w-full items-center justify-center overflow-clip bg-[#140d08] text-[#f0e9dd]"
     >
       <a href="#main-content" className="skip-link">
         跳至正文内容
@@ -863,13 +1000,17 @@ export default function App() {
         {srAnnouncement}
       </div>
 
-      {/* Blurred overhead walnut reading table with nocturnal vignette */}
-      <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
+      {/* Pre-softened overhead walnut reading table with nocturnal vignette (avoids live full-screen CSS blur tiles) */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 overflow-clip">
         <img
-          src={DESK_BACKDROP_SRC}
+          src={deskBackdropSrc}
           alt=""
           referrerPolicy="no-referrer"
-          className="h-full w-full scale-[1.06] object-cover opacity-90 blur-[7px]"
+          className={`h-full w-full object-cover opacity-90 ${
+            isDeskBackdropBaked
+              ? ''
+              : 'scale-[1.06] [@media(hover:hover)_and_(pointer:fine)]:blur-[7px]'
+          }`}
         />
         <div className="desk-ambient-halo absolute inset-0" />
       </div>
@@ -878,6 +1019,11 @@ export default function App() {
       <CandleLighting stageRef={deskStageRef} reducedMotion={reducedMotion} />
 
       <PWAInstallButton variant="corner" />
+      <CornerAudioButton
+        musicEnabled={musicEnabled}
+        soundEnabled={soundEnabled}
+        onToggleAllAudio={handleToggleAllAudio}
+      />
 
       {/* Single centered antique leather book */}
       <main
@@ -927,7 +1073,7 @@ export default function App() {
           onDrawFromChapter={handleDrawFromChapter}
           onReopenRecord={handleReopenRecord}
           onToggleFavorite={handleToggleFavorite}
-          onOpenKeepsake={setKeepsakeRecord}
+          onOpenKeepsake={(record, mode = 'single') => setKeepsakeState({ record, mode })}
           onDeleteRecord={handleDeleteRecord}
           onClearAllHistory={handleClearAllHistory}
           onToggleSound={() => setSoundEnabled((prev) => !prev)}
@@ -935,6 +1081,8 @@ export default function App() {
           onChangeTheme={setThemePreference}
           onSelectThemePalette={handleSelectThemePalette}
           onToggleReducedMotion={handleToggleReducedMotion}
+          onExportBackup={handleExportBackup}
+          onImportBackup={handleImportBackup}
         />
       </main>
 
@@ -968,13 +1116,15 @@ export default function App() {
       ) : null}
 
       <KeepsakeDialog
-        record={keepsakeRecord}
+        record={keepsakeState?.record ?? null}
+        history={history}
+        initialMode={keepsakeState?.mode ?? 'single'}
         defaultThemeId={activeThemeId}
-        isCopied={keepsakeRecord !== null && copiedId === keepsakeRecord.id}
-        isLinkCopied={keepsakeRecord !== null && copiedLinkId === keepsakeRecord.id}
+        isCopied={keepsakeState !== null && copiedId === keepsakeState.record.id}
+        isLinkCopied={keepsakeState !== null && copiedLinkId === keepsakeState.record.id}
         onCopy={handleCopyRecord}
         onCopyLink={handleCopyShareLink}
-        onClose={() => setKeepsakeRecord(null)}
+        onClose={() => setKeepsakeState(null)}
       />
     </div>
   );

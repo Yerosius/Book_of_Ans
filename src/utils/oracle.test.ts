@@ -125,6 +125,10 @@ test('format helpers and share text produce 籤 · uppercase numeral copy and Ti
   assert.match(text, /此刻该等待吗？/);
   assert.match(text, /籤 · 柒/);
   assert.doesNotMatch(text, /注：/);
+
+  const silentRec = createReadingRecord(ORACLE_ANSWERS[1], '', true, 1700000010000);
+  assert.equal(silentRec.question, '静默之问');
+  assert.match(buildShareText(silentRec), /所问：静默之问/);
 });
 
 test('getGanzhiDateInfo computes valid lunarPhaseIdx and astrolabe pointer angles', async () => {
@@ -226,4 +230,34 @@ test('buildPageShareUrl generates clean ?page links across root and subpaths', a
   );
   assert.equal(buildPageShareUrl('https://example.com/', 0), 'https://example.com/?page=1');
 });
+
+test('getSameQuestionSeries returns chronologically sorted matches and buildTimelineShareText formats echo timeline', async () => {
+  const { getSameQuestionSeries, buildTimelineShareText } = await import('./oracle');
+  const q = '这次转身是对的吗？';
+  const rLate = createReadingRecord(ORACLE_ANSWERS[5], q, false, new Date(2026, 6, 5, 20, 0).getTime());
+  const rEarly = {
+    ...createReadingRecord(ORACLE_ANSWERS[2], `  ${q} `, false, new Date(2026, 6, 1, 9, 0).getTime()),
+    note: '当时还有些犹豫',
+  };
+  const rOther = createReadingRecord(ORACLE_ANSWERS[8], '另一个问题？', false, new Date(2026, 6, 3, 14, 0).getTime());
+  const rSilent = createReadingRecord(ORACLE_ANSWERS[9], '', true, new Date(2026, 6, 4, 14, 0).getTime());
+
+  const series = getSameQuestionSeries([rLate, rOther, rEarly, rSilent], rLate);
+  assert.equal(series.length, 2);
+  assert.equal(series[0].id, rEarly.id);
+  assert.equal(series[1].id, rLate.id);
+
+  assert.equal(getSameQuestionSeries([rSilent, rLate], rSilent).length, 1);
+
+  const fullText = buildTimelineShareText(series);
+  assert.match(fullText, /《答案之書 · 同问时间线》/);
+  assert.match(fullText, /所问：这次转身是对的吗？/);
+  assert.match(fullText, /共 贰 次回响/);
+  assert.match(fullText, /注：当时还有些犹豫/);
+
+  const maskedText = buildTimelineShareText(series, { hideQuestion: true, hideTime: true });
+  assert.doesNotMatch(maskedText, /这次转身是对的吗？/);
+  assert.doesNotMatch(maskedText, /丙午年/);
+});
+
 

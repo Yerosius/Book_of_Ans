@@ -6,6 +6,7 @@ export interface AstrolabeCanvasTheme {
   accentInk: string;
   bgColor: string;
   plateInkRgb: [number, number, number];
+  alphaScale?: number;
 }
 
 export function parsePlateScaleFactor(scaleClass: string): number {
@@ -276,7 +277,7 @@ export function drawHistoryStyleAstrolabeBackdrop(
   ctx.save();
   ctx.translate(centerX - diameter / 2, centerY - diameter / 2);
   ctx.scale(scale, scale);
-  ctx.globalAlpha = theme.isLight ? 0.34 : 0.28;
+  ctx.globalAlpha = (theme.isLight ? 0.34 : 0.28) * (theme.alphaScale ?? 1);
 
   // Outer guide ring
   ctx.strokeStyle = theme.ringInk;
@@ -428,3 +429,764 @@ export function drawHistoryStyleAstrolabeBackdrop(
 
   ctx.restore();
 }
+
+import QRCode from 'qrcode';
+import { CHAPTER_MAP } from '../data/answers';
+import type { ReadingRecord } from '../types/oracle';
+import {
+  buildPageShareUrl,
+  formatChineseDate,
+  formatRecordPageLabel,
+  getGanzhiDateInfo,
+  toChineseUppercaseNumber,
+} from './oracle';
+import type { BookPlateAsset } from './plates';
+import type { BookThemeSpec } from './themes';
+
+export const KEEPSAKE_WIDTH = 720;
+export const KEEPSAKE_HEIGHT = 960;
+export const KEEPSAKE_EXPORT_SCALE = 3; // 2160 × 2880 crisp Retina/OLED export
+
+export function getKeepsakeQuestionLabel(): string {
+  return '所问';
+}
+
+export function getKeepsakeQuestionDisplay(record: Pick<ReadingRecord, 'question' | 'isSilentQuestion'>): string {
+  return record.isSilentQuestion ? '静默之问' : record.question;
+}
+
+export function wrapCanvasText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+): string[] {
+  if (ctx.measureText(text).width <= maxWidth) {
+    return [text];
+  }
+
+  const clauses = text.split(/(?<=[，；：。！？])/);
+  if (clauses.length > 1) {
+    const balanced: string[] = [];
+    let current = '';
+    for (const clause of clauses) {
+      if (!clause) continue;
+      const candidate = current + clause;
+      if (ctx.measureText(candidate).width <= maxWidth) {
+        current = candidate;
+      } else {
+        if (current) balanced.push(current);
+        current = clause;
+      }
+    }
+    if (current) balanced.push(current);
+    if (balanced.every((line) => ctx.measureText(line).width <= maxWidth)) {
+      return balanced;
+    }
+  }
+
+  const chars = Array.from(text);
+  const lines: string[] = [];
+  let line = '';
+  for (const ch of chars) {
+    const testLine = line + ch;
+    if (ctx.measureText(testLine).width > maxWidth && line.length > 0) {
+      lines.push(line);
+      line = ch;
+    } else {
+      line = testLine;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+/**
+ * Stamps a quiet, paper-integrated QR seal directly onto the themed card
+ * without any bright sticker box, framed only by tiny hairline corner ticks.
+ */
+function drawRestrainedQrSeal(
+  ctx: CanvasRenderingContext2D,
+  shareUrl: string,
+  theme: BookThemeSpec,
+  x: number,
+  y: number,
+  boxSize: number,
+  pixelScale: number = 1,
+): void {
+  const qr = QRCode.create(shareUrl, { errorCorrectionLevel: 'M' });
+  const moduleCount = qr.modules.size;
+  const pad = 4;
+  const matrixSize = boxSize - pad * 2;
+  const cell = matrixSize / moduleCount;
+  const snap = (v: number) => Math.round(v * pixelScale) / pixelScale;
+
+  ctx.save();
+
+  const tickLen = 7;
+  ctx.strokeStyle = theme.frame;
+  ctx.globalAlpha = 0.34;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(x, y + tickLen);
+  ctx.lineTo(x, y);
+  ctx.lineTo(x + tickLen, y);
+  ctx.moveTo(x + boxSize - tickLen, y);
+  ctx.lineTo(x + boxSize, y);
+  ctx.lineTo(x + boxSize, y + tickLen);
+  ctx.moveTo(x, y + boxSize - tickLen);
+  ctx.lineTo(x, y + boxSize);
+  ctx.lineTo(x + tickLen, y + boxSize);
+  ctx.moveTo(x + boxSize - tickLen, y + boxSize);
+  ctx.lineTo(x + boxSize, y + boxSize);
+  ctx.lineTo(x + boxSize, y + boxSize - tickLen);
+  ctx.stroke();
+
+  ctx.fillStyle = theme.qrInk;
+  ctx.globalAlpha = 0.88;
+  const ox = x + pad;
+  const oy = y + pad;
+  for (let row = 0; row < moduleCount; row += 1) {
+    const y1 = snap(oy + row * cell);
+    const y2 = snap(oy + (row + 1) * cell);
+    const h = y2 - y1;
+    for (let col = 0; col < moduleCount; col += 1) {
+      if (!qr.modules.get(row, col)) continue;
+      const x1 = snap(ox + col * cell);
+      const x2 = snap(ox + (col + 1) * cell);
+      ctx.fillRect(x1, y1, x2 - x1, h);
+    }
+  }
+
+  ctx.restore();
+}
+
+function drawPlatformColophon(
+  ctx: CanvasRenderingContext2D,
+  centerOrLeftX: number,
+  y: number,
+  align: 'left' | 'center',
+  theme: BookThemeSpec,
+): void {
+  const cnLabel = '答案之書';
+  const enLabel = 'The Book of Answers';
+  const cnFont = '600 18.5px "Noto Serif SC", Georgia, serif';
+  const enFont = 'italic 400 14px "Cormorant Garamond", Georgia, serif';
+  const gap = 10;
+
+  ctx.save();
+  ctx.textAlign = 'left';
+
+  ctx.font = cnFont;
+  const cnWidth = ctx.measureText(cnLabel).width;
+
+  ctx.font = enFont;
+  const enWidth = ctx.measureText(enLabel).width;
+
+  const startX =
+    align === 'center'
+      ? Math.round(centerOrLeftX - (cnWidth + gap + enWidth) / 2)
+      : centerOrLeftX;
+
+  ctx.fillStyle = theme.titleInk;
+  ctx.font = cnFont;
+  ctx.fillText(cnLabel, startX, y);
+
+  ctx.fillStyle = theme.metaInk;
+  ctx.globalAlpha = 0.86;
+  ctx.font = enFont;
+  ctx.fillText(enLabel, startX + cnWidth + gap, y - 0.5);
+  ctx.restore();
+}
+
+function drawArchivalCardShell(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  theme: BookThemeSpec,
+): void {
+  ctx.fillStyle = theme.bg;
+  ctx.fillRect(0, 0, width, height);
+
+  const grad = ctx.createRadialGradient(
+    width / 2,
+    height * 0.36,
+    70,
+    width / 2,
+    height / 2,
+    Math.max(width, height) * 0.72,
+  );
+  grad.addColorStop(0, theme.glow);
+  grad.addColorStop(1, theme.vignette);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, width, height);
+
+  ctx.strokeStyle = theme.frame;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(42, 42, width - 84, height - 84);
+  ctx.globalAlpha = 0.58;
+  ctx.lineWidth = 0.9;
+  ctx.strokeRect(54, 54, width - 108, height - 108);
+  ctx.globalAlpha = 1;
+
+  const corners: Array<[number, number]> = [
+    [42, 42],
+    [width - 42, 42],
+    [42, height - 42],
+    [width - 42, height - 42],
+  ];
+  ctx.fillStyle = theme.frame;
+  corners.forEach(([cx, cy]) => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillRect(-3.5, -3.5, 7, 7);
+    ctx.restore();
+  });
+}
+
+export function renderSingleKeepsakeCardToCanvas(
+  canvas: HTMLCanvasElement,
+  params: {
+    record: ReadingRecord;
+    theme: BookThemeSpec;
+    showQr: boolean;
+    hideQuestion: boolean;
+    hideTime: boolean;
+    loadedPlateImg: HTMLImageElement | null;
+    plateAsset: BookPlateAsset | null;
+    shareBaseHref?: string;
+    scale?: number;
+  },
+): void {
+  const {
+    record,
+    theme,
+    showQr,
+    hideQuestion,
+    hideTime,
+    loadedPlateImg,
+    plateAsset,
+    shareBaseHref,
+    scale = KEEPSAKE_EXPORT_SCALE,
+  } = params;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const width = KEEPSAKE_WIDTH;
+  const height = KEEPSAKE_HEIGHT;
+  canvas.width = width * scale;
+  canvas.height = height * scale;
+
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+
+  drawArchivalCardShell(ctx, width, height, theme);
+
+  const questionDisplay = getKeepsakeQuestionDisplay(record);
+  ctx.font = '400 22px "Noto Serif SC", Georgia, serif';
+  const qLines = hideQuestion ? [] : wrapCanvasText(ctx, questionDisplay, 504).slice(0, 3);
+
+  ctx.font = '600 46px "Noto Serif SC", Georgia, serif';
+  const aLines = wrapCanvasText(ctx, record.answer, 512);
+
+  ctx.font = '400 18.5px "Noto Sans SC", system-ui, sans-serif';
+  const nLines = record.note
+    ? wrapCanvasText(ctx, `注：${record.note}`, 472).slice(0, 2)
+    : [];
+
+  const stageCenterY = 446;
+  const qLabelHeight = qLines.length > 0 ? 34 : 0;
+  const qTextSpan = qLines.length > 0 ? (qLines.length - 1) * 34 : 0;
+  const gapQToTopRule = qLines.length > 0 ? 46 : 0;
+  const topRuleToAnswer = 76;
+  const answerSpan = (aLines.length - 1) * 68;
+  const answerToBottomRule = 48;
+  const bottomRuleToOmen = 42;
+  const omenToNote = nLines.length > 0 ? 44 : 0;
+  const noteSpan = nLines.length > 0 ? (nLines.length - 1) * 30 : 0;
+
+  const totalStackH =
+    qLabelHeight +
+    qTextSpan +
+    gapQToTopRule +
+    topRuleToAnswer +
+    answerSpan +
+    answerToBottomRule +
+    bottomRuleToOmen +
+    omenToNote +
+    noteSpan;
+
+  const stackTopY = Math.round(stageCenterY - totalStackH / 2);
+  const qLabelY = stackTopY + 12;
+  const qStartY = qLabelY + 34;
+  const topRuleY =
+    qLines.length > 0 ? qStartY + qTextSpan + gapQToTopRule : stackTopY;
+  const aStartY = topRuleY + topRuleToAnswer;
+  const bottomRuleY = aStartY + answerSpan + answerToBottomRule;
+  const omenY = bottomRuleY + bottomRuleToOmen;
+  const noteStartY = omenY + omenToNote;
+
+  const rawAstrolabeY = Math.round((topRuleY + bottomRuleY) / 2);
+  const astrolabeCenterY = Math.max(358, Math.min(524, rawAstrolabeY));
+  const astrolabeDiameter = 392;
+
+  const watermarkTargetSize = Math.round(astrolabeDiameter * 0.6 * scale);
+  const watermarkCanvas =
+    loadedPlateImg && plateAsset
+      ? createPlateWatermarkCanvas(
+          loadedPlateImg,
+          parsePlateScaleFactor(plateAsset.scaleClass),
+          theme.plateInkRgb,
+          watermarkTargetSize,
+        )
+      : null;
+
+  drawHistoryStyleAstrolabeBackdrop(
+    ctx,
+    width / 2,
+    astrolabeCenterY,
+    astrolabeDiameter,
+    getGanzhiDateInfo(record.createdAt),
+    {
+      isLight: theme.isLight,
+      ringInk: theme.astrolabeRingInk,
+      accentInk: theme.astrolabeAccentInk,
+      bgColor: theme.bg,
+      plateInkRgb: theme.plateInkRgb,
+    },
+    watermarkCanvas,
+  );
+
+  const chapter = CHAPTER_MAP[record.chapterId];
+  ctx.fillStyle = theme.metaInk;
+  ctx.textAlign = 'left';
+  ctx.font = '400 15px "Noto Sans SC", system-ui, sans-serif';
+  ctx.fillText(chapter.title, 84, 102);
+
+  ctx.fillStyle = theme.titleInk;
+  ctx.textAlign = 'right';
+  ctx.font = '500 15px "Noto Sans SC", system-ui, sans-serif';
+  ctx.fillText(formatRecordPageLabel(record), width - 84, 102);
+
+  ctx.save();
+  ctx.strokeStyle = theme.frame;
+  ctx.globalAlpha = 0.24;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(84, 122);
+  ctx.lineTo(width - 84, 122);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.textAlign = 'center';
+  if (!hideQuestion && qLines.length > 0) {
+    ctx.fillStyle = theme.labelInk;
+    ctx.font = '400 13.5px "Noto Sans SC", system-ui, sans-serif';
+    ctx.fillText(getKeepsakeQuestionLabel(), width / 2, qLabelY);
+
+    ctx.fillStyle = theme.questionInk;
+    ctx.font = '400 22px "Noto Serif SC", Georgia, serif';
+    qLines.forEach((line, idx) => {
+      ctx.fillText(line, width / 2, qStartY + idx * 34);
+    });
+  }
+
+  ctx.strokeStyle = theme.frame;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(width / 2 - 48, topRuleY);
+  ctx.lineTo(width / 2 + 48, topRuleY);
+  ctx.stroke();
+
+  ctx.fillStyle = theme.answerInk;
+  ctx.font = '600 46px "Noto Serif SC", Georgia, serif';
+  aLines.forEach((line, idx) => {
+    ctx.fillText(line, width / 2, aStartY + idx * 68);
+  });
+
+  ctx.strokeStyle = theme.frame;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(width / 2 - 48, bottomRuleY);
+  ctx.lineTo(width / 2 + 48, bottomRuleY);
+  ctx.stroke();
+
+  ctx.fillStyle = theme.footerInk;
+  ctx.font = '400 14.5px "Noto Sans SC", system-ui, sans-serif';
+  ctx.fillText(`${record.keyword}  ·  ${record.omen}`, width / 2, omenY);
+
+  if (nLines.length > 0) {
+    ctx.fillStyle = theme.noteInk;
+    ctx.font = '400 18.5px "Noto Sans SC", system-ui, sans-serif';
+    nLines.forEach((line, idx) => {
+      ctx.fillText(line, width / 2, noteStartY + idx * 30);
+    });
+  }
+
+  ctx.save();
+  ctx.strokeStyle = theme.frame;
+  ctx.globalAlpha = 0.24;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(84, 756);
+  ctx.lineTo(width - 84, 756);
+  ctx.stroke();
+  ctx.restore();
+
+  if (showQr) {
+    const baseHref =
+      shareBaseHref ??
+      (typeof window !== 'undefined' ? window.location.href : '');
+    const shareUrl = baseHref
+      ? buildPageShareUrl(baseHref, record.page)
+      : `?page=${record.page}`;
+
+    const colophonY = hideTime ? 816 : 802;
+    drawPlatformColophon(ctx, 84, colophonY, 'left', theme);
+
+    if (!hideTime) {
+      ctx.textAlign = 'left';
+      ctx.fillStyle = theme.dateInk;
+      ctx.font = '400 13px "Noto Sans SC", system-ui, sans-serif';
+      ctx.fillText(formatChineseDate(record.createdAt), 84, 834);
+    }
+
+    drawRestrainedQrSeal(ctx, shareUrl, theme, width - 84 - 70, 775, 70, scale);
+  } else {
+    const colophonY = hideTime ? 816 : 802;
+    drawPlatformColophon(ctx, width / 2, colophonY, 'center', theme);
+
+    if (!hideTime) {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = theme.dateInk;
+      ctx.font = '400 13px "Noto Sans SC", system-ui, sans-serif';
+      ctx.fillText(formatChineseDate(record.createdAt), width / 2, 834);
+    }
+  }
+
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = theme.metaInk;
+  ctx.globalAlpha = 0.62;
+  ctx.font = '400 11.5px "Noto Sans SC", system-ui, sans-serif';
+  ctx.fillText('仅供参考，不构成建议；如需帮助请咨询相关领域专业人士', width / 2, 882);
+  ctx.restore();
+}
+
+export interface TimelineRenderEntry {
+  record: ReadingRecord;
+  yTop: number;
+  height: number;
+  answerLines: string[];
+  noteLines: string[];
+}
+
+export interface TimelineLayoutPlan {
+  width: number;
+  height: number;
+  scale: number;
+  qLines: string[];
+  headerBottomY: number;
+  listStartY: number;
+  entries: TimelineRenderEntry[];
+  footerTopY: number;
+}
+
+export function computeTimelineLayout(params: {
+  question: string;
+  series: ReadingRecord[];
+  hideQuestion: boolean;
+  measureQuestion: (text: string, maxWidth: number) => string[];
+  measureAnswer: (text: string, maxWidth: number) => string[];
+  measureNote: (text: string, maxWidth: number) => string[];
+}): TimelineLayoutPlan {
+  const width = KEEPSAKE_WIDTH;
+  const qLines =
+    params.hideQuestion || !params.question.trim()
+      ? []
+      : params.measureQuestion(params.question.trim(), 536).slice(0, 3);
+
+  const headerBottomY = qLines.length > 0 ? 156 + qLines.length * 32 + 18 : 146;
+  let cursorY = headerBottomY + 26;
+
+  const entries: TimelineRenderEntry[] = params.series.map((record, idx) => {
+    const answerLines = params.measureAnswer(record.answer, 468);
+    const noteLines = record.note
+      ? params.measureNote(`注：${record.note}`, 458).slice(0, 2)
+      : [];
+    const entryHeight =
+      26 + // metadata row (ganzhi / page)
+      answerLines.length * 32 +
+      (noteLines.length > 0 ? 8 + noteLines.length * 22 : 0) +
+      (idx < params.series.length - 1 ? 26 : 10);
+
+    const item: TimelineRenderEntry = {
+      record,
+      yTop: cursorY,
+      height: entryHeight,
+      answerLines,
+      noteLines,
+    };
+    cursorY += entryHeight;
+    return item;
+  });
+
+  const footerTopY = Math.max(768, cursorY + 20);
+  const height = footerTopY + 196;
+  // Cap physical bitmap pixel height below ~7600px so high-entry exports stay crisp & memory-safe
+  const scale = height * KEEPSAKE_EXPORT_SCALE > 7600 ? 2 : KEEPSAKE_EXPORT_SCALE;
+
+  return {
+    width,
+    height,
+    scale,
+    qLines,
+    headerBottomY,
+    listStartY: headerBottomY + 26,
+    entries,
+    footerTopY,
+  };
+}
+
+export function renderTimelineCardToCanvas(
+  canvas: HTMLCanvasElement,
+  params: {
+    series: ReadingRecord[];
+    theme: BookThemeSpec;
+    showQr: boolean;
+    hideQuestion: boolean;
+    hideTime: boolean;
+    shareBaseHref?: string;
+  },
+): void {
+  const { series, theme, showQr, hideQuestion, hideTime, shareBaseHref } = params;
+  if (series.length === 0) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const first = series[0];
+  const questionText = first.isSilentQuestion ? '' : first.question.trim();
+
+  const layout = computeTimelineLayout({
+    question: questionText,
+    series,
+    hideQuestion,
+    measureQuestion: (text, maxW) => {
+      ctx.font = '600 22px "Noto Serif SC", Georgia, serif';
+      return wrapCanvasText(ctx, text, maxW);
+    },
+    measureAnswer: (text, maxW) => {
+      ctx.font = '600 22px "Noto Serif SC", Georgia, serif';
+      return wrapCanvasText(ctx, text, maxW);
+    },
+    measureNote: (text, maxW) => {
+      ctx.font = '400 14.5px "Noto Sans SC", system-ui, sans-serif';
+      return wrapCanvasText(ctx, text, maxW);
+    },
+  });
+
+  const { width, height, scale, qLines, headerBottomY, entries, footerTopY } = layout;
+  canvas.width = width * scale;
+  canvas.height = height * scale;
+
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+
+  drawArchivalCardShell(ctx, width, height, theme);
+
+  // Subtle centered astrolabe watermark behind the chronicle stage so entries stay crisp
+  drawHistoryStyleAstrolabeBackdrop(
+    ctx,
+    width / 2,
+    Math.min(480, Math.round((headerBottomY + footerTopY) * 0.45)),
+    340,
+    getGanzhiDateInfo(series[series.length - 1].createdAt),
+    {
+      isLight: theme.isLight,
+      ringInk: theme.astrolabeRingInk,
+      accentInk: theme.astrolabeAccentInk,
+      bgColor: theme.bg,
+      plateInkRgb: theme.plateInkRgb,
+      alphaScale: 0.36,
+    },
+    null,
+  );
+
+  // Running folio header
+  ctx.fillStyle = theme.metaInk;
+  ctx.textAlign = 'left';
+  ctx.font = '400 15px "Noto Sans SC", system-ui, sans-serif';
+  ctx.fillText('同问时间线', 84, 102);
+
+  ctx.fillStyle = theme.titleInk;
+  ctx.textAlign = 'right';
+  ctx.font = '500 15px "Noto Sans SC", system-ui, sans-serif';
+  ctx.fillText(`共 ${toChineseUppercaseNumber(series.length)} 次回响`, width - 84, 102);
+
+  ctx.save();
+  ctx.strokeStyle = theme.frame;
+  ctx.globalAlpha = 0.24;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(84, 122);
+  ctx.lineTo(width - 84, 122);
+  ctx.stroke();
+  ctx.restore();
+
+  if (qLines.length > 0) {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = theme.labelInk;
+    ctx.font = '400 13px "Noto Sans SC", system-ui, sans-serif';
+    ctx.fillText('所问', width / 2, 150);
+
+    ctx.fillStyle = theme.questionInk;
+    ctx.font = '600 22px "Noto Serif SC", Georgia, serif';
+    qLines.forEach((line, idx) => {
+      ctx.fillText(line, width / 2, 182 + idx * 32);
+    });
+
+    ctx.save();
+    ctx.strokeStyle = theme.frame;
+    ctx.globalAlpha = 0.22;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(width / 2 - 48, headerBottomY);
+    ctx.lineTo(width / 2 + 48, headerBottomY);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Chronological vertical timeline rail & nodes
+  const railX = 114;
+  const contentX = 148;
+
+  if (entries.length > 1) {
+    const firstNodeY = entries[0].yTop + 10;
+    const lastNodeY = entries[entries.length - 1].yTop + 10;
+    ctx.save();
+    ctx.strokeStyle = theme.frame;
+    ctx.globalAlpha = 0.34;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(railX, firstNodeY);
+    ctx.lineTo(railX, lastNodeY);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  entries.forEach((entry, idx) => {
+    const { record, yTop, answerLines, noteLines } = entry;
+    const nodeY = yTop + 10;
+    const isLatest = idx === entries.length - 1;
+
+    // Brass node diamond / circle along the rail
+    ctx.save();
+    ctx.fillStyle = isLatest ? theme.frame : theme.bg;
+    ctx.strokeStyle = theme.frame;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(railX, nodeY, isLatest ? 5.5 : 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Ordinal & date/page metadata line
+    const seqLabel = `第${toChineseUppercaseNumber(idx + 1)}问`;
+    const pageAndTag = `${formatRecordPageLabel(record)} · ${record.keyword}`;
+    const metaText = hideTime
+      ? `${seqLabel} · ${pageAndTag}`
+      : `${seqLabel} · ${formatChineseDate(record.createdAt)} · ${pageAndTag}`;
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = theme.metaInk;
+    ctx.font = '400 13px "Noto Sans SC", system-ui, sans-serif';
+    ctx.fillText(metaText, contentX, yTop + 14);
+
+    // Answer lines
+    const answerBaseY = yTop + 44;
+    ctx.fillStyle = theme.answerInk;
+    ctx.font = '600 22px "Noto Serif SC", Georgia, serif';
+    answerLines.forEach((line, lineIdx) => {
+      ctx.fillText(line, contentX, answerBaseY + lineIdx * 32);
+    });
+
+    // Optional personal note
+    if (noteLines.length > 0) {
+      const noteBaseY = answerBaseY + answerLines.length * 32 + 4;
+      ctx.fillStyle = theme.noteInk;
+      ctx.font = '400 14.5px "Noto Sans SC", system-ui, sans-serif';
+      noteLines.forEach((line, lineIdx) => {
+        ctx.fillText(line, contentX, noteBaseY + lineIdx * 22);
+      });
+    }
+  });
+
+  // Footer rule & colophon
+  ctx.save();
+  ctx.strokeStyle = theme.frame;
+  ctx.globalAlpha = 0.24;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(84, footerTopY);
+  ctx.lineTo(width - 84, footerTopY);
+  ctx.stroke();
+  ctx.restore();
+
+  const latestRecord = series[series.length - 1];
+  const latestSpanText = hideTime
+    ? `共收录 ${toChineseUppercaseNumber(series.length)} 次翻页`
+    : `${formatChineseDate(series[0].createdAt)} — ${formatChineseDate(latestRecord.createdAt)}`;
+
+  if (showQr) {
+    const baseHref =
+      shareBaseHref ??
+      (typeof window !== 'undefined' ? window.location.href : '');
+    const shareUrl = baseHref
+      ? buildPageShareUrl(baseHref, latestRecord.page)
+      : `?page=${latestRecord.page}`;
+    drawPlatformColophon(ctx, 84, footerTopY + 52, 'left', theme);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = theme.dateInk;
+    ctx.font = '400 12.5px "Noto Sans SC", system-ui, sans-serif';
+    ctx.fillText(latestSpanText, 84, footerTopY + 84);
+
+    drawRestrainedQrSeal(ctx, shareUrl, theme, width - 84 - 70, footerTopY + 20, 70, scale);
+  } else {
+    drawPlatformColophon(ctx, width / 2, footerTopY + 52, 'center', theme);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = theme.dateInk;
+    ctx.font = '400 12.5px "Noto Sans SC", system-ui, sans-serif';
+    ctx.fillText(latestSpanText, width / 2, footerTopY + 84);
+  }
+
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = theme.metaInk;
+  ctx.globalAlpha = 0.62;
+  ctx.font = '400 11.5px "Noto Sans SC", system-ui, sans-serif';
+  ctx.fillText('仅供参考，不构成建议；如需帮助请咨询相关领域专业人士', width / 2, footerTopY + 128);
+  ctx.restore();
+}
+
+export async function canvasToPngBytes(canvas: HTMLCanvasElement): Promise<Uint8Array> {
+  if (typeof canvas.toBlob === 'function') {
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((result) => resolve(result), 'image/png'),
+    );
+    if (blob) {
+      return new Uint8Array(await blob.arrayBuffer());
+    }
+  }
+  const dataUrl = canvas.toDataURL('image/png');
+  const base64 = dataUrl.split(',')[1] ?? '';
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return bytes;
+}
+

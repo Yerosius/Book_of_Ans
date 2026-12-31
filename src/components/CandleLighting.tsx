@@ -29,18 +29,21 @@ export function CandleLighting({ stageRef, reducedMotion = false }: CandleLighti
     let lastCssUpdate = 0;
     const reducedMq =
       typeof window !== 'undefined' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+    const coarseMq =
+      typeof window !== 'undefined' ? window.matchMedia('(pointer: coarse)') : null;
 
     const nowInit = performance.now();
     cycleRef.current = createCandleCycle(nowInit, Math.random, FULL_BURN_CYCLE_SEC, 0);
 
     const tick = (now: number) => {
-      const effectiveReducedMotion = reducedMotion || Boolean(reducedMq?.matches);
+      const isStaticHost =
+        reducedMotion || Boolean(reducedMq?.matches) || Boolean(coarseMq?.matches);
 
       let cycle = cycleRef.current;
       if (!cycle) {
         cycle = createCandleCycle(now, Math.random, FULL_BURN_CYCLE_SEC, 0);
         cycleRef.current = cycle;
-      } else if (!effectiveReducedMotion) {
+      } else if (!isStaticHost) {
         const nextCycle = advanceCandleCycle(cycle, now, Math.random, FULL_BURN_CYCLE_SEC);
         if (nextCycle !== cycle) {
           cycle = nextCycle;
@@ -48,29 +51,45 @@ export function CandleLighting({ stageRef, reducedMotion = false }: CandleLighti
         }
       }
 
-      const elapsedSec = (now - cycle.startedAtMs) / 1000;
+      const elapsedSec = isStaticHost ? 0 : (now - cycle.startedAtMs) / 1000;
       const timeSec = now / 1000;
+      const effectiveInitialRatio = isStaticHost
+        ? Math.max(0.88, cycle.initialHeightRatio)
+        : cycle.initialHeightRatio;
 
       const proj = computeCandleProjection({
         elapsedSec,
         burnDurationSec: cycle.burnDurationSec,
         timeSec,
-        initialHeightRatio: cycle.initialHeightRatio,
-        reducedMotion: effectiveReducedMotion,
+        initialHeightRatio: effectiveInitialRatio,
+        reducedMotion: isStaticHost,
       });
 
-      // Off-screen light wash anchored beyond upper-left viewport corner, swaying in air currents
+      const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+      const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+      const isPortraitViewport = vh > vw;
+
+      // Off-screen light wash anchored beyond upper-left corner, swaying in air currents on desktop
       const wash = washRef.current;
       if (wash) {
-        const baseX = typeof window !== 'undefined' ? -window.innerWidth * 0.04 : -48;
-        const baseY = typeof window !== 'undefined' ? -window.innerHeight * 0.05 : -42;
+        const baseX = -vw * (isPortraitViewport ? 0.01 : 0.04);
+        const baseY = -vh * (isPortraitViewport ? 0.02 : 0.05);
         const pxX = baseX + proj.flame.draftOffsetX;
         const pxY = baseY + proj.flame.draftOffsetY;
-        wash.style.transform = `translate3d(${pxX.toFixed(1)}px, ${pxY.toFixed(1)}px, 0) translate(-34%, -34%) scale(${proj.lightReachScale})`;
-        wash.style.opacity = String((0.92 * proj.flame.intensity * proj.envelopeAlpha).toFixed(3));
+        const reachScale = isPortraitViewport
+          ? Number(Math.max(1.06, proj.lightReachScale * 1.08).toFixed(4))
+          : proj.lightReachScale;
+        const shiftX = isPortraitViewport ? '-8%' : '-34%';
+        const shiftY = isPortraitViewport ? '-8%' : '-34%';
+        wash.style.transform = isStaticHost
+          ? `translate(${pxX.toFixed(1)}px, ${pxY.toFixed(1)}px) translate(${shiftX}, ${shiftY}) scale(${reachScale})`
+          : `translate3d(${pxX.toFixed(1)}px, ${pxY.toFixed(1)}px, 0) translate(${shiftX}, ${shiftY}) scale(${reachScale})`;
+        wash.style.opacity = String(
+          ((isPortraitViewport ? 1 : 0.92) * proj.flame.intensity * proj.envelopeAlpha).toFixed(3),
+        );
 
         // Update non-visible DOM attributes periodically for state observability
-        if (lastCssUpdate === 0 || now - lastCssUpdate >= 50 || effectiveReducedMotion) {
+        if (lastCssUpdate === 0 || now - lastCssUpdate >= 50 || isStaticHost) {
           wash.dataset.cycle = String(cycle.cycleIndex);
           wash.dataset.heightRatio = String(proj.heightRatio);
           wash.dataset.elevationDeg = String(proj.elevationDeg);
@@ -80,28 +99,34 @@ export function CandleLighting({ stageRef, reducedMotion = false }: CandleLighti
       // Diagonal grazing beam sweeping across the walnut desk from the unseen upper-left candle
       const beam = beamRef.current;
       if (beam) {
-        const tiltDeg = 34 + proj.flame.swayDeg * 0.55 + (1 - proj.heightRatio) * 4.5;
-        const scaleX = Number((0.92 + proj.lightReachScale * 0.16).toFixed(4));
-        const scaleY = Number((0.88 + (proj.flame.intensity - 0.85) * 0.35).toFixed(4));
-        beam.style.transform = `translate3d(${(proj.flame.draftOffsetX * 0.7).toFixed(1)}px, ${(proj.flame.draftOffsetY * 0.7).toFixed(1)}px, 0) rotate(${tiltDeg.toFixed(2)}deg) scale(${scaleX}, ${scaleY})`;
-        beam.style.opacity = String((0.74 * proj.flame.intensity * proj.envelopeAlpha).toFixed(3));
+        const baseTilt = isPortraitViewport ? 36 : 34;
+        const tiltDeg = baseTilt + proj.flame.swayDeg * 0.55 + (1 - proj.heightRatio) * 4.5;
+        const scaleX = Number(((isPortraitViewport ? 1.04 : 0.92) + proj.lightReachScale * 0.16).toFixed(4));
+        const scaleY = Number(((isPortraitViewport ? 1.02 : 0.88) + (proj.flame.intensity - 0.85) * 0.35).toFixed(4));
+        beam.style.transform = isStaticHost
+          ? `translate(${(proj.flame.draftOffsetX * 0.7).toFixed(1)}px, ${(proj.flame.draftOffsetY * 0.7).toFixed(1)}px) rotate(${tiltDeg.toFixed(2)}deg) scale(${scaleX}, ${scaleY})`
+          : `translate3d(${(proj.flame.draftOffsetX * 0.7).toFixed(1)}px, ${(proj.flame.draftOffsetY * 0.7).toFixed(1)}px, 0) rotate(${tiltDeg.toFixed(2)}deg) scale(${scaleX}, ${scaleY})`;
+        beam.style.opacity = String(
+          ((isPortraitViewport ? 0.95 : 0.74) * proj.flame.intensity * proj.envelopeAlpha).toFixed(3),
+        );
       }
 
-      // Sync stage cast-shadow projection variables (~20fps keeps software compositors fast)
+      // Sync cast-shadow projection variables strictly onto leaf .book-shadow-host elements (~20fps),
+      // never mutating CSS custom properties on the root app container above book pages/text.
       const stage = stageRef.current;
-      if (stage && (lastCssUpdate === 0 || now - lastCssUpdate >= 50 || effectiveReducedMotion)) {
+      if (stage && (lastCssUpdate === 0 || now - lastCssUpdate >= 50 || isStaticHost)) {
         lastCssUpdate = now;
-        const s = stage.style;
-        s.setProperty('--candle-burn', String(proj.burnProgress));
-        s.setProperty('--candle-height-ratio', String(proj.heightRatio));
-        s.setProperty('--candle-shadow-dx', `${proj.shadowDx}px`);
-        s.setProperty('--candle-shadow-dy', `${proj.shadowDy}px`);
-        s.setProperty('--candle-shadow-scale', String(proj.shadowScale));
-        s.setProperty('--candle-shadow-alpha', String(proj.shadowAlpha));
-        s.setProperty('--candle-intensity', String(proj.flame.intensity));
+        const shadowHosts = stage.querySelectorAll<HTMLElement>('.book-shadow-host');
+        shadowHosts.forEach((host) => {
+          const s = host.style;
+          s.setProperty('--candle-shadow-dx', `${proj.shadowDx}px`);
+          s.setProperty('--candle-shadow-dy', `${proj.shadowDy}px`);
+          s.setProperty('--candle-shadow-scale', String(proj.shadowScale));
+          s.setProperty('--candle-shadow-alpha', String(proj.shadowAlpha));
+        });
       }
 
-      if (!effectiveReducedMotion) {
+      if (!isStaticHost) {
         rafId = window.requestAnimationFrame(tick);
       }
     };
@@ -113,8 +138,8 @@ export function CandleLighting({ stageRef, reducedMotion = false }: CandleLighti
   }, [stageRef, reducedMotion]);
 
   return (
-    <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-[1] overflow-hidden">
-      {/* Off-screen upper-left candlelight pool swaying with drafts (GPU transform + opacity only) */}
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[1] overflow-clip">
+      {/* Off-screen upper-left candlelight pool swaying with drafts */}
       <div
         ref={washRef}
         data-testid="candle-light-field"
