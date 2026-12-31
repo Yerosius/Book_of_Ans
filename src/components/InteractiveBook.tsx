@@ -37,6 +37,7 @@ import {
   getGanzhiDateInfo,
   toChineseUppercaseNumber,
 } from '../utils/oracle';
+import type { BackupScope } from '../utils/backup';
 import {
   preloadPlateSrc,
   preloadRelatedPlates,
@@ -99,6 +100,8 @@ interface InteractiveBookProps {
   onAskNext: () => void;
   onFlipAgain: () => void;
   onPrevRecord?: () => void;
+  onNextRecord?: () => void;
+  onCopyAnswerText?: (text: string) => void;
   onUpdateNote?: (id: string, note: string) => void;
   onClearChapter: () => void;
   onOpenSpread: (kind: SpreadKind) => void;
@@ -108,14 +111,22 @@ interface InteractiveBookProps {
   onToggleFavorite: (id: string) => void;
   onOpenKeepsake: (record: ReadingRecord, mode?: KeepsakeShareMode) => void;
   onDeleteRecord: (id: string) => void;
+  onDeleteRecords?: (ids: string[]) => void;
   onClearAllHistory: () => void;
+  onClearBookmarks?: () => void;
+  onToggleQuestionResolved?: (questionKey: string) => void;
+  onBatchExportKeepsakes?: (
+    records: ReadingRecord[],
+    label: string,
+    onProgress?: (done: number, total: number) => void,
+  ) => Promise<{ ok: boolean; message: string }>;
   onToggleSound: () => void;
   onToggleMusic: () => void;
   onChangeTheme: (pref: ThemePreference) => void;
   onSelectThemePalette: (themeId: BookThemeId) => void;
   onToggleReducedMotion: () => void;
-  onExportBackup?: () => { ok: boolean; message: string };
-  onImportBackup?: (file: File) => Promise<{ ok: boolean; message: string }>;
+  onExportBackup?: (scope: BackupScope) => { ok: boolean; message: string };
+  onImportBackup?: (file: File, scope: BackupScope) => Promise<{ ok: boolean; message: string }>;
 }
 
 function PlateFallbackOrnament() {
@@ -487,6 +498,8 @@ export function InteractiveBook({
   onAskNext,
   onFlipAgain,
   onPrevRecord,
+  onNextRecord,
+  onCopyAnswerText,
   onUpdateNote,
   onClearChapter,
   onOpenSpread,
@@ -496,7 +509,11 @@ export function InteractiveBook({
   onToggleFavorite,
   onOpenKeepsake,
   onDeleteRecord,
+  onDeleteRecords,
   onClearAllHistory,
+  onClearBookmarks,
+  onToggleQuestionResolved,
+  onBatchExportKeepsakes,
   onToggleSound,
   onToggleMusic,
   onChangeTheme,
@@ -513,6 +530,10 @@ export function InteractiveBook({
   const [coverImgError, setCoverImgError] = useState(false);
   const [plateImgErrors, setPlateImgErrors] = useState<Record<string, boolean>>({});
   const [bookmarkPopTick, setBookmarkPopTick] = useState(0);
+  const [ribbonAnim, setRibbonAnim] = useState<'idle' | 'in' | 'out'>(() =>
+    currentRecord?.isFavorite ? 'in' : 'idle',
+  );
+  const [answerCopiedFlash, setAnswerCopiedFlash] = useState(false);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
   const [cameraSide, setCameraSide] = useState<'left' | 'right'>('right');
@@ -523,6 +544,15 @@ export function InteractiveBook({
   const hasShownRotateHintRef = useRef(false);
   const prevPhaseRef = useRef<BookPhase>(phase);
   const prevRecordIdRef = useRef<string | undefined>(currentRecord?.id);
+  const prevRibbonStateRef = useRef<{ id: string | undefined; fav: boolean }>({
+    id: currentRecord?.id,
+    fav: Boolean(currentRecord?.isFavorite),
+  });
+  const ribbonOutTimerRef = useRef<number | null>(null);
+  const copyFlashTimerRef = useRef<number | null>(null);
+  const answerPageRef = useRef<HTMLElement>(null);
+  const answerScrollRef = useRef<HTMLDivElement>(null);
+  const answerWheelLockRef = useRef<number>(0);
   const prevCameraSideRef = useRef<'left' | 'right'>('right');
   const cameraMoveTimerRef = useRef<number | null>(null);
   const spreadSwapTimerRef = useRef<number | null>(null);
@@ -540,6 +570,12 @@ export function InteractiveBook({
       }
       if (spreadSwapTimerRef.current !== null) {
         window.clearTimeout(spreadSwapTimerRef.current);
+      }
+      if (ribbonOutTimerRef.current !== null) {
+        window.clearTimeout(ribbonOutTimerRef.current);
+      }
+      if (copyFlashTimerRef.current !== null) {
+        window.clearTimeout(copyFlashTimerRef.current);
       }
     };
   }, []);
@@ -709,6 +745,90 @@ export function InteractiveBook({
   }, [plateAsset]);
   const isBookmarked = Boolean(currentRecord?.isFavorite);
 
+  // Track active bookmark -> unbookmark transitions so the silk ribbon lifts and tucks naturally
+  useEffect(() => {
+    const prev = prevRibbonStateRef.current;
+    const nextId = currentRecord?.id;
+    const nextFav = isBookmarked;
+    prevRibbonStateRef.current = { id: nextId, fav: nextFav };
+
+    if (ribbonOutTimerRef.current !== null) {
+      window.clearTimeout(ribbonOutTimerRef.current);
+      ribbonOutTimerRef.current = null;
+    }
+
+    if (isClosedVisual || isTurningAnswer || displaySpreadKind !== 'answer') {
+      setRibbonAnim(nextFav && !isTurningAnswer ? 'in' : 'idle');
+      return;
+    }
+
+    if (prev.id === nextId && prev.fav && !nextFav) {
+      if (prefersReducedMotion()) {
+        setRibbonAnim('idle');
+      } else {
+        setRibbonAnim('out');
+        ribbonOutTimerRef.current = window.setTimeout(() => {
+          ribbonOutTimerRef.current = null;
+          setRibbonAnim('idle');
+        }, 580);
+      }
+      return;
+    }
+
+    setRibbonAnim(nextFav ? 'in' : 'idle');
+  }, [currentRecord?.id, isBookmarked, isClosedVisual, isTurningAnswer, displaySpreadKind]);
+
+  // Allow mouse wheel scrolling on the answer right page to step through saved records
+  useEffect(() => {
+    const pageEl = answerPageRef.current;
+    if (!pageEl || displaySpreadKind !== 'answer' || isClosedVisual) return;
+    if (!onPrevRecord && !onNextRecord) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      if (isEditingNote || phase !== 'open') return;
+      const target = e.target as HTMLElement | null;
+      if (target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA') return;
+      if (Math.abs(e.deltaY) < 12 || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
+
+      const scroller = answerScrollRef.current;
+      if (scroller && scroller.scrollHeight > scroller.clientHeight + 4) {
+        const atTop = scroller.scrollTop <= 1;
+        const atBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1;
+        if (e.deltaY < 0 && !atTop) return;
+        if (e.deltaY > 0 && !atBottom) return;
+      }
+
+      const now = Date.now();
+      if (now - answerWheelLockRef.current < 260) {
+        e.preventDefault();
+        return;
+      }
+      e.preventDefault();
+      answerWheelLockRef.current = now;
+      if (e.deltaY < 0) {
+        onPrevRecord?.();
+      } else {
+        onNextRecord?.();
+      }
+    };
+
+    pageEl.addEventListener('wheel', handleWheel, { passive: false });
+    return () => pageEl.removeEventListener('wheel', handleWheel);
+  }, [displaySpreadKind, isClosedVisual, isEditingNote, phase, onPrevRecord, onNextRecord]);
+
+  const handleCopyAnswer = (text: string) => {
+    if (!onCopyAnswerText) return;
+    onCopyAnswerText(text);
+    setAnswerCopiedFlash(true);
+    if (copyFlashTimerRef.current !== null) {
+      window.clearTimeout(copyFlashTimerRef.current);
+    }
+    copyFlashTimerRef.current = window.setTimeout(() => {
+      copyFlashTimerRef.current = null;
+      setAnswerCopiedFlash(false);
+    }, 1800);
+  };
+
   const geometry = computeBookGeometry(virtualPage);
   const leftStackShadow = buildPageStackShadow('left', geometry.leftStackPx, isDarkMode);
   const rightStackShadow = buildPageStackShadow('right', geometry.rightStackPx, isDarkMode);
@@ -805,7 +925,12 @@ export function InteractiveBook({
           onUpdateNote={onUpdateNote}
           onOpenKeepsake={onOpenKeepsake}
           onDelete={onDeleteRecord}
+          onDeleteRecords={onDeleteRecords}
           onClearAll={onClearAllHistory}
+          onClearBookmarks={onClearBookmarks}
+          onToggleQuestionResolved={onToggleQuestionResolved}
+          onCopyAnswerText={onCopyAnswerText}
+          onBatchExportKeepsakes={onBatchExportKeepsakes}
           onFocusDetail={isPortraitPhone ? () => setCameraSide('right') : undefined}
         />
       );
@@ -828,6 +953,7 @@ export function InteractiveBook({
           onSelectThemePalette={onSelectThemePalette}
           onToggleReducedMotion={onToggleReducedMotion}
           recordCount={history.length}
+          bookmarkCount={history.filter((r) => r.isFavorite).length}
           onExportBackup={onExportBackup}
           onImportBackup={onImportBackup}
         />
@@ -916,7 +1042,7 @@ export function InteractiveBook({
                     type="button"
                     disabled={isTurning}
                     onClick={onAskNext}
-                    className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-[#8d6833]/28 px-3.5 text-xs tracking-wider text-[#785624] transition-colors hover:border-[#8d6833]/60 hover:bg-[#8d6833]/8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:opacity-45 dark:border-[#d7b982]/28 dark:text-[#d7b982] dark:hover:border-[#d7b982]/60 dark:hover:bg-[#d7b982]/10 [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:px-3 [@media(max-height:540px)]:text-[11px]"
+                    className="archival-btn-surface inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-xs tracking-wider transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:opacity-45 dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:px-3 [@media(max-height:540px)]:text-[11px]"
                   >
                     <PenLine className="h-3.5 w-3.5 [@media(max-height:540px)]:h-3 [@media(max-height:540px)]:w-3" aria-hidden="true" />
                     <span>再问一题</span>
@@ -932,7 +1058,7 @@ export function InteractiveBook({
                   type="button"
                   disabled={isTurning}
                   onClick={onAskNext}
-                  className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-[#8d6833]/28 px-3.5 text-xs tracking-wider text-[#785624] transition-colors hover:border-[#8d6833]/60 hover:bg-[#8d6833]/8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:opacity-45 dark:border-[#d7b982]/28 dark:text-[#d7b982] dark:hover:border-[#d7b982]/60 dark:hover:bg-[#d7b982]/10 [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:px-3 [@media(max-height:540px)]:text-[11px]"
+                  className="archival-btn-surface inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-xs tracking-wider transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:opacity-45 dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:px-3 [@media(max-height:540px)]:text-[11px]"
                 >
                   <PenLine className="h-3.5 w-3.5 [@media(max-height:540px)]:h-3 [@media(max-height:540px)]:w-3" aria-hidden="true" />
                   <span>再问一题</span>
@@ -957,9 +1083,25 @@ export function InteractiveBook({
 
         {/* RIGHT PAGE: Answer revelation with "再翻一页" directly beneath the answer and "籤 · XXX" in bottom-right */}
         <section
+          ref={answerPageRef}
           aria-label="答案之页"
           aria-live="polite"
-          className="paper-page-right book-page-pad flex h-full min-h-0 flex-1 flex-col justify-between overflow-clip rounded-r-[12px] text-[#231d17] dark:text-[#ece6d9]"
+          tabIndex={-1}
+          onKeyDown={(e) => {
+            if (isEditingNote || phase !== 'open') return;
+            const target = e.target as HTMLElement | null;
+            if (target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA') return;
+            if (e.key === 'ArrowUp' && onPrevRecord) {
+              e.preventDefault();
+              e.stopPropagation();
+              onPrevRecord();
+            } else if (e.key === 'ArrowDown' && onNextRecord) {
+              e.preventDefault();
+              e.stopPropagation();
+              onNextRecord();
+            }
+          }}
+          className="paper-page-right book-page-pad flex h-full min-h-0 flex-1 flex-col justify-between overflow-clip rounded-r-[12px] text-[#231d17] focus:outline-none dark:text-[#ece6d9]"
         >
           <div className="book-bar-top flex shrink-0 items-center justify-between border-b border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
             <span className="tracking-wider">
@@ -976,7 +1118,10 @@ export function InteractiveBook({
             </span>
           </div>
 
-          <div className="paper-scroll my-2 flex min-h-0 flex-1 flex-col overflow-y-auto py-2 text-center">
+          <div
+            ref={answerScrollRef}
+            className="paper-scroll my-2 flex min-h-0 flex-1 flex-col overflow-y-auto py-2 text-center"
+          >
             <div className="my-auto flex w-full flex-col items-center">
             {isTurningAnswer ? (
               <div className="space-y-3 [@media(max-height:540px)]:space-y-2">
@@ -1002,7 +1147,15 @@ export function InteractiveBook({
                   aria-hidden="true"
                 />
                 <h2 className="font-oracle text-balance text-[clamp(1.75rem,3vw,2.4rem)] font-semibold leading-[1.45] tracking-[0.04em] text-[#1e1812] dark:text-[#f2ede2] [@media(max-height:540px)]:text-xl [@media(max-height:540px)]:leading-[1.38]">
-                  {currentRecord.answer}
+                  <button
+                    type="button"
+                    data-testid="answer-copy-text"
+                    onClick={() => handleCopyAnswer(currentRecord.answer)}
+                    data-tooltip={answerCopiedFlash ? '已复制' : '轻点复制'}
+                    className="cursor-pointer rounded-lg px-2 py-0.5 text-center transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982]"
+                  >
+                    {currentRecord.answer}
+                  </button>
                 </h2>
                 <div
                   className="mx-auto h-px w-12 bg-gradient-to-r from-transparent via-[#c29b5f] to-transparent dark:via-[#d7b982]"
@@ -1014,7 +1167,7 @@ export function InteractiveBook({
                     disabled={isTurning}
                     onClick={onFlipAgain}
                     data-tooltip="再翻一页"
-                    className="inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-[#8d6833]/28 px-3.5 text-xs tracking-wider text-[#785624] transition-colors hover:border-[#8d6833]/60 hover:bg-[#8d6833]/8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:cursor-not-allowed disabled:opacity-45 dark:border-[#d7b982]/28 dark:text-[#d7b982] dark:hover:border-[#d7b982]/60 dark:hover:bg-[#d7b982]/10 [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:px-3 [@media(max-height:540px)]:text-[11px]"
+                    className="archival-btn-surface inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-xs tracking-wider transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:cursor-not-allowed disabled:opacity-45 dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:px-3 [@media(max-height:540px)]:text-[11px]"
                   >
                     <Shuffle className="h-3.5 w-3.5 [@media(max-height:540px)]:h-3 [@media(max-height:540px)]:w-3" aria-hidden="true" />
                     <span>再翻一页</span>
@@ -1160,7 +1313,7 @@ export function InteractiveBook({
                 ) : null}
                 <button
                   type="button"
-                  onClick={() => onOpenKeepsake(currentRecord)}
+                  onClick={() => onOpenKeepsake(currentRecord, 'single')}
                   aria-label="分享此页"
                   data-tooltip="分享此页"
                   className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[#615547] transition-colors hover:bg-[#231d17]/8 hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#9ea7b8] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
@@ -1265,13 +1418,16 @@ export function InteractiveBook({
         {/* Foreground single-piece silk bookmark ribbon draping down the crease and wrapping OVER the bottom book edge */}
         {phase !== 'closed' && displaySpreadKind === 'answer' ? (
           <div
-            key={isBookmarked && !isTurningAnswer ? `fg-bm-${currentRecord?.id ?? 'none'}` : 'fg-bm-idle'}
+            key={`fg-bm-${currentRecord?.id ?? 'none'}-${ribbonAnim}`}
             data-testid="spine-ribbon-foreground"
+            data-ribbon-anim={ribbonAnim}
             aria-hidden="true"
             className={`book-open-only book-spine-ribbon-fg spine-silk-ribbon-foreground pointer-events-none absolute top-[12px] -bottom-[22px] left-1/2 z-30 w-[16px] ${
-              !isClosedVisual && isBookmarked && !isTurningAnswer
+              ribbonAnim === 'in'
                 ? 'spine-silk-ribbon-foreground-in'
-                : 'spine-silk-ribbon-foreground-out'
+                : ribbonAnim === 'out'
+                  ? 'spine-silk-ribbon-foreground-out'
+                  : 'spine-silk-ribbon-foreground-idle'
             }`}
           />
         ) : null}
@@ -1388,15 +1544,9 @@ export function InteractiveBook({
                   }
                 }}
                 aria-current={active ? 'page' : undefined}
-                className={`ribbon-tab flex h-11 w-11 cursor-pointer items-center justify-center rounded-r-xl border border-l-0 text-xs tracking-widest shadow-[4px_6px_14px_rgba(0,0,0,0.42)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d6b47c] ${
-                  isToggleTab
-                    ? isClosedVisual
-                      ? 'border-[#ebd09c]/95 bg-gradient-to-b from-[#e4c489] via-[#cfa86a] to-[#b58b49] font-semibold text-[#1b140c] shadow-[4px_6px_16px_rgba(0,0,0,0.5),0_0_16px_rgba(222,186,118,0.28)] hover:from-[#edd29d] hover:to-[#c29754]'
-                      : 'border-[#8f683b]/55 bg-[#2d2119] text-[#e6cba7] hover:bg-[#3f2e22]'
-                    : active
-                      ? 'border-[#e0be82]/85 bg-gradient-to-b from-[#d8b67b] to-[#b48c50] font-medium text-[#1b140c]'
-                      : 'border-[#33425a] bg-[#172235] text-[#cbd0da] hover:text-[#f8f0de]'
-                }`}
+                data-active={active ? 'true' : 'false'}
+                data-kind={isToggleTab && isClosedVisual ? 'open' : 'normal'}
+                className="ribbon-tab ribbon-tab-themed flex h-11 w-11 cursor-pointer items-center justify-center rounded-r-xl border border-l-0 text-xs tracking-widest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d6b47c]"
               >
                 {tab.label}
               </button>
@@ -1477,15 +1627,9 @@ export function InteractiveBook({
                     }
                   }}
                   aria-current={active ? 'page' : undefined}
-                  className={`flex h-8 min-w-[48px] cursor-pointer items-center justify-center rounded-b-[10px] border border-t-0 px-2.5 text-[11px] tracking-[0.12em] shadow-[0_5px_12px_rgba(0,0,0,0.44)] transition-transform duration-150 active:translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d6b47c] ${
-                    isToggleTab
-                      ? isClosedVisual
-                        ? 'border-[#ebd09c]/90 bg-gradient-to-b from-[#e4c489] via-[#cfa86a] to-[#b58b49] font-semibold text-[#1b140c]'
-                        : 'border-[#8f683b]/55 bg-[#2d2119] text-[#e6cba7]'
-                      : active
-                        ? 'border-[#e0be82]/85 bg-gradient-to-b from-[#d8b67b] to-[#b48c50] font-medium text-[#1b140c]'
-                        : 'border-[#33425a] bg-[#172235] text-[#cbd0da]'
-                  }`}
+                  data-active={active ? 'true' : 'false'}
+                  data-kind={isToggleTab && isClosedVisual ? 'open' : 'normal'}
+                  className="ribbon-tab-mobile-themed flex h-8 min-w-[48px] cursor-pointer items-center justify-center rounded-b-[10px] border border-t-0 px-2.5 text-[11px] tracking-[0.12em] transition-transform duration-150 active:translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d6b47c]"
                 >
                   {tab.label}
                 </button>
@@ -1497,7 +1641,7 @@ export function InteractiveBook({
             <div
               role="group"
               aria-label="镜头切换左右书页"
-              className="mt-3 inline-flex items-center gap-0.5 rounded-full border border-[#d7b982]/26 bg-[#121a28]/95 p-0.5 text-[10.5px] shadow-[0_4px_12px_rgba(0,0,0,0.38)]"
+              className="portrait-camera-dock mt-3 inline-flex items-center gap-0.5 rounded-full border p-0.5 text-[10.5px]"
             >
               {(
                 [
@@ -1531,11 +1675,10 @@ export function InteractiveBook({
                     key={sideOpt.id}
                     type="button"
                     aria-pressed={active}
+                    data-active={active ? 'true' : 'false'}
                     onClick={() => setCameraSide(sideOpt.id)}
-                    className={`cursor-pointer rounded-full px-3 py-0.5 tracking-[0.12em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d7b982] ${
-                      active
-                        ? 'bg-[#d7b982]/90 font-medium text-[#15100a]'
-                        : 'text-[#b9c2d1] hover:text-[#f8f0dc]'
+                    className={`portrait-camera-btn cursor-pointer rounded-full border border-transparent px-3 py-0.5 tracking-[0.12em] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d7b982] ${
+                      active ? 'font-medium' : ''
                     }`}
                   >
                     {sideOpt.label}

@@ -26,9 +26,6 @@ import {
   type FlipPlan,
 } from './utils/bookPhysics';
 import {
-  buildPageShareUrl,
-  buildShareText,
-  buildTimelineShareText,
   computePatinaLevel,
   createReadingRecord,
   loadHistoryFromStorage,
@@ -41,11 +38,17 @@ import {
 } from './utils/oracle';
 import {
   buildBackupFilename,
+  filterRecordsForImportScope,
   MAX_BACKUP_FILE_BYTES,
   mergeReadingRecords,
   parseAndValidateBackup,
   serializeBackup,
+  type BackupScope,
 } from './utils/backup';
+import {
+  canvasToPngBytes,
+  renderSingleKeepsakeCardToCanvas,
+} from './utils/keepsakeCanvas';
 import {
   detectStaticPerformanceReason,
   getPerformanceAutoNoticeMessage,
@@ -55,7 +58,12 @@ import {
   subscribePowerSaveSignal,
   type PerformanceAutoReason,
 } from './utils/performance';
-import { pickMatchingPlateIndex } from './utils/plates';
+import { pickMatchingPlateIndex, resolvePlateAsset } from './utils/plates';
+import {
+  createZipArchive,
+  sanitizeArchiveFilename,
+  type ZipArchiveEntry,
+} from './utils/zip';
 import {
   playBookmarkSound,
   playLeatherCoverCloseSound,
@@ -86,6 +94,24 @@ const DARK_THEME_KEY = 'book_of_answers_dark_theme_v1';
 const REDUCED_MOTION_KEY = 'book_of_answers_reduced_motion_v1';
 const PERF_NOTICE_DISMISSED_KEY = 'book_of_answers_perf_notice_dismissed_v1';
 
+const KEEPSAKE_QR_PREF_KEY = 'book_of_answers_keepsake_qr_v1';
+const KEEPSAKE_HIDE_QUESTION_PREF_KEY = 'book_of_answers_keepsake_hide_question_v1';
+const KEEPSAKE_HIDE_TIME_PREF_KEY = 'book_of_answers_keepsake_hide_time_v1';
+const KEEPSAKE_SHOW_NOTE_PREF_KEY = 'book_of_answers_keepsake_show_note_v1';
+
+function loadImageOptional(src: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.referrerPolicy = 'no-referrer';
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+    if (img.complete && img.naturalWidth > 0) {
+      resolve(img);
+    }
+  });
+}
+
 export default function App() {
   const [phase, setPhase] = useState<BookPhase>('closed');
   const [spreadKind, setSpreadKind] = useState<SpreadKind>('answer');
@@ -99,8 +125,6 @@ export default function App() {
   const [questionError, setQuestionError] = useState<string | null>(null);
   const [selectedChapter, setSelectedChapter] = useState<ChapterId | null>(null);
   const [currentRecord, setCurrentRecord] = useState<ReadingRecord | null>(null);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
   const [keepsakeState, setKeepsakeState] = useState<{
     record: ReadingRecord;
     mode: KeepsakeShareMode;
@@ -190,8 +214,6 @@ export default function App() {
   const [deskBackdropSrc, setDeskBackdropSrc] = useState<string>(DESK_BACKDROP_SRC);
   const [isDeskBackdropBaked, setIsDeskBackdropBaked] = useState<boolean>(false);
   const phaseTimerRef = useRef<number | null>(null);
-  const copyTimerRef = useRef<number | null>(null);
-  const linkCopyTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -239,12 +261,6 @@ export default function App() {
   useEffect(() => {
     return () => {
       clearPhaseTimer();
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-      if (linkCopyTimerRef.current !== null) {
-        window.clearTimeout(linkCopyTimerRef.current);
-      }
     };
   }, [clearPhaseTimer]);
 
@@ -743,6 +759,15 @@ export default function App() {
     }
   }, [currentRecord, handleReopenRecord, history, phase]);
 
+  const handleNextRecord = useCallback(() => {
+    if (phase === 'opening' || phase === 'turning' || phase === 'closing') return;
+    if (history.length === 0 || !currentRecord) return;
+    const idx = history.findIndex((item) => item.id === currentRecord.id);
+    if (idx > 0) {
+      handleReopenRecord(history[idx - 1]);
+    }
+  }, [currentRecord, handleReopenRecord, history, phase]);
+
   const handleUpdateNote = useCallback(
     (id: string, note: string) => {
       const cleaned = note.trim();
@@ -857,41 +882,180 @@ export default function App() {
     announce('已删除该条记录');
   };
 
+  const handleDeleteRecords = (ids: string[]) => {
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
+    if (soundEnabled) {
+      playPaperBurnSound(2250, ids.length > 1);
+    }
+    setHistory((prev) => prev.filter((item) => !idSet.has(item.id)));
+    if (currentRecord && idSet.has(currentRecord.id)) {
+      setCurrentRecord(null);
+    }
+    if (keepsakeState && idSet.has(keepsakeState.record.id)) {
+      setKeepsakeState(null);
+    }
+    announce(ids.length === 1 ? '已删除该条记录' : `已删除 ${ids.length} 条记录`);
+  };
+
   const handleClearAllHistory = () => {
     if (soundEnabled) {
       playPaperBurnSound(2350, true);
     }
-    setHistory([]);
-    setCurrentRecord(null);
-    setKeepsakeState(null);
-    announce('已清空所有记录');
+    const nonBookmarkedCount = history.filter((item) => !item.isFavorite).length;
+    setHistory((prev) => prev.filter((item) => item.isFavorite));
+    if (currentRecord && !currentRecord.isFavorite) {
+      setCurrentRecord(null);
+    }
+    if (keepsakeState && !keepsakeState.record.isFavorite) {
+      setKeepsakeState(null);
+    }
+    announce(
+      nonBookmarkedCount > 0 ? '已清空未加书签的记录，书签已保留' : '当前无未加书签的记录',
+    );
   };
 
-  const handleExportBackup = (): { ok: boolean; message: string } => {
+  const handleClearBookmarks = () => {
+    if (soundEnabled) {
+      playPaperBurnSound(2350, true);
+    }
+    setHistory((prev) => prev.filter((item) => !item.isFavorite));
+    if (currentRecord?.isFavorite) {
+      setCurrentRecord(null);
+    }
+    if (keepsakeState?.record.isFavorite) {
+      setKeepsakeState(null);
+    }
+    announce('已清除所有书签');
+  };
+
+  const handleToggleQuestionResolved = useCallback(
+    (questionKey: string) => {
+      const targetKey = questionKey.trim();
+      if (!targetKey) return;
+      const group = history.filter(
+        (item) => !item.isSilentQuestion && item.question.trim() === targetKey,
+      );
+      if (group.length === 0) return;
+      const nextResolved = !group.some((item) => item.resolved);
+      const applyResolved = (item: ReadingRecord): ReadingRecord =>
+        !item.isSilentQuestion && item.question.trim() === targetKey
+          ? { ...item, resolved: nextResolved }
+          : item;
+      setHistory((prev) => prev.map(applyResolved));
+      setCurrentRecord((prev) => (prev ? applyResolved(prev) : prev));
+      setKeepsakeState((prev) =>
+        prev ? { ...prev, record: applyResolved(prev.record) } : prev,
+      );
+      announce(nextResolved ? '已标记该问题为已解决' : '已取消已解决标记');
+    },
+    [announce, history],
+  );
+
+  const handleBatchExportKeepsakes = async (
+    records: ReadingRecord[],
+    label: string,
+    onProgress?: (done: number, total: number) => void,
+  ): Promise<{ ok: boolean; message: string }> => {
+    if (records.length === 0) {
+      return { ok: false, message: '暂无可导出的签卡。' };
+    }
     try {
+      const readBool = (key: string, fallback: boolean): boolean => {
+        try {
+          const val = window.localStorage.getItem(key);
+          return val === null ? fallback : val === 'true';
+        } catch {
+          return fallback;
+        }
+      };
+      const showQr = readBool(KEEPSAKE_QR_PREF_KEY, true);
+      const hideQuestion = readBool(KEEPSAKE_HIDE_QUESTION_PREF_KEY, false);
+      const hideTime = readBool(KEEPSAKE_HIDE_TIME_PREF_KEY, false);
+      const showNote = readBool(KEEPSAKE_SHOW_NOTE_PREF_KEY, false);
+      const theme = BOOK_THEME_MAP[activeThemeId];
+      const offCanvas = document.createElement('canvas');
+      const entries: ZipArchiveEntry[] = [];
+
+      for (let idx = 0; idx < records.length; idx += 1) {
+        const item = records[idx];
+        const asset = resolvePlateAsset(item.plateIndex, item.id, item);
+        const plateImg = await loadImageOptional(asset.src);
+        renderSingleKeepsakeCardToCanvas(offCanvas, {
+          record: item,
+          theme,
+          showQr,
+          hideQuestion,
+          hideTime,
+          showNote,
+          loadedPlateImg: plateImg,
+          plateAsset: asset,
+        });
+        const seq = String(idx + 1).padStart(String(records.length).length < 2 ? 2 : String(records.length).length, '0');
+        const pageStr = String(item.page).padStart(3, '0');
+        entries.push({
+          filename: `${seq}-第${pageStr}页-${sanitizeArchiveFilename(item.answer, 14)}.png`,
+          data: await canvasToPngBytes(offCanvas),
+          modifiedAt: new Date(item.createdAt),
+        });
+        onProgress?.(idx + 1, records.length);
+      }
+
+      offCanvas.width = 0;
+      offCanvas.height = 0;
+
+      const zipBytes = createZipArchive(entries);
+      const blob = new Blob([zipBytes.buffer as ArrayBuffer], { type: 'application/zip' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.download = `答案之書-${sanitizeArchiveFilename(label, 12)}签卡-${records.length}张.zip`;
+      link.href = url;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1200);
+      const message = `已打包导出 ${records.length} 张${label}签卡`;
+      announce(message);
+      return { ok: true, message };
+    } catch {
+      return { ok: false, message: '批量导出失败，请重试。' };
+    }
+  };
+
+  const handleExportBackup = (scope: BackupScope = 'all'): { ok: boolean; message: string } => {
+    try {
+      const targetRecords =
+        scope === 'bookmarks' ? history.filter((rec) => rec.isFavorite) : history;
+      if (scope === 'bookmarks' && targetRecords.length === 0) {
+        return { ok: false, message: '暂无书签可导出。' };
+      }
       const json = serializeBackup({
         history,
         usageCount,
-        preferences: {
-          soundEnabled,
-          musicEnabled,
-          themePreference,
-          lightThemeId,
-          darkThemeId,
-          reducedMotionPreference,
-        },
+        scope,
+        preferences:
+          scope === 'all'
+            ? {
+                soundEnabled,
+                musicEnabled,
+                themePreference,
+                lightThemeId,
+                darkThemeId,
+                reducedMotionPreference,
+              }
+            : undefined,
       });
       const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
-      link.download = buildBackupFilename();
+      link.download = buildBackupFilename(Date.now(), scope);
       link.href = url;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       const message =
-        history.length > 0
-          ? `已导出 ${history.length} 条记录及偏好设置`
-          : '已导出偏好设置备份';
+        scope === 'bookmarks'
+          ? `已导出 ${targetRecords.length} 条书签备份`
+          : history.length > 0
+            ? `已导出 ${history.length} 条记录及偏好设置`
+            : '已导出偏好设置备份';
       announce(message);
       return { ok: true, message };
     } catch {
@@ -899,7 +1063,10 @@ export default function App() {
     }
   };
 
-  const handleImportBackup = async (file: File): Promise<{ ok: boolean; message: string }> => {
+  const handleImportBackup = async (
+    file: File,
+    scope: BackupScope = 'all',
+  ): Promise<{ ok: boolean; message: string }> => {
     if (file.size > MAX_BACKUP_FILE_BYTES) {
       return { ok: false, message: '备份文件过大，无法导入。' };
     }
@@ -914,11 +1081,18 @@ export default function App() {
       return { ok: false, message: parsed.error };
     }
 
-    const merged = mergeReadingRecords(history, parsed.data.history, MAX_HISTORY_RECORDS);
-    setHistory(merged.records);
-    setUsageCount((prev) => Math.max(prev, parsed.data.usageCount, merged.records.length));
+    const scopedIncoming = filterRecordsForImportScope(parsed.data.history, scope);
+    if (scope === 'bookmarks' && scopedIncoming.length === 0) {
+      return { ok: false, message: '备份文件中未包含书签记录。' };
+    }
 
-    const prefs = parsed.data.preferences;
+    const merged = mergeReadingRecords(history, scopedIncoming, MAX_HISTORY_RECORDS);
+    setHistory(merged.records);
+    setUsageCount((prev) =>
+      Math.max(prev, scope === 'all' ? parsed.data.usageCount : prev, merged.records.length),
+    );
+
+    const prefs = scope === 'all' ? parsed.data.preferences : {};
     if (typeof prefs.soundEnabled === 'boolean') setSoundEnabled(prefs.soundEnabled);
     if (typeof prefs.musicEnabled === 'boolean') setMusicEnabled(prefs.musicEnabled);
     if (prefs.themePreference) setThemePreference(prefs.themePreference);
@@ -931,11 +1105,14 @@ export default function App() {
     const parts: string[] = [];
     if (merged.addedCount > 0) parts.push(`新增 ${merged.addedCount} 条`);
     if (merged.updatedCount > 0) parts.push(`更新 ${merged.updatedCount} 条`);
-    if (parts.length === 0 && parsed.data.history.length > 0) parts.push('记录已是最新');
+    if (parts.length === 0 && scopedIncoming.length > 0) {
+      parts.push(scope === 'bookmarks' ? '书签已是最新' : '记录已是最新');
+    }
     if (Object.keys(prefs).length > 0 && parts.length === 0) parts.push('已恢复偏好设置');
     if (parsed.skippedCount > 0) parts.push(`跳过 ${parsed.skippedCount} 条异常记录`);
 
-    const message = `已导入：${parts.join('，')}`;
+    const prefix = scope === 'bookmarks' ? '已导入书签：' : '已导入：';
+    const message = `${prefix}${parts.join('，')}`;
     announce(message);
     return { ok: true, message };
   };
@@ -955,37 +1132,11 @@ export default function App() {
     }
   };
 
-  const handleCopyRecord = async (
-    record: ReadingRecord,
-    timelineSeries?: ReadingRecord[],
-    options?: { hideQuestion?: boolean; hideTime?: boolean; showNote?: boolean },
-  ) => {
-    const text =
-      timelineSeries && timelineSeries.length >= 2
-        ? buildTimelineShareText(timelineSeries, options)
-        : buildShareText(record, options);
-    await writeClipboardText(text);
-    setCopiedId(record.id);
-    announce(timelineSeries && timelineSeries.length >= 2 ? '同问时间线已复制' : '答复文字已复制');
-    if (copyTimerRef.current !== null) {
-      window.clearTimeout(copyTimerRef.current);
-    }
-    copyTimerRef.current = window.setTimeout(() => {
-      setCopiedId(null);
-    }, 2200);
-  };
-
-  const handleCopyShareLink = async (record: ReadingRecord) => {
-    const shareUrl = buildPageShareUrl(window.location.href, record.page);
-    await writeClipboardText(shareUrl);
-    setCopiedLinkId(record.id);
-    announce('分享链接已复制');
-    if (linkCopyTimerRef.current !== null) {
-      window.clearTimeout(linkCopyTimerRef.current);
-    }
-    linkCopyTimerRef.current = window.setTimeout(() => {
-      setCopiedLinkId(null);
-    }, 2200);
+  const handleCopyAnswerText = async (text: string) => {
+    const cleaned = text.trim();
+    if (!cleaned) return;
+    await writeClipboardText(cleaned);
+    announce('已复制答案文字');
   };
 
   return (
@@ -1071,6 +1222,8 @@ export default function App() {
           onAskNext={handleCloseToAskAgain}
           onFlipAgain={handleFlipAgain}
           onPrevRecord={handlePrevRecord}
+          onNextRecord={handleNextRecord}
+          onCopyAnswerText={handleCopyAnswerText}
           onUpdateNote={handleUpdateNote}
           onClearChapter={() => setSelectedChapter(null)}
           onOpenSpread={handleOpenSpread}
@@ -1080,7 +1233,11 @@ export default function App() {
           onToggleFavorite={handleToggleFavorite}
           onOpenKeepsake={(record, mode = 'single') => setKeepsakeState({ record, mode })}
           onDeleteRecord={handleDeleteRecord}
+          onDeleteRecords={handleDeleteRecords}
           onClearAllHistory={handleClearAllHistory}
+          onClearBookmarks={handleClearBookmarks}
+          onToggleQuestionResolved={handleToggleQuestionResolved}
+          onBatchExportKeepsakes={handleBatchExportKeepsakes}
           onToggleSound={() => setSoundEnabled((prev) => !prev)}
           onToggleMusic={() => setMusicEnabled((prev) => !prev)}
           onChangeTheme={setThemePreference}
@@ -1126,10 +1283,6 @@ export default function App() {
         history={history}
         initialMode={keepsakeState?.mode ?? 'single'}
         defaultThemeId={activeThemeId}
-        isCopied={keepsakeState !== null && copiedId === keepsakeState.record.id}
-        isLinkCopied={keepsakeState !== null && copiedLinkId === keepsakeState.record.id}
-        onCopy={handleCopyRecord}
-        onCopyLink={handleCopyShareLink}
         onClose={() => setKeepsakeState(null)}
       />
 

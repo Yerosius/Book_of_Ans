@@ -175,6 +175,7 @@ export function BrandedQuestionInput({
 
   const [focused, setFocused] = useState(false);
   const [diceTurns, setDiceTurns] = useState(0);
+  const [isRolling, setIsRolling] = useState(false);
   const [glyphs, setGlyphs] = useState<BrandedGlyph[]>(() =>
     Array.from(value).map((ch) => ({ key: seqRef.current++, char: ch, isNew: false })),
   );
@@ -383,6 +384,7 @@ export function BrandedQuestionInput({
       window.clearTimeout(rollTimerRef.current);
       rollTimerRef.current = null;
     }
+    setIsRolling(false);
   };
 
   const handleChange = (nextVal: string) => {
@@ -415,12 +417,14 @@ export function BrandedQuestionInput({
     const nextQuestion = pickRandomQuestion(currentText);
 
     if (currentText.length > 0 && !reducedMotion) {
-      // Phase 1: clear all current characters in a golden ash/smoke burst
+      // Phase 1: clear all current characters in a golden ash/smoke burst while suppressing placeholder flash
+      setIsRolling(true);
       onChange('');
       syncVisualDiff(currentText, '');
       // Phase 2: brand in the newly rolled question after smoke lifts
       rollTimerRef.current = window.setTimeout(() => {
         rollTimerRef.current = null;
+        setIsRolling(false);
         onChange(nextQuestion);
         syncVisualDiff('', nextQuestion);
       }, 280);
@@ -460,15 +464,19 @@ export function BrandedQuestionInput({
             className="pointer-events-none col-start-1 row-start-1 z-10 w-full whitespace-pre-wrap break-words px-10 py-2 text-center font-oracle text-[18px] leading-[1.7] tracking-[0.06em]"
           >
             {glyphs.length === 0 ? (
-              <span
-                className={`inline-block text-[15px] font-normal tracking-[0.22em] transition-colors duration-200 ${
-                  focused
-                    ? 'text-[#d6c5a5]/38 drop-shadow-[0_1px_5px_rgba(0,0,0,0.55)]'
-                    : 'text-[#f5e7c8]/84 drop-shadow-[0_1px_8px_rgba(0,0,0,0.95)]'
-                }`}
-              >
-                {focused ? '落笔烙印心中之问…' : '轻触此处，写下问题…'}
-              </span>
+              isRolling ? (
+                <span className="inline-block text-[15px] opacity-0">&nbsp;</span>
+              ) : (
+                <span
+                  className={`inline-block text-[15px] font-normal tracking-[0.22em] transition-colors duration-200 ${
+                    focused
+                      ? 'text-[#d6c5a5]/38 drop-shadow-[0_1px_5px_rgba(0,0,0,0.55)]'
+                      : 'text-[#f5e7c8]/84 drop-shadow-[0_1px_8px_rgba(0,0,0,0.95)]'
+                  }`}
+                >
+                  {focused ? '落笔烙印心中之问…' : '轻触此处，写下问题…'}
+                </span>
+              )
             ) : (
               glyphs.map((g) =>
                 g.char === '\n' ? (

@@ -126,6 +126,10 @@ function sanitizeRecord(item: unknown): ReadingRecord | null {
     sanitized.noteUpdatedAt = Math.floor(raw.noteUpdatedAt);
   }
 
+  if (typeof raw.resolved === 'boolean') {
+    sanitized.resolved = raw.resolved;
+  }
+
   if (
     typeof raw.plateIndex === 'number' &&
     Number.isInteger(raw.plateIndex) &&

@@ -1,17 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Check,
+  ChevronLeft,
+  ChevronRight,
   Clock,
-  Copy,
   Download,
   FolderArchive,
   HelpCircle,
-  History,
-  Link2,
+  LayoutGrid,
+  List,
   Maximize2,
   PenLine,
   QrCode,
-  ScrollText,
   X,
 } from 'lucide-react';
 import type { BookThemeId, KeepsakeShareMode, ReadingRecord } from '../types/oracle';
@@ -34,19 +33,13 @@ const KEEPSAKE_HIDE_QUESTION_PREF_KEY = 'book_of_answers_keepsake_hide_question_
 const KEEPSAKE_HIDE_TIME_PREF_KEY = 'book_of_answers_keepsake_hide_time_v1';
 const KEEPSAKE_SHOW_NOTE_PREF_KEY = 'book_of_answers_keepsake_show_note_v1';
 
+type TimelineShareTab = 'compact' | 'individual';
+
 interface KeepsakeDialogProps {
   record: ReadingRecord | null;
   history: ReadingRecord[];
   initialMode?: KeepsakeShareMode;
   defaultThemeId: BookThemeId;
-  isCopied: boolean;
-  isLinkCopied: boolean;
-  onCopy: (
-    record: ReadingRecord,
-    timelineSeries?: ReadingRecord[],
-    options?: { hideQuestion?: boolean; hideTime?: boolean; showNote?: boolean },
-  ) => void;
-  onCopyLink: (record: ReadingRecord) => void;
   onClose: () => void;
 }
 
@@ -68,19 +61,17 @@ export function KeepsakeDialog({
   history,
   initialMode = 'single',
   defaultThemeId,
-  isCopied,
-  isLinkCopied,
-  onCopy,
-  onCopyLink,
   onClose,
 }: KeepsakeDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const [selectedThemeId, setSelectedThemeId] = useState<BookThemeId>(defaultThemeId);
-  const [shareMode, setShareMode] = useState<KeepsakeShareMode>(initialMode);
+  const [timelineTab, setTimelineTab] = useState<TimelineShareTab>('compact');
+  const [activeSeriesIndex, setActiveSeriesIndex] = useState<number>(0);
   const [isExportingZip, setIsExportingZip] = useState(false);
   const [isFullscreenOpen, setIsFullscreenOpen] = useState(false);
+  const [renderTick, setRenderTick] = useState(0);
   const [showQr, setShowQr] = useState<boolean>(() => {
     if (typeof window === 'undefined') return true;
     try {
@@ -116,22 +107,31 @@ export function KeepsakeDialog({
   });
   const [fontsReadyTick, setFontsReadyTick] = useState(0);
   const [loadedPlateImg, setLoadedPlateImg] = useState<HTMLImageElement | null>(null);
-  const userPickedThemeRef = useRef(false);
 
   const sameQuestionSeries = useMemo(
     () => (record ? getSameQuestionSeries(history, record) : []),
     [history, record],
   );
   const hasSeries = sameQuestionSeries.length >= 2;
-  const effectiveMode: KeepsakeShareMode =
-    hasSeries && shareMode === 'timeline' ? 'timeline' : 'single';
+  const isTimelineEntry = initialMode === 'timeline' && hasSeries;
+  const isCompactTimeline = isTimelineEntry && timelineTab === 'compact';
+  const isIndividualSeries = isTimelineEntry && timelineTab === 'individual';
+  const effectiveCanvasMode: KeepsakeShareMode = isCompactTimeline ? 'timeline' : 'single';
+
+  const safeSeriesIndex = Math.max(
+    0,
+    Math.min(activeSeriesIndex, Math.max(0, sameQuestionSeries.length - 1)),
+  );
+  const displayedRecord = isIndividualSeries
+    ? sameQuestionSeries[safeSeriesIndex] ?? record
+    : record;
 
   const plateAsset = useMemo(
     () =>
-      record
-        ? resolvePlateAsset(record.plateIndex, record.id, record)
+      displayedRecord
+        ? resolvePlateAsset(displayedRecord.plateIndex, displayedRecord.id, displayedRecord)
         : null,
-    [record],
+    [displayedRecord],
   );
 
   // Persist share card display preferences locally
@@ -167,18 +167,19 @@ export function KeepsakeDialog({
     }
   }, [showNote]);
 
-  // Sync default theme & requested mode each time dialog opens for a record
+  // Reset theme, tab, and carousel position when dialog opens for a new record/mode
   useEffect(() => {
     if (record) {
-      userPickedThemeRef.current = false;
       setSelectedThemeId(defaultThemeId);
-      setShareMode(hasSeries && initialMode === 'timeline' ? 'timeline' : 'single');
+      setTimelineTab('compact');
+      const idx = sameQuestionSeries.findIndex((item) => item.id === record.id);
+      setActiveSeriesIndex(idx >= 0 ? idx : 0);
     } else {
       setIsFullscreenOpen(false);
     }
-  }, [record, defaultThemeId, initialMode, hasSeries]);
+  }, [record, defaultThemeId, initialMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Load matched copperplate engraving image for single-card centerpiece
+  // Load matched copperplate engraving image for the currently displayed single card
   useEffect(() => {
     if (!plateAsset) {
       setLoadedPlateImg(null);
@@ -227,25 +228,24 @@ export function KeepsakeDialog({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    if (!record) {
+    if (!record || !displayedRecord) {
       canvas.width = 0;
       canvas.height = 0;
       return;
     }
 
     const theme = BOOK_THEMES.find((t) => t.id === selectedThemeId) ?? BOOK_THEMES[0];
-    if (effectiveMode === 'timeline' && sameQuestionSeries.length >= 2) {
+    if (isCompactTimeline && sameQuestionSeries.length >= 2) {
       renderTimelineCardToCanvas(canvas, {
         series: sameQuestionSeries,
         theme,
-        showQr,
         hideQuestion,
         hideTime,
         showNote,
       });
     } else {
       renderSingleKeepsakeCardToCanvas(canvas, {
-        record,
+        record: displayedRecord,
         theme,
         showQr,
         hideQuestion,
@@ -255,9 +255,11 @@ export function KeepsakeDialog({
         plateAsset,
       });
     }
+    setRenderTick((prev) => prev + 1);
   }, [
     record,
-    effectiveMode,
+    displayedRecord,
+    isCompactTimeline,
     sameQuestionSeries,
     selectedThemeId,
     showQr,
@@ -270,12 +272,11 @@ export function KeepsakeDialog({
   ]);
 
   const handleDownload = () => {
-    if (!canvasRef.current || !record) return;
+    if (!canvasRef.current || !displayedRecord) return;
     const canvas = canvasRef.current;
-    const filename =
-      effectiveMode === 'timeline'
-        ? `答案之書-同问时间线-${sanitizeArchiveFilename(record.question, 16)}-${selectedThemeId}.png`
-        : `答案之書-第${String(record.page).padStart(3, '0')}页-${selectedThemeId}.png`;
+    const filename = isCompactTimeline
+      ? `答案之書-同问时间线-${sanitizeArchiveFilename(displayedRecord.question, 16)}-${selectedThemeId}.png`
+      : `答案之書-第${String(displayedRecord.page).padStart(3, '0')}页-${selectedThemeId}.png`;
     if (typeof canvas.toBlob === 'function') {
       canvas.toBlob((blob) => {
         if (!blob) return;
@@ -302,11 +303,10 @@ export function KeepsakeDialog({
       const offCanvas = document.createElement('canvas');
       const entries: ZipArchiveEntry[] = [];
 
-      // 1. Chronological timeline overview image
+      // 1. Chronological compact timeline overview image (no QR)
       renderTimelineCardToCanvas(offCanvas, {
         series: sameQuestionSeries,
         theme,
-        showQr,
         hideQuestion,
         hideTime,
         showNote,
@@ -358,343 +358,370 @@ export function KeepsakeDialog({
   };
 
   const activeTheme = BOOK_THEMES.find((t) => t.id === selectedThemeId) ?? BOOK_THEMES[0];
+  const dialogTitle = isTimelineEntry ? '分享时间线' : '分享此页';
+  const fullscreenModeLabel = isCompactTimeline
+    ? '同问时间线预览'
+    : isIndividualSeries
+      ? `逐张签卡预览 (${safeSeriesIndex + 1}/${sameQuestionSeries.length})`
+      : '单页签卡预览';
 
   return (
     <>
-    <dialog
-      ref={dialogRef}
-      aria-labelledby="keepsake-dialog-title"
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose();
-      }}
-      onClick={(e) => {
-        if (e.target === dialogRef.current) onClose();
-      }}
-      className="keepsake-dialog-shell paper-scroll m-auto max-h-[92dvh] w-[min(92vw,420px)] overflow-y-auto rounded-2xl border border-[#231d17]/15 bg-[#f7f2e8] p-4 text-[#231d17] shadow-2xl backdrop:bg-black/72 sm:p-5 dark:border-[#d7b982]/24 dark:bg-[#141a26] dark:text-[#f2ede2]"
-    >
-      {/* Row 1: Uncrowded title bar */}
-      <div className="mb-3 flex items-center justify-between gap-3 border-b border-[#231d17]/10 pb-2.5 dark:border-[#d7b982]/16">
-        <div className="flex min-w-0 items-baseline gap-2">
-          <h3
-            id="keepsake-dialog-title"
-            className="font-oracle shrink-0 whitespace-nowrap text-base font-medium tracking-wider text-[#231d17] sm:text-lg dark:text-[#f2ede2]"
-          >
-            分享此页
-          </h3>
-          {hasSeries ? (
-            <span className="truncate whitespace-nowrap text-xs text-[#7c7060] dark:text-[#98a2b4]">
-              · 同问 {toChineseUppercaseNumber(sameQuestionSeries.length)} 次
-            </span>
-          ) : null}
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="关闭分享窗口"
-          data-tooltip="关闭"
-          className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[#6a5e50] transition-colors hover:bg-[#231d17]/8 hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] dark:text-[#98a2b4] dark:hover:bg-[#d7b982]/12 dark:hover:text-[#f2ede2]"
-        >
-          <X className="h-4 w-4" aria-hidden="true" />
-        </button>
-      </div>
-
-      {/* Row 2 (only when series exists): Full-width single-line segmented switcher */}
-      {hasSeries ? (
-        <div
-          role="tablist"
-          aria-label="分享样式"
-          className="mb-3 grid grid-cols-2 gap-1 rounded-xl border border-[#8d6833]/20 bg-[#efe8d9]/65 p-1 text-xs dark:border-[#d7b982]/18 dark:bg-[#0e131d]/75"
-        >
-          <button
-            type="button"
-            role="tab"
-            data-testid="share-mode-single"
-            aria-selected={effectiveMode === 'single'}
-            onClick={() => setShareMode('single')}
-            className={`inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] ${
-              effectiveMode === 'single'
-                ? 'bg-gradient-to-b from-[#efe0be] to-[#e4cd9a] font-medium text-[#442d10] shadow-[inset_0_1px_0_rgba(255,252,245,0.7)] dark:bg-none dark:bg-[#d7b982] dark:text-[#121722] dark:shadow-none'
-                : 'text-[#5c5043] hover:text-[#231d17] dark:text-[#9ea7b8] dark:hover:text-[#f2ede2]'
-            }`}
-          >
-            <ScrollText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>单页签卡</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            data-testid="share-mode-timeline"
-            aria-selected={effectiveMode === 'timeline'}
-            onClick={() => setShareMode('timeline')}
-            className={`inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] ${
-              effectiveMode === 'timeline'
-                ? 'bg-gradient-to-b from-[#efe0be] to-[#e4cd9a] font-medium text-[#442d10] shadow-[inset_0_1px_0_rgba(255,252,245,0.7)] dark:bg-none dark:bg-[#d7b982] dark:text-[#121722] dark:shadow-none'
-                : 'text-[#5c5043] hover:text-[#231d17] dark:text-[#9ea7b8] dark:hover:text-[#f2ede2]'
-            }`}
-          >
-            <History className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>同问时间线</span>
-          </button>
-        </div>
-      ) : null}
-
-      {/* Focal artwork preview — click or tap to open fullscreen zoomed viewer */}
-      <div
-        className={`group relative ${
-          effectiveMode === 'timeline'
-            ? 'w-full'
-            : 'mx-auto w-full max-w-[264px] sm:max-w-[300px]'
-        }`}
+      <dialog
+        ref={dialogRef}
+        aria-labelledby="keepsake-dialog-title"
+        onCancel={(e) => {
+          e.preventDefault();
+          onClose();
+        }}
+        onClick={(e) => {
+          if (e.target === dialogRef.current) onClose();
+        }}
+        className="keepsake-dialog-shell paper-scroll m-auto max-h-[92dvh] w-[min(92vw,420px)] overflow-y-auto rounded-2xl border border-[#231d17]/15 bg-[#f7f2e8] p-4 text-[#231d17] shadow-2xl backdrop:bg-black/72 sm:p-5 dark:border-[#d7b982]/24 dark:bg-[#141a26] dark:text-[#f2ede2]"
       >
-        <div
-          className={
-            effectiveMode === 'timeline'
-              ? 'paper-scroll max-h-[34dvh] overflow-y-auto rounded-xl border border-[#231d17]/12 shadow-sm sm:max-h-[42dvh] dark:border-[#d7b982]/18'
-              : 'aspect-[3/4] w-full overflow-hidden rounded-xl border border-[#231d17]/12 shadow-sm dark:border-[#d7b982]/18'
-          }
-        >
+        {/* Row 1: Uncrowded title bar */}
+        <div className="mb-3 flex items-center justify-between gap-3 border-b border-[#231d17]/10 pb-2.5 dark:border-[#d7b982]/16">
+          <div className="flex min-w-0 items-baseline gap-2">
+            <h3
+              id="keepsake-dialog-title"
+              className="font-oracle shrink-0 whitespace-nowrap text-base font-medium tracking-wider text-[#231d17] sm:text-lg dark:text-[#f2ede2]"
+            >
+              {dialogTitle}
+            </h3>
+            {isTimelineEntry ? (
+              <span className="truncate whitespace-nowrap text-xs text-[#7c7060] dark:text-[#98a2b4]">
+                · 共 {toChineseUppercaseNumber(sameQuestionSeries.length)} 次回响
+              </span>
+            ) : null}
+          </div>
           <button
             type="button"
-            data-testid="keepsake-preview-trigger"
-            aria-label={effectiveMode === 'timeline' ? '全屏放大预览同问时间线' : '全屏放大预览签卡'}
-            data-tooltip="放大预览"
-            onClick={() => {
-              if (record) setIsFullscreenOpen(true);
-            }}
-            className="block w-full cursor-zoom-in border-0 bg-transparent p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#b08d57]"
+            onClick={onClose}
+            aria-label="关闭分享窗口"
+            data-tooltip="关闭"
+            className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[#6a5e50] transition-colors hover:bg-[#231d17]/8 hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] dark:text-[#98a2b4] dark:hover:bg-[#d7b982]/12 dark:hover:text-[#f2ede2]"
           >
-            <canvas
-              ref={canvasRef}
-              role="img"
-              data-testid="keepsake-canvas"
-              data-share-mode={effectiveMode}
-              data-series-count={String(sameQuestionSeries.length)}
-              data-qr-enabled={showQr ? 'true' : 'false'}
-              data-hide-question={hideQuestion ? 'true' : 'false'}
-              data-hide-time={hideTime ? 'true' : 'false'}
-              data-show-note={showNote ? 'true' : 'false'}
-              className={`block h-auto w-full ${effectiveMode === 'single' ? 'aspect-[3/4]' : ''}`}
-              aria-label={
-                record
-                  ? effectiveMode === 'timeline'
-                    ? `同问时间线分享图预览（${activeTheme.label}，共 ${toChineseUppercaseNumber(sameQuestionSeries.length)} 次回响）`
-                    : `分享签卡预览（${activeTheme.label}${showQr ? '，含直达二维码' : ''}）${
-                        hideQuestion
-                          ? ''
-                          : `：${record.isSilentQuestion ? '静默之问' : record.question}`
-                      }，答案：${record.answer}`
-                  : `可下载的答案之書分享图（${activeTheme.label}）`
-              }
-            />
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
-        {/* Subtle pinned corner hint for fullscreen zoom discovery (non-interactive so scroll & trigger stay unobstructed) */}
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute right-2 top-2 inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[#f5efe2]/35 bg-[#12161f]/62 text-[#f7f2e6] opacity-85 shadow-sm backdrop-blur-sm transition-opacity group-hover:opacity-100"
-        >
-          <Maximize2 className="h-3.5 w-3.5" />
-        </span>
-      </div>
-
-      {/* Paper palette selector */}
-      <div className="mt-3 flex items-center justify-between gap-2">
-        <span className="whitespace-nowrap text-xs tracking-wider text-[#6a5e50] dark:text-[#98a2b4]">
-          底色 · <span className="text-[#231d17] dark:text-[#e6dcc8]">{activeTheme.label}</span>
-        </span>
-        <div role="group" aria-label="选择签卡底色" className="flex items-center gap-2">
-          {BOOK_THEMES.map((theme) => {
-            const active = theme.id === selectedThemeId;
-            return (
-              <button
-                key={theme.id}
-                type="button"
-                aria-label={theme.label}
-                aria-pressed={active}
-                data-tooltip={theme.label}
-                onClick={() => {
-                  userPickedThemeRef.current = true;
-                  setSelectedThemeId(theme.id);
-                }}
-                style={{ backgroundColor: theme.swatch }}
-                className={`h-5.5 w-5.5 cursor-pointer rounded-full border transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] ${
-                  active
-                    ? 'scale-110 border-[#b08d57] ring-2 ring-[#b08d57]/60 ring-offset-2 ring-offset-[#f7f2e8] dark:border-[#d7b982] dark:ring-[#d7b982]/70 dark:ring-offset-[#141a26]'
-                    : 'border-[#231d17]/22 dark:border-white/22'
-                }`}
-              />
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Unified positive-polarity content toggles: selected = included in export */}
-      <div
-        role="group"
-        aria-label="导出内容选项"
-        className="mt-2.5 grid grid-cols-4 gap-1.5"
-      >
-        <button
-          type="button"
-          role="switch"
-          aria-checked={showQr}
-          aria-label="包含二维码"
-          data-testid="qr-toggle"
-          onClick={() => setShowQr((prev) => !prev)}
-          className={`inline-flex h-8 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-xl border px-1.5 text-[11px] tracking-wider transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] ${
-            showQr
-              ? 'border-[#8d6833]/45 bg-[#c29b5f]/18 font-medium text-[#593c16] dark:border-[#d7b982]/50 dark:bg-[#d7b982]/18 dark:text-[#ebd8b0]'
-              : 'border-[#231d17]/15 text-[#6a5e50] hover:bg-[#231d17]/5 dark:border-[#d7b982]/20 dark:text-[#8d97aa] dark:hover:bg-[#d7b982]/8'
-          }`}
-        >
-          <QrCode className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>二维码</span>
-        </button>
-
-        <button
-          type="button"
-          role="switch"
-          aria-checked={!hideQuestion}
-          aria-label="包含提问"
-          data-testid="show-question-toggle"
-          onClick={() => setHideQuestion((prev) => !prev)}
-          className={`inline-flex h-8 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-xl border px-1.5 text-[11px] tracking-wider transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] ${
-            !hideQuestion
-              ? 'border-[#8d6833]/45 bg-[#c29b5f]/18 font-medium text-[#593c16] dark:border-[#d7b982]/50 dark:bg-[#d7b982]/18 dark:text-[#ebd8b0]'
-              : 'border-[#231d17]/15 text-[#6a5e50] hover:bg-[#231d17]/5 dark:border-[#d7b982]/20 dark:text-[#8d97aa] dark:hover:bg-[#d7b982]/8'
-          }`}
-        >
-          <HelpCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>提问</span>
-        </button>
-
-        <button
-          type="button"
-          role="switch"
-          aria-checked={!hideTime}
-          aria-label="包含时间"
-          data-testid="show-time-toggle"
-          onClick={() => setHideTime((prev) => !prev)}
-          className={`inline-flex h-8 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-xl border px-1.5 text-[11px] tracking-wider transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] ${
-            !hideTime
-              ? 'border-[#8d6833]/45 bg-[#c29b5f]/18 font-medium text-[#593c16] dark:border-[#d7b982]/50 dark:bg-[#d7b982]/18 dark:text-[#ebd8b0]'
-              : 'border-[#231d17]/15 text-[#6a5e50] hover:bg-[#231d17]/5 dark:border-[#d7b982]/20 dark:text-[#8d97aa] dark:hover:bg-[#d7b982]/8'
-          }`}
-        >
-          <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>时间</span>
-        </button>
-
-        <button
-          type="button"
-          role="switch"
-          aria-checked={showNote}
-          aria-label="包含批注"
-          data-testid="show-note-toggle"
-          onClick={() => setShowNote((prev) => !prev)}
-          className={`inline-flex h-8 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-xl border px-1.5 text-[11px] tracking-wider transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] ${
-            showNote
-              ? 'border-[#8d6833]/45 bg-[#c29b5f]/18 font-medium text-[#593c16] dark:border-[#d7b982]/50 dark:bg-[#d7b982]/18 dark:text-[#ebd8b0]'
-              : 'border-[#231d17]/15 text-[#6a5e50] hover:bg-[#231d17]/5 dark:border-[#d7b982]/20 dark:text-[#8d97aa] dark:hover:bg-[#d7b982]/8'
-          }`}
-        >
-          <PenLine className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>批注</span>
-        </button>
-      </div>
-
-      {/* Editorial footer: quiet secondary actions + single primary download CTA */}
-      {record ? (
-        <div className="mt-3.5 space-y-2 border-t border-[#231d17]/10 pt-3 dark:border-[#d7b982]/14">
-          <div className="flex items-center gap-2">
+        {/* Row 2 (only in timeline share entry): 紧凑 vs 逐张 */}
+        {isTimelineEntry ? (
+          <div
+            role="tablist"
+            aria-label="时间线分享样式"
+            className="mb-3 grid grid-cols-2 gap-1 rounded-xl border border-[#8d6833]/20 bg-[#efe8d9]/65 p-1 text-xs dark:border-[#d7b982]/18 dark:bg-[#0e131d]/75"
+          >
             <button
               type="button"
+              role="tab"
+              data-testid="share-mode-compact"
+              aria-selected={timelineTab === 'compact'}
+              onClick={() => setTimelineTab('compact')}
+              className={`inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] ${
+                timelineTab === 'compact'
+                  ? 'archival-btn-active font-medium'
+                  : 'text-[#5c5043] hover:text-[#231d17] dark:text-[#9ea7b8] dark:hover:text-[#f2ede2]'
+              }`}
+            >
+              <List className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>紧凑</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              data-testid="share-mode-individual"
+              aria-selected={timelineTab === 'individual'}
+              onClick={() => setTimelineTab('individual')}
+              className={`inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] ${
+                timelineTab === 'individual'
+                  ? 'archival-btn-active font-medium'
+                  : 'text-[#5c5043] hover:text-[#231d17] dark:text-[#9ea7b8] dark:hover:text-[#f2ede2]'
+              }`}
+            >
+              <LayoutGrid className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>逐张</span>
+            </button>
+          </div>
+        ) : null}
+
+        {/* Focal artwork preview — click or tap to open fullscreen zoomed viewer */}
+        <div
+          className={`group relative ${
+            isCompactTimeline
+              ? 'w-full'
+              : 'mx-auto w-full max-w-[264px] sm:max-w-[300px]'
+          }`}
+        >
+          <div
+            className={
+              isCompactTimeline
+                ? 'paper-scroll max-h-[34dvh] overflow-y-auto rounded-xl border border-[#231d17]/12 shadow-sm sm:max-h-[42dvh] dark:border-[#d7b982]/18'
+                : 'aspect-[3/4] w-full overflow-hidden rounded-xl border border-[#231d17]/12 shadow-sm dark:border-[#d7b982]/18'
+            }
+          >
+            <button
+              type="button"
+              data-testid="keepsake-preview-trigger"
+              aria-label={isCompactTimeline ? '全屏放大预览同问时间线' : '全屏放大预览签卡'}
+              data-tooltip="放大预览"
+              onClick={() => {
+                if (displayedRecord) setIsFullscreenOpen(true);
+              }}
+              className="block w-full cursor-zoom-in border-0 bg-transparent p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#b08d57]"
+            >
+              <canvas
+                ref={canvasRef}
+                role="img"
+                data-testid="keepsake-canvas"
+                data-share-mode={effectiveCanvasMode}
+                data-timeline-tab={isTimelineEntry ? timelineTab : 'single'}
+                data-series-count={String(sameQuestionSeries.length)}
+                data-series-index={isIndividualSeries ? String(safeSeriesIndex) : undefined}
+                data-qr-enabled={!isCompactTimeline && showQr ? 'true' : 'false'}
+                data-hide-question={hideQuestion ? 'true' : 'false'}
+                data-hide-time={hideTime ? 'true' : 'false'}
+                data-show-note={showNote ? 'true' : 'false'}
+                className={`block h-auto w-full ${effectiveCanvasMode === 'single' ? 'aspect-[3/4]' : ''}`}
+                aria-label={
+                  displayedRecord
+                    ? isCompactTimeline
+                      ? `同问时间线分享图预览（${activeTheme.label}，共 ${toChineseUppercaseNumber(sameQuestionSeries.length)} 次回响）`
+                      : `分享签卡预览（${activeTheme.label}${showQr ? '，含直达二维码' : ''}）${
+                          hideQuestion
+                            ? ''
+                            : `：${displayedRecord.isSilentQuestion ? '静默之问' : displayedRecord.question}`
+                        }，答案：${displayedRecord.answer}`
+                    : `可下载的答案之書分享图（${activeTheme.label}）`
+                }
+              />
+            </button>
+          </div>
+
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute right-2 top-2 inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[#f5efe2]/35 bg-[#12161f]/62 text-[#f7f2e6] opacity-85 shadow-sm backdrop-blur-sm transition-opacity group-hover:opacity-100"
+          >
+            <Maximize2 className="h-3.5 w-3.5" />
+          </span>
+        </div>
+
+        {/* Carousel controls for 逐张 mode */}
+        {isIndividualSeries ? (
+          <div className="mt-2.5 flex items-center justify-center gap-3">
+            <button
+              type="button"
+              data-testid="series-prev-btn"
+              disabled={safeSeriesIndex <= 0}
+              aria-label="上一张签卡"
+              onClick={() => setActiveSeriesIndex((prev) => Math.max(0, prev - 1))}
+              className="archival-btn-surface inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <span
+              data-testid="series-counter"
+              className="min-w-[3.5rem] text-center font-mono text-xs tabular-nums text-[#5c5043] dark:text-[#c7cfdd]"
+            >
+              {safeSeriesIndex + 1} / {sameQuestionSeries.length}
+            </span>
+            <button
+              type="button"
+              data-testid="series-next-btn"
+              disabled={safeSeriesIndex >= sameQuestionSeries.length - 1}
+              aria-label="下一张签卡"
               onClick={() =>
-                onCopy(
-                  record,
-                  effectiveMode === 'timeline' ? sameQuestionSeries : undefined,
-                  { hideQuestion, hideTime, showNote },
+                setActiveSeriesIndex((prev) =>
+                  Math.min(sameQuestionSeries.length - 1, prev + 1),
                 )
               }
-              className="inline-flex h-9 flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#231d17]/18 px-2.5 text-xs tracking-wide text-[#3a3128] transition-colors hover:border-[#8d6833]/55 hover:bg-[#231d17]/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] dark:border-[#d7b982]/26 dark:text-[#d6dce8] dark:hover:border-[#d7b982]/60 dark:hover:bg-[#d7b982]/10"
+              className="archival-btn-surface inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg disabled:cursor-not-allowed disabled:opacity-40"
             >
-              {isCopied ? (
-                <>
-                  <Check className="h-3.5 w-3.5 shrink-0 text-[#31633d] dark:text-[#86c796]" aria-hidden="true" />
-                  <span>已复制</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>{effectiveMode === 'timeline' ? '复制时间线' : '复制文字'}</span>
-                </>
-              )}
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </button>
+          </div>
+        ) : null}
 
+        {/* Paper palette selector */}
+        <div className="mt-3 flex items-center justify-between gap-2">
+          <span className="whitespace-nowrap text-xs tracking-wider text-[#6a5e50] dark:text-[#98a2b4]">
+            底色 · <span className="text-[#231d17] dark:text-[#e6dcc8]">{activeTheme.label}</span>
+          </span>
+          <div role="group" aria-label="选择签卡底色" className="flex items-center gap-2">
+            {BOOK_THEMES.map((theme) => {
+              const active = theme.id === selectedThemeId;
+              return (
+                <button
+                  key={theme.id}
+                  type="button"
+                  aria-label={theme.label}
+                  aria-pressed={active}
+                  data-tooltip={theme.label}
+                  onClick={() => setSelectedThemeId(theme.id)}
+                  style={{ backgroundColor: theme.swatch }}
+                  className={`h-5.5 w-5.5 cursor-pointer rounded-full border transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] ${
+                    active
+                      ? 'scale-110 border-[#b08d57] ring-2 ring-[#b08d57]/60 ring-offset-2 ring-offset-[#f7f2e8] dark:border-[#d7b982] dark:ring-[#d7b982]/70 dark:ring-offset-[#141a26]'
+                      : 'border-[#231d17]/22 dark:border-white/22'
+                  }`}
+                />
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Content toggles: hide QR completely in compact timeline mode */}
+        <div
+          role="group"
+          aria-label="导出内容选项"
+          className={`mt-2.5 grid gap-1.5 ${isCompactTimeline ? 'grid-cols-3' : 'grid-cols-4'}`}
+        >
+          {!isCompactTimeline ? (
             <button
               type="button"
-              data-testid="copy-share-link-btn"
-              onClick={() => onCopyLink(record)}
-              className="inline-flex h-9 flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#231d17]/18 px-2.5 text-xs tracking-wide text-[#3a3128] transition-colors hover:border-[#8d6833]/55 hover:bg-[#231d17]/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] dark:border-[#d7b982]/26 dark:text-[#d6dce8] dark:hover:border-[#d7b982]/60 dark:hover:bg-[#d7b982]/10"
+              role="switch"
+              aria-checked={showQr}
+              aria-label="包含二维码"
+              data-testid="qr-toggle"
+              onClick={() => setShowQr((prev) => !prev)}
+              className={`inline-flex h-8 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-xl border px-1.5 text-[11px] tracking-wider transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] ${
+                showQr
+                  ? 'archival-btn-active font-medium'
+                  : 'archival-btn-surface opacity-75 hover:opacity-100'
+              }`}
             >
-              {isLinkCopied ? (
-                <>
-                  <Check className="h-3.5 w-3.5 shrink-0 text-[#31633d] dark:text-[#86c796]" aria-hidden="true" />
-                  <span>已复制链接</span>
-                </>
-              ) : (
-                <>
-                  <Link2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>复制链接</span>
-                </>
-              )}
+              <QrCode className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>二维码</span>
             </button>
+          ) : null}
 
-            {hasSeries ? (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={!hideQuestion}
+            aria-label="包含提问"
+            data-testid="show-question-toggle"
+            onClick={() => setHideQuestion((prev) => !prev)}
+            className={`inline-flex h-8 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-xl border px-1.5 text-[11px] tracking-wider transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] ${
+              !hideQuestion
+                ? 'archival-btn-active font-medium'
+                : 'archival-btn-surface opacity-75 hover:opacity-100'
+            }`}
+          >
+            <HelpCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>提问</span>
+          </button>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={!hideTime}
+            aria-label="包含时间"
+            data-testid="show-time-toggle"
+            onClick={() => setHideTime((prev) => !prev)}
+            className={`inline-flex h-8 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-xl border px-1.5 text-[11px] tracking-wider transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] ${
+              !hideTime
+                ? 'archival-btn-active font-medium'
+                : 'archival-btn-surface opacity-75 hover:opacity-100'
+            }`}
+          >
+            <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>时间</span>
+          </button>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={showNote}
+            aria-label="包含批注"
+            data-testid="show-note-toggle"
+            onClick={() => setShowNote((prev) => !prev)}
+            className={`inline-flex h-8 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-xl border px-1.5 text-[11px] tracking-wider transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] ${
+              showNote
+                ? 'archival-btn-active font-medium'
+                : 'archival-btn-surface opacity-75 hover:opacity-100'
+            }`}
+          >
+            <PenLine className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>批注</span>
+          </button>
+        </div>
+
+        {/* Clean footer: optional batch zip in timeline mode + primary download CTA */}
+        {displayedRecord ? (
+          <div className="mt-3.5 flex items-center gap-2 border-t border-[#231d17]/10 pt-3 dark:border-[#d7b982]/14">
+            {isTimelineEntry ? (
               <button
                 type="button"
                 data-testid="export-series-zip-btn"
                 disabled={isExportingZip}
-                aria-label="导出同问时间线与全部逐页签卡图集 (.zip)"
+                aria-label="导出同问时间线与全部逐张签卡图集 (.zip)"
                 data-tooltip="导出图集"
                 onClick={handleExportSeriesZip}
-                className="inline-flex h-9 flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#8d6833]/30 bg-[#fbf7ee]/65 px-2.5 text-xs tracking-wide text-[#5a3d17] transition-colors hover:border-[#8d6833]/60 hover:bg-[#efe0be]/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] disabled:cursor-wait disabled:opacity-55 dark:border-[#d7b982]/30 dark:bg-[#d7b982]/10 dark:text-[#e5cfa4] dark:hover:bg-[#d7b982]/18"
+                className="archival-btn-surface inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 text-xs tracking-wide disabled:cursor-wait disabled:opacity-55"
               >
                 <FolderArchive className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>{isExportingZip ? '打包中…' : '导出图集'}</span>
               </button>
             ) : null}
-          </div>
 
-          <button
-            type="button"
-            data-testid="keepsake-download-btn"
-            onClick={handleDownload}
-            className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-[#9b7439] bg-gradient-to-b from-[#d8b67b] to-[#b98f4d] px-4 text-xs font-medium tracking-widest text-[#211509] shadow-[0_2px_8px_rgba(110,78,32,0.18),inset_0_1px_0_rgba(255,248,228,0.5)] transition-colors hover:from-[#e0bf86] hover:to-[#c29958] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] dark:border-[#d7b982] dark:bg-none dark:bg-[#d7b982] dark:text-[#121722] dark:shadow-none dark:hover:bg-[#e5ca95]"
-          >
-            <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>{effectiveMode === 'timeline' ? '下载时间线长图' : '下载分享图片'}</span>
-          </button>
-        </div>
-      ) : null}
-    </dialog>
-    <KeepsakeFullscreenDialog
-      isOpen={Boolean(record) && isFullscreenOpen}
-      sourceCanvasRef={canvasRef}
-      mode={effectiveMode}
-      themeLabel={activeTheme.label}
-      imageAlt={
-        record
-          ? effectiveMode === 'timeline'
-            ? `同问时间线大图预览（${activeTheme.label}）`
-            : `分享签卡大图预览（${activeTheme.label}）：${record.answer}`
-          : '分享签卡大图预览'
-      }
-      onDownload={handleDownload}
-      onClose={() => setIsFullscreenOpen(false)}
-    />
+            <button
+              type="button"
+              data-testid="keepsake-download-btn"
+              onClick={handleDownload}
+              className="archival-btn-active inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 text-xs font-medium tracking-widest"
+            >
+              <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                {isCompactTimeline
+                  ? '下载时间线长图'
+                  : isIndividualSeries
+                    ? '下载此张签卡'
+                    : '下载分享图片'}
+              </span>
+            </button>
+          </div>
+        ) : null}
+      </dialog>
+
+      <KeepsakeFullscreenDialog
+        isOpen={Boolean(displayedRecord) && isFullscreenOpen}
+        sourceCanvasRef={canvasRef}
+        renderTick={renderTick}
+        mode={effectiveCanvasMode}
+        isCompactTimeline={isCompactTimeline}
+        modeLabel={fullscreenModeLabel}
+        themeLabel={activeTheme.label}
+        selectedThemeId={selectedThemeId}
+        onSelectTheme={setSelectedThemeId}
+        showQr={showQr}
+        onToggleQr={() => setShowQr((prev) => !prev)}
+        hideQuestion={hideQuestion}
+        onToggleQuestion={() => setHideQuestion((prev) => !prev)}
+        hideTime={hideTime}
+        onToggleTime={() => setHideTime((prev) => !prev)}
+        showNote={showNote}
+        onToggleNote={() => setShowNote((prev) => !prev)}
+        seriesCount={isIndividualSeries ? sameQuestionSeries.length : 0}
+        activeSeriesIndex={safeSeriesIndex}
+        onChangeSeriesIndex={
+          isIndividualSeries
+            ? (nextIndex) =>
+                setActiveSeriesIndex(
+                  Math.max(0, Math.min(sameQuestionSeries.length - 1, nextIndex)),
+                )
+            : undefined
+        }
+        imageAlt={
+          displayedRecord
+            ? isCompactTimeline
+              ? `同问时间线大图预览（${activeTheme.label}）`
+              : `分享签卡大图预览（${activeTheme.label}）：${displayedRecord.answer}`
+            : '分享签卡大图预览'
+        }
+        onDownload={handleDownload}
+        onClose={() => setIsFullscreenOpen(false)}
+      />
     </>
   );
 }

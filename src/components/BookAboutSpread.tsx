@@ -20,6 +20,7 @@ import type {
   ReducedMotionPreference,
   ThemePreference,
 } from '../types/oracle';
+import type { BackupScope } from '../utils/backup';
 import { toChineseUppercaseNumber } from '../utils/oracle';
 import { BOOK_PLATES } from '../utils/plates';
 import { BOOK_THEME_MAP, BOOK_THEMES, type BookThemeSpec } from '../utils/themes';
@@ -41,8 +42,9 @@ interface BookAboutSpreadProps {
   onSelectThemePalette: (themeId: BookThemeId) => void;
   onToggleReducedMotion: () => void;
   recordCount?: number;
-  onExportBackup?: () => { ok: boolean; message: string };
-  onImportBackup?: (file: File) => Promise<{ ok: boolean; message: string }>;
+  bookmarkCount?: number;
+  onExportBackup?: (scope: BackupScope) => { ok: boolean; message: string };
+  onImportBackup?: (file: File, scope: BackupScope) => Promise<{ ok: boolean; message: string }>;
 }
 
 const THEME_OPTIONS: Array<{ id: ThemePreference; label: string; Icon: typeof Monitor }> = [
@@ -71,11 +73,13 @@ export function BookAboutSpread({
   onSelectThemePalette,
   onToggleReducedMotion,
   recordCount = 0,
+  bookmarkCount = 0,
   onExportBackup,
   onImportBackup,
 }: BookAboutSpreadProps) {
   const [leftTab, setLeftTab] = useState<'colophon' | 'catalog'>('colophon');
   const [openMenu, setOpenMenu] = useState<OpenThemeMenu>(null);
+  const [backupScope, setBackupScope] = useState<BackupScope>('all');
   const [backupStatus, setBackupStatus] = useState<{ ok: boolean; message: string } | null>(null);
   const [isImportingBackup, setIsImportingBackup] = useState(false);
   const themeGroupRef = useRef<HTMLDivElement>(null);
@@ -110,7 +114,7 @@ export function BookAboutSpread({
 
   const handleExportClick = () => {
     if (!onExportBackup) return;
-    showBackupStatus(onExportBackup());
+    showBackupStatus(onExportBackup(backupScope));
   };
 
   const handleImportFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -119,7 +123,7 @@ export function BookAboutSpread({
     if (!file || !onImportBackup) return;
     setIsImportingBackup(true);
     try {
-      const result = await onImportBackup(file);
+      const result = await onImportBackup(file, backupScope);
       showBackupStatus(result);
     } finally {
       setIsImportingBackup(false);
@@ -443,10 +447,10 @@ export function BookAboutSpread({
             >
               {THEME_OPTIONS.map(({ id, label, Icon }) => {
                 const isActive = themePreference === id;
-                const baseBtnClass = `inline-flex min-h-[38px] w-full cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:min-h-[30px] [@media(max-height:540px)]:gap-1 [@media(max-height:540px)]:px-1.5 [@media(max-height:540px)]:text-[11px] ${
+                const baseBtnClass = `inline-flex min-h-[38px] w-full cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-2 text-xs transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:min-h-[30px] [@media(max-height:540px)]:gap-1 [@media(max-height:540px)]:px-1.5 [@media(max-height:540px)]:text-[11px] ${
                   isActive
-                    ? 'border-[#b58c4c] bg-gradient-to-b from-[#efe0be] to-[#e4cd9a] font-medium text-[#442d10] shadow-[inset_0_1px_0_rgba(255,252,245,0.7),0_1px_3px_rgba(116,84,36,0.12)] dark:border-[#d7b982] dark:bg-none dark:bg-[#d7b982] dark:text-[#121722] dark:shadow-none'
-                    : 'border-[#8d6833]/24 bg-[#fbf7ee]/65 text-[#5a4b38] hover:border-[#8d6833]/55 hover:bg-[#f2e8d4] dark:border-[#d7b982]/20 dark:bg-transparent dark:text-[#c5cddb] dark:hover:border-[#d7b982]/55 dark:hover:bg-[#d7b982]/10'
+                    ? 'archival-btn-active font-medium'
+                    : 'archival-btn-surface'
                 }`;
 
                 if (id === 'auto') {
@@ -514,10 +518,8 @@ export function BookAboutSpread({
                 type="button"
                 onClick={onToggleSound}
                 aria-pressed={soundEnabled}
-                className={`flex min-h-[38px] cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-left text-xs transition-colors [@media(max-height:540px)]:min-h-[30px] [@media(max-height:540px)]:py-1 [@media(max-height:540px)]:text-[11px] ${
-                  soundEnabled
-                    ? 'border-[#b58c4c] bg-gradient-to-b from-[#efe0be] to-[#e4cd9a] text-[#442d10] shadow-[inset_0_1px_0_rgba(255,252,245,0.7),0_1px_3px_rgba(116,84,36,0.12)] dark:border-[#d7b982] dark:bg-none dark:bg-[#d7b982] dark:text-[#121722] dark:shadow-none'
-                    : 'border-[#8d6833]/24 bg-[#fbf7ee]/65 text-[#5a4b38] hover:border-[#8d6833]/55 hover:bg-[#f2e8d4] dark:border-[#d7b982]/22 dark:bg-transparent dark:text-[#b2bac9] dark:hover:bg-[#d7b982]/10'
+                className={`flex min-h-[38px] cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-left text-xs transition-all [@media(max-height:540px)]:min-h-[30px] [@media(max-height:540px)]:py-1 [@media(max-height:540px)]:text-[11px] ${
+                  soundEnabled ? 'archival-btn-active font-medium' : 'archival-btn-surface'
                 }`}
               >
                 <span className="flex items-center gap-1.5 font-medium">
@@ -535,10 +537,8 @@ export function BookAboutSpread({
                 type="button"
                 onClick={onToggleMusic}
                 aria-pressed={musicEnabled}
-                className={`flex min-h-[38px] cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-left text-xs transition-colors [@media(max-height:540px)]:min-h-[30px] [@media(max-height:540px)]:py-1 [@media(max-height:540px)]:text-[11px] ${
-                  musicEnabled
-                    ? 'border-[#b58c4c] bg-gradient-to-b from-[#efe0be] to-[#e4cd9a] text-[#442d10] shadow-[inset_0_1px_0_rgba(255,252,245,0.7),0_1px_3px_rgba(116,84,36,0.12)] dark:border-[#d7b982] dark:bg-none dark:bg-[#d7b982] dark:text-[#121722] dark:shadow-none'
-                    : 'border-[#8d6833]/24 bg-[#fbf7ee]/65 text-[#5a4b38] hover:border-[#8d6833]/55 hover:bg-[#f2e8d4] dark:border-[#d7b982]/22 dark:bg-transparent dark:text-[#b2bac9] dark:hover:bg-[#d7b982]/10'
+                className={`flex min-h-[38px] cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-left text-xs transition-all [@media(max-height:540px)]:min-h-[30px] [@media(max-height:540px)]:py-1 [@media(max-height:540px)]:text-[11px] ${
+                  musicEnabled ? 'archival-btn-active font-medium' : 'archival-btn-surface'
                 }`}
               >
                 <span className="flex items-center gap-1.5 font-medium">
@@ -594,13 +594,42 @@ export function BookAboutSpread({
           {/* Local JSON backup & restore */}
           {onExportBackup || onImportBackup ? (
             <div className="space-y-2.5 [@media(max-height:540px)]:space-y-1.5">
-              <div className="flex items-baseline justify-between gap-2">
+              <div className="flex items-center justify-between gap-2">
                 <p className="text-sm font-medium text-[#231d17] dark:text-[#f2ede2] [@media(max-height:540px)]:text-xs">
                   记录备份
                 </p>
-                <span className="text-[11px] tabular-nums text-[#7c7060] dark:text-[#98a2b4] [@media(max-height:540px)]:text-[10px]">
-                  {recordCount > 0 ? `共 ${toChineseUppercaseNumber(recordCount)} 则` : '暂无记录'}
-                </span>
+                <div
+                  role="group"
+                  aria-label="备份范围"
+                  className="inline-flex items-center gap-0.5 rounded-lg border border-[#8d6833]/24 bg-[#fbf7ee]/55 p-0.5 text-[11px] dark:border-[#d7b982]/22 dark:bg-white/[0.04]"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={backupScope === 'all'}
+                    data-testid="backup-scope-all"
+                    onClick={() => setBackupScope('all')}
+                    className={`cursor-pointer rounded-md px-2 py-0.5 transition-all ${
+                      backupScope === 'all'
+                        ? 'archival-btn-active border font-medium'
+                        : 'border border-transparent text-[#6a5e50] hover:text-[#231d17] dark:text-[#98a2b4] dark:hover:text-[#f2ede2]'
+                    }`}
+                  >
+                    全部 · {toChineseUppercaseNumber(recordCount)}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={backupScope === 'bookmarks'}
+                    data-testid="backup-scope-bookmarks"
+                    onClick={() => setBackupScope('bookmarks')}
+                    className={`cursor-pointer rounded-md px-2 py-0.5 transition-all ${
+                      backupScope === 'bookmarks'
+                        ? 'archival-btn-active border font-medium'
+                        : 'border border-transparent text-[#6a5e50] hover:text-[#231d17] dark:text-[#98a2b4] dark:hover:text-[#f2ede2]'
+                    }`}
+                  >
+                    仅书签 · {toChineseUppercaseNumber(bookmarkCount)}
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
@@ -608,10 +637,10 @@ export function BookAboutSpread({
                   type="button"
                   data-testid="backup-export-btn"
                   onClick={handleExportClick}
-                  className="flex min-h-[38px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#8d6833]/24 bg-[#fbf7ee]/65 px-3 py-1.5 text-xs font-medium text-[#5a4b38] transition-colors hover:border-[#8d6833]/55 hover:bg-[#f2e8d4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:border-[#d7b982]/22 dark:bg-transparent dark:text-[#c5cddb] dark:hover:border-[#d7b982]/55 dark:hover:bg-[#d7b982]/10 dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:min-h-[30px] [@media(max-height:540px)]:py-1 [@media(max-height:540px)]:text-[11px]"
+                  className="archival-btn-surface flex min-h-[38px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:min-h-[30px] [@media(max-height:540px)]:py-1 [@media(max-height:540px)]:text-[11px]"
                 >
                   <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>导出备份</span>
+                  <span>{backupScope === 'bookmarks' ? '导出书签' : '导出备份'}</span>
                 </button>
 
                 <button
@@ -619,10 +648,16 @@ export function BookAboutSpread({
                   data-testid="backup-import-btn"
                   disabled={isImportingBackup}
                   onClick={() => fileInputRef.current?.click()}
-                  className="flex min-h-[38px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#8d6833]/24 bg-[#fbf7ee]/65 px-3 py-1.5 text-xs font-medium text-[#5a4b38] transition-colors hover:border-[#8d6833]/55 hover:bg-[#f2e8d4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:cursor-not-allowed disabled:opacity-55 dark:border-[#d7b982]/22 dark:bg-transparent dark:text-[#c5cddb] dark:hover:border-[#d7b982]/55 dark:hover:bg-[#d7b982]/10 dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:min-h-[30px] [@media(max-height:540px)]:py-1 [@media(max-height:540px)]:text-[11px]"
+                  className="archival-btn-surface flex min-h-[38px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:cursor-not-allowed disabled:opacity-55 dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:min-h-[30px] [@media(max-height:540px)]:py-1 [@media(max-height:540px)]:text-[11px]"
                 >
                   <Upload className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>{isImportingBackup ? '导入中…' : '导入备份'}</span>
+                  <span>
+                    {isImportingBackup
+                      ? '导入中…'
+                      : backupScope === 'bookmarks'
+                        ? '导入书签'
+                        : '导入备份'}
+                  </span>
                 </button>
               </div>
 

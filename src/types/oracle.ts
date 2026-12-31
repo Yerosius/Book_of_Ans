@@ -39,6 +39,7 @@ export interface ReadingRecord {
   omen: string;
   createdAt: number;
   isFavorite: boolean;
+  resolved?: boolean;
   plateIndex?: number;
 }
 

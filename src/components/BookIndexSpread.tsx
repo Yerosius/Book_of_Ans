@@ -119,7 +119,7 @@ export function BookIndexSpread({
           <button
             type="button"
             onClick={() => onDrawFromChapter(null)}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#9b7439]/55 bg-gradient-to-b from-[#efe0be] to-[#e4cd9a] px-2.5 py-1 text-[11px] font-medium tracking-wider text-[#442d10] shadow-[inset_0_1px_0_rgba(255,252,245,0.7),0_1px_2px_rgba(116,84,36,0.12)] transition-colors hover:from-[#f5e8c9] hover:to-[#ebd5a4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:border-[#d7b982]/45 dark:bg-none dark:bg-[#d7b982]/14 dark:text-[#ead19c] dark:shadow-none dark:hover:border-[#d7b982]/75 dark:hover:bg-[#d7b982]/24"
+            className="archival-btn-active inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium tracking-wider transition-all hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982]"
           >
             <Shuffle className="h-3 w-3 shrink-0" aria-hidden="true" />
             <span>随机壹页</span>

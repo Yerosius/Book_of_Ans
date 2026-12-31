@@ -3,9 +3,11 @@ import {
   Bookmark,
   BookOpen,
   Check,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  Filter,
+  FolderArchive,
+  GitCommitHorizontal,
   PenLine,
   Search,
   Share2,
@@ -51,7 +53,16 @@ interface BookHistorySpreadProps {
   onUpdateNote?: (id: string, note: string) => void;
   onOpenKeepsake?: (record: ReadingRecord, mode?: KeepsakeShareMode) => void;
   onDelete: (id: string) => void;
+  onDeleteRecords?: (ids: string[]) => void;
   onClearAll: () => void;
+  onClearBookmarks?: () => void;
+  onToggleQuestionResolved?: (questionKey: string) => void;
+  onCopyAnswerText?: (text: string) => void;
+  onBatchExportKeepsakes?: (
+    records: ReadingRecord[],
+    label: string,
+    onProgress?: (done: number, total: number) => void,
+  ) => Promise<{ ok: boolean; message: string }>;
   onFocusDetail?: () => void;
 }
 
@@ -64,26 +75,40 @@ export function BookHistorySpread({
   onUpdateNote,
   onOpenKeepsake,
   onDelete,
+  onDeleteRecords,
   onClearAll,
+  onClearBookmarks,
+  onToggleQuestionResolved,
+  onCopyAnswerText,
+  onBatchExportKeepsakes,
   onFocusDetail,
 }: BookHistorySpreadProps) {
   const searchInputId = useId();
   const [query, setQuery] = useState('');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
-  const [sameQuestionFilter, setSameQuestionFilter] = useState<string | null>(null);
+  const [timelineQuestion, setTimelineQuestion] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(records[0]?.id ?? null);
-  const [confirmClear, setConfirmClear] = useState(false);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
+  const [answerCopiedFlash, setAnswerCopiedFlash] = useState(false);
+  const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(null);
+  const [batchNotice, setBatchNotice] = useState<string | null>(null);
   const [failedPlateSrcs, setFailedPlateSrcs] = useState<Record<string, boolean>>({});
   const [burnSeq, setBurnSeq] = useState(1);
   const [burningRight, setBurningRight] = useState<ActiveBurnState | null>(null);
   const [burningSpread, setBurningSpread] = useState<ActiveBurnState | null>(null);
+
   const spreadRef = useRef<HTMLDivElement>(null);
   const leftPageRef = useRef<HTMLElement>(null);
   const rightPageRef = useRef<HTMLElement>(null);
   const rightScrollRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const clearPopoverWrapRef = useRef<HTMLDivElement>(null);
+  const deletePopoverWrapRef = useRef<HTMLDivElement>(null);
+  const copyFlashTimerRef = useRef<number | null>(null);
+  const batchNoticeTimerRef = useRef<number | null>(null);
   const wheelAccumRef = useRef<number>(0);
   const wheelResetTimerRef = useRef<number | null>(null);
   const wheelLockUntilRef = useRef<number>(0);
@@ -94,14 +119,16 @@ export function BookHistorySpread({
     maxScroll: number;
   } | null>(null);
 
+  const isTimelineMode = Boolean(timelineQuestion);
+
   const visibleRecords = useMemo(() => {
-    const base = sameQuestionFilter
-      ? records.filter(
-          (r) => !r.isSilentQuestion && r.question.trim() === sameQuestionFilter,
-        )
-      : records;
-    return filterHistoryRecords(base, query, favoritesOnly);
-  }, [records, sameQuestionFilter, query, favoritesOnly]);
+    if (timelineQuestion) {
+      return records
+        .filter((r) => !r.isSilentQuestion && r.question.trim() === timelineQuestion)
+        .sort((a, b) => a.createdAt - b.createdAt);
+    }
+    return filterHistoryRecords(records, query, favoritesOnly);
+  }, [records, timelineQuestion, query, favoritesOnly]);
 
   const activeIndex = useMemo(() => {
     if (visibleRecords.length === 0) return -1;
@@ -133,28 +160,72 @@ export function BookHistorySpread({
     ).length;
   }, [activeQuestionKey, records]);
 
-  const isFilteredToActiveQuestion =
-    Boolean(activeQuestionKey) && sameQuestionFilter === activeQuestionKey;
+  const isTimelineResolved = useMemo(
+    () => (isTimelineMode ? visibleRecords.some((r) => r.resolved) : false),
+    [isTimelineMode, visibleRecords],
+  );
 
-  // Clear exact-question filter if all matching records have been deleted/cleared
+  const favoriteCount = useMemo(
+    () => records.filter((r) => r.isFavorite).length,
+    [records],
+  );
+  const nonFavoriteCount = records.length - favoriteCount;
+
+  // Exit timeline mode automatically if all records for that question were removed
   useEffect(() => {
-    if (!sameQuestionFilter) return;
+    if (!timelineQuestion) return;
     const stillExists = records.some(
-      (r) => !r.isSilentQuestion && r.question.trim() === sameQuestionFilter,
+      (r) => !r.isSilentQuestion && r.question.trim() === timelineQuestion,
     );
     if (!stillExists) {
-      setSameQuestionFilter(null);
+      setTimelineQuestion(null);
     }
-  }, [records, sameQuestionFilter]);
+  }, [records, timelineQuestion]);
 
-  const handleToggleSameQuestionFilter = () => {
+  // Dismiss confirmation popovers on outside click or Escape
+  useEffect(() => {
+    if (!confirmClearOpen && !confirmDeleteOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (confirmClearOpen && clearPopoverWrapRef.current && !clearPopoverWrapRef.current.contains(target)) {
+        setConfirmClearOpen(false);
+      }
+      if (confirmDeleteOpen && deletePopoverWrapRef.current && !deletePopoverWrapRef.current.contains(target)) {
+        setConfirmDeleteOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setConfirmClearOpen(false);
+        setConfirmDeleteOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [confirmClearOpen, confirmDeleteOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (copyFlashTimerRef.current !== null) window.clearTimeout(copyFlashTimerRef.current);
+      if (batchNoticeTimerRef.current !== null) window.clearTimeout(batchNoticeTimerRef.current);
+    };
+  }, []);
+
+  const handleToggleTimelineMode = () => {
     if (!activeRecord || !activeQuestionKey || activeQuestionKey === '同阅此页') return;
-    if (isFilteredToActiveQuestion) {
-      setSameQuestionFilter(null);
+    setConfirmClearOpen(false);
+    setConfirmDeleteOpen(false);
+    if (timelineQuestion === activeQuestionKey) {
+      setTimelineQuestion(null);
       setSelectedId(activeRecord.id);
       return;
     }
-    setSameQuestionFilter(activeQuestionKey);
+    setTimelineQuestion(activeQuestionKey);
     setFavoritesOnly(false);
     setQuery('');
     setSelectedId(activeRecord.id);
@@ -168,17 +239,18 @@ export function BookHistorySpread({
       if (nextIdx < 0 || nextIdx >= visibleRecords.length) return;
       setSelectedId(visibleRecords[nextIdx].id);
       setEditingNoteId(null);
+      setConfirmDeleteOpen(false);
     },
     [activeIndex, visibleRecords],
   );
 
-  // Keep the highlighted list item visible when stepping via arrows, wheel, touch, or pager
+  // Keep the highlighted list item / timeline node visible when stepping
   useEffect(() => {
     const activeItem = listRef.current?.querySelector<HTMLElement>('[aria-current="true"]');
     activeItem?.scrollIntoView({ block: 'nearest' });
-  }, [activeRecord?.id]);
+  }, [activeRecord?.id, isTimelineMode]);
 
-  // Keyboard ArrowUp / ArrowDown navigation through visible history records
+  // Keyboard ArrowUp / ArrowDown navigation through visible history records or timeline nodes
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
@@ -231,7 +303,6 @@ export function BookHistorySpread({
       const target = event.target as HTMLElement | null;
       if (target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA') return;
 
-      // Respect inner vertical scrolling when detail text overflows
       const scroller = rightScrollRef.current;
       if (scroller) {
         const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
@@ -293,11 +364,10 @@ export function BookHistorySpread({
     [activeRecord],
   );
 
-  const favoriteCount = records.filter((r) => r.isFavorite).length;
-
   const prefersReducedMotion = () => reducedMotion;
 
   const handleBurnDelete = (record: ReadingRecord) => {
+    setConfirmDeleteOpen(false);
     if (!prefersReducedMotion() && rightPageRef.current) {
       const snapshot = captureElementToCanvas(rightPageRef.current, 'right');
       const nextKey = burnSeq + 1;
@@ -314,16 +384,59 @@ export function BookHistorySpread({
     onDelete(record.id);
   };
 
-  const handleBurnClearAll = () => {
+  const handleLeftBottomConfirm = () => {
+    setConfirmClearOpen(false);
+    if (isTimelineMode && timelineQuestion) {
+      const ids = visibleRecords.map((r) => r.id);
+      if (ids.length === 0) return;
+      if (!prefersReducedMotion() && spreadRef.current) {
+        const nextKey = burnSeq + 1;
+        setBurnSeq(nextKey);
+        setBurningSpread({
+          key: nextKey,
+          seed: Math.random() * 1000 + (Date.now() % 97),
+          snapshot: captureElementToCanvas(spreadRef.current, 'spread'),
+          originX: 0.5,
+          originY: 0.96,
+          durationMs: 2150,
+        });
+      }
+      if (onDeleteRecords) {
+        onDeleteRecords(ids);
+      } else {
+        ids.forEach((id) => onDelete(id));
+      }
+      setTimelineQuestion(null);
+      return;
+    }
+
+    if (favoritesOnly) {
+      if (favoriteCount === 0) return;
+      if (!prefersReducedMotion() && spreadRef.current) {
+        const nextKey = burnSeq + 1;
+        setBurnSeq(nextKey);
+        setBurningSpread({
+          key: nextKey,
+          seed: Math.random() * 1000 + (Date.now() % 97),
+          snapshot: captureElementToCanvas(spreadRef.current, 'spread'),
+          originX: 0.5,
+          originY: 0.96,
+          durationMs: 2150,
+        });
+      }
+      onClearBookmarks?.();
+      return;
+    }
+
+    // Default "全部" tab clears ONLY non-bookmarked records
+    if (nonFavoriteCount === 0) return;
     if (!prefersReducedMotion() && spreadRef.current) {
       const nextKey = burnSeq + 1;
-      const baseSeed = Math.random() * 1000 + (Date.now() % 97);
       setBurnSeq(nextKey);
       setBurningRight(null);
-      // Ignite the entire open book as one sheet from the bottom-center spine outward
       setBurningSpread({
         key: nextKey,
-        seed: baseSeed,
+        seed: Math.random() * 1000 + (Date.now() % 97),
         snapshot: captureElementToCanvas(spreadRef.current, 'spread'),
         originX: 0.5,
         originY: 0.96,
@@ -331,7 +444,45 @@ export function BookHistorySpread({
       });
     }
     onClearAll();
-    setConfirmClear(false);
+  };
+
+  const handleBatchExport = async () => {
+    if (!onBatchExportKeepsakes || visibleRecords.length === 0 || batchProgress) return;
+    const label = isTimelineMode
+      ? '同问签卡'
+      : favoritesOnly
+        ? '书签签卡'
+        : '记录签卡';
+    setBatchProgress({ done: 0, total: visibleRecords.length });
+    setBatchNotice(null);
+    try {
+      const result = await onBatchExportKeepsakes(
+        visibleRecords,
+        label,
+        (done, total) => setBatchProgress({ done, total }),
+      );
+      setBatchNotice(result.message);
+      if (batchNoticeTimerRef.current !== null) window.clearTimeout(batchNoticeTimerRef.current);
+      batchNoticeTimerRef.current = window.setTimeout(() => {
+        batchNoticeTimerRef.current = null;
+        setBatchNotice(null);
+      }, 3600);
+    } finally {
+      setBatchProgress(null);
+    }
+  };
+
+  const handleCopyAnswer = (text: string) => {
+    if (!onCopyAnswerText) return;
+    onCopyAnswerText(text);
+    setAnswerCopiedFlash(true);
+    if (copyFlashTimerRef.current !== null) {
+      window.clearTimeout(copyFlashTimerRef.current);
+    }
+    copyFlashTimerRef.current = window.setTimeout(() => {
+      copyFlashTimerRef.current = null;
+      setAnswerCopiedFlash(false);
+    }, 1800);
   };
 
   const isEditingNote = activeRecord !== null && editingNoteId === activeRecord.id;
@@ -352,6 +503,31 @@ export function BookHistorySpread({
     setEditingNoteId(null);
   };
 
+  // Determine left-bottom clear button state based on active view mode
+  const clearActionConfig = isTimelineMode
+    ? {
+        available: visibleRecords.length > 0,
+        tooltip: '删除此时间线',
+        confirmText: `删除此时间线（${toChineseUppercaseNumber(visibleRecords.length)}则）？`,
+        confirmBtn: '确认删除',
+      }
+    : favoritesOnly
+      ? {
+          available: favoriteCount > 0,
+          tooltip: '清除书签',
+          confirmText: `清除全部 ${toChineseUppercaseNumber(favoriteCount)} 则书签？`,
+          confirmBtn: '确认清除',
+        }
+      : {
+          available: nonFavoriteCount > 0,
+          tooltip: '清空记录（保留书签）',
+          confirmText:
+            favoriteCount > 0
+              ? `清空 ${toChineseUppercaseNumber(nonFavoriteCount)} 则记录，保留书签？`
+              : `清空全部 ${toChineseUppercaseNumber(nonFavoriteCount)} 则记录？`,
+          confirmBtn: '确认清空',
+        };
+
   const renderRecordDetailBody = (record: ReadingRecord) => (
     <div className="flex w-full max-w-sm flex-col items-center">
       <p className="text-xs text-[#7c7060] dark:text-[#98a2b4]">
@@ -362,7 +538,15 @@ export function BookHistorySpread({
         aria-hidden="true"
       />
       <h2 className="font-oracle text-balance text-2xl font-semibold leading-snug tracking-wide text-[#231d17] dark:text-[#f2ede2] sm:text-[26px] [@media(max-height:540px)]:text-xl">
-        {record.answer}
+        <button
+          type="button"
+          data-testid="history-answer-copy-text"
+          onClick={() => handleCopyAnswer(record.answer)}
+          data-tooltip={answerCopiedFlash ? '已复制' : '轻点复制'}
+          className="cursor-pointer rounded-lg px-2 py-0.5 text-center transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982]"
+        >
+          {record.answer}
+        </button>
       </h2>
       <div
         className="my-3.5 h-px w-12 bg-[#c29b5f] dark:bg-[#d7b982] [@media(max-height:540px)]:my-2"
@@ -443,92 +627,121 @@ export function BookHistorySpread({
       ref={spreadRef}
       className="relative col-span-2 grid h-full w-full grid-cols-2 grid-rows-[minmax(0,1fr)]"
     >
-      {/* LEFT PAGE: Scrollable list & filters */}
+      {/* LEFT PAGE: Scrollable list / Merged vertical Timeline view */}
       <section
         ref={leftPageRef}
         aria-label="记录左页"
         className="paper-page-left book-page-pad relative flex h-full min-h-0 flex-1 flex-col justify-between overflow-clip rounded-l-[12px] text-[#231d17] dark:text-[#ece6d9]"
       >
         <div className="book-bar-top flex shrink-0 items-center justify-between border-b border-[#231d17]/10 text-xs text-[#5c5043] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
-          <span className="tracking-widest">问卜记录</span>
+          <span className="tracking-widest">
+            {isTimelineMode ? '同问时间线' : '问卜记录'}
+          </span>
           <span className="text-[#735222] dark:text-[#d7b982]">
-            {toChineseUppercaseNumber(records.length)} 则 · 书签 {toChineseUppercaseNumber(favoriteCount)}
+            {isTimelineMode
+              ? `回响 ${toChineseUppercaseNumber(visibleRecords.length)}`
+              : `记录 ${toChineseUppercaseNumber(records.length)} · 书签 ${toChineseUppercaseNumber(favoriteCount)}`}
           </span>
         </div>
 
         <div className="my-3 flex min-h-0 flex-1 flex-col [@media(max-height:540px)]:my-1.5">
-          <div className="mb-2.5 flex shrink-0 items-center justify-between gap-2 [@media(max-height:540px)]:mb-1.5">
-            <div className="inline-flex items-center gap-1 rounded-xl border border-[#8d6833]/22 bg-[#fbf7ee]/65 p-0.5 text-xs dark:border-[#d7b982]/20 dark:bg-transparent">
-              <button
-                type="button"
-                aria-pressed={!favoritesOnly}
-                onClick={() => setFavoritesOnly(false)}
-                className={`cursor-pointer rounded-lg px-2.5 py-1 transition-colors ${
-                  !favoritesOnly
-                    ? 'bg-gradient-to-b from-[#efe0be] to-[#e4cd9a] font-medium text-[#442d10] shadow-[inset_0_1px_0_rgba(255,252,245,0.7)] dark:bg-none dark:bg-[#d7b982] dark:text-[#121722] dark:shadow-none'
-                    : 'text-[#5c5043] hover:text-[#231d17] dark:text-[#9ea7b8] dark:hover:text-[#f2ede2]'
-                }`}
-              >
-                全部
-              </button>
-              <button
-                type="button"
-                aria-pressed={favoritesOnly}
-                onClick={() => setFavoritesOnly(true)}
-                className={`cursor-pointer rounded-lg px-2.5 py-1 transition-colors ${
-                  favoritesOnly
-                    ? 'bg-gradient-to-b from-[#efe0be] to-[#e4cd9a] font-medium text-[#442d10] shadow-[inset_0_1px_0_rgba(255,252,245,0.7)] dark:bg-none dark:bg-[#d7b982] dark:text-[#121722] dark:shadow-none'
-                    : 'text-[#5c5043] hover:text-[#231d17] dark:text-[#9ea7b8] dark:hover:text-[#f2ede2]'
-                }`}
-              >
-                书签
-              </button>
-            </div>
-
-            <div className="relative max-w-[180px] flex-1">
-              <label htmlFor={searchInputId} className="sr-only">
-                搜索记录
-              </label>
-              <Search
-                className="pointer-events-none absolute top-1/2 left-2 h-3.5 w-3.5 -translate-y-1/2 text-[#807363] dark:text-[#7e889b]"
-                aria-hidden="true"
-              />
-              <input
-                id={searchInputId}
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="搜问题 / 答案…"
-                className="h-8 w-full rounded-xl border border-[#231d17]/22 bg-[#fbf8f1] pr-2 pl-7 text-xs text-[#231d17] placeholder:text-[#66594b] focus:border-[#735222] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:border-[#d7b982]/22 dark:bg-[#10151f] dark:text-[#f2ede2] dark:placeholder:text-[#8a95a8] dark:focus:border-[#d7b982] dark:focus-visible:ring-[#d7b982]"
-              />
-            </div>
-          </div>
-
-          {sameQuestionFilter ? (
+          {isTimelineMode && timelineQuestion ? (
+            /* Merged Timeline header: question + 已解决 + share timeline + exit */
             <div
-              data-testid="same-question-filter-bar"
-              className="mb-2 flex shrink-0 items-center justify-between gap-2 rounded-xl border border-[#8d6833]/25 bg-[#c29b5f]/12 px-2.5 py-1 text-[11px] text-[#5e4420] dark:border-[#d7b982]/26 dark:bg-[#d7b982]/12 dark:text-[#eadbc0] [@media(max-height:540px)]:mb-1.5 [@media(max-height:540px)]:py-0.5"
+              data-testid="same-question-timeline-header"
+              className="mb-2.5 flex shrink-0 flex-col gap-1.5 rounded-xl border border-[#8d6833]/24 bg-[#c29b5f]/10 px-3 py-2 dark:border-[#d7b982]/24 dark:bg-[#d7b982]/8"
             >
-              <span className="flex min-w-0 items-center gap-1.5">
-                <Filter className="h-3 w-3 shrink-0 opacity-80" aria-hidden="true" />
-                <span className="truncate">
-                  同问：{sameQuestionFilter}
-                </span>
-                <span className="shrink-0 opacity-75">
-                  ({toChineseUppercaseNumber(visibleRecords.length)})
-                </span>
-              </span>
-              <button
-                type="button"
-                onClick={() => setSameQuestionFilter(null)}
-                aria-label="清除同问筛选"
-                data-tooltip="清除同问筛选"
-                className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#735222] transition-colors hover:bg-[#8d6833]/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#d7b982] dark:hover:bg-[#d7b982]/20"
-              >
-                <X className="h-3 w-3" aria-hidden="true" />
-              </button>
+              <div className="flex items-start justify-between gap-2">
+                <p className="font-oracle line-clamp-2 min-w-0 flex-1 text-xs font-semibold leading-snug text-[#2b2217] dark:text-[#f2e8d2]">
+                  {timelineQuestion}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setTimelineQuestion(null)}
+                  aria-label="退出时间线"
+                  data-tooltip="返回列表"
+                  className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#735222] transition-colors hover:bg-[#8d6833]/16 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#d7b982] dark:hover:bg-[#d7b982]/20"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  data-testid="timeline-resolved-toggle"
+                  aria-pressed={isTimelineResolved}
+                  onClick={() => onToggleQuestionResolved?.(timelineQuestion)}
+                  className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982] ${
+                    isTimelineResolved
+                      ? 'border-[#3d7a4c]/55 bg-[#3d7a4c]/14 font-medium text-[#285a35] dark:border-[#78be8a]/50 dark:bg-[#78be8a]/18 dark:text-[#9de0ad]'
+                      : 'archival-btn-surface'
+                  }`}
+                >
+                  <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  <span>{isTimelineResolved ? '已解决' : '标记已解决'}</span>
+                </button>
+
+                {onOpenKeepsake && activeRecord ? (
+                  <button
+                    type="button"
+                    data-testid="timeline-share-btn"
+                    onClick={() => onOpenKeepsake(activeRecord, 'timeline')}
+                    className="archival-btn-active inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982]"
+                  >
+                    <Share2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span>分享时间线</span>
+                  </button>
+                ) : null}
+              </div>
             </div>
-          ) : null}
+          ) : (
+            <div className="mb-2.5 flex shrink-0 items-center justify-between gap-2 [@media(max-height:540px)]:mb-1.5">
+              <div className="inline-flex items-center gap-0.5 rounded-xl border border-[#8d6833]/24 bg-[#fbf7ee]/65 p-0.5 text-xs dark:border-[#d7b982]/22 dark:bg-white/[0.04]">
+                <button
+                  type="button"
+                  aria-pressed={!favoritesOnly}
+                  onClick={() => setFavoritesOnly(false)}
+                  className={`cursor-pointer rounded-lg border px-2.5 py-1 transition-all ${
+                    !favoritesOnly
+                      ? 'archival-btn-active font-medium'
+                      : 'border-transparent text-[#5c5043] hover:text-[#231d17] dark:text-[#9ea7b8] dark:hover:text-[#f2ede2]'
+                  }`}
+                >
+                  全部
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={favoritesOnly}
+                  onClick={() => setFavoritesOnly(true)}
+                  className={`cursor-pointer rounded-lg border px-2.5 py-1 transition-all ${
+                    favoritesOnly
+                      ? 'archival-btn-active font-medium'
+                      : 'border-transparent text-[#5c5043] hover:text-[#231d17] dark:text-[#9ea7b8] dark:hover:text-[#f2ede2]'
+                  }`}
+                >
+                  书签
+                </button>
+              </div>
+
+              <div className="relative max-w-[180px] flex-1">
+                <label htmlFor={searchInputId} className="sr-only">
+                  搜索记录
+                </label>
+                <Search
+                  className="pointer-events-none absolute top-1/2 left-2 h-3.5 w-3.5 -translate-y-1/2 text-[#807363] dark:text-[#7e889b]"
+                  aria-hidden="true"
+                />
+                <input
+                  id={searchInputId}
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="搜问题 / 答案…"
+                  className="h-8 w-full rounded-xl border border-[#231d17]/22 bg-[#fbf8f1] pr-2 pl-7 text-xs text-[#231d17] placeholder:text-[#66594b] focus:border-[#735222] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:border-[#d7b982]/22 dark:bg-[#10151f] dark:text-[#f2ede2] dark:placeholder:text-[#8a95a8] dark:focus:border-[#d7b982] dark:focus-visible:ring-[#d7b982]"
+                />
+              </div>
+            </div>
+          )}
 
           <p className="sr-only" aria-live="polite">
             当前显示 {visibleRecords.length} 条记录
@@ -561,25 +774,83 @@ export function BookHistorySpread({
                 <p className="text-xs tracking-wider text-[#5c5043] dark:text-[#98a2b4]">
                   {records.length === 0
                     ? '还没有翻过书页。'
-                    : favoritesOnly && !query.trim() && !sameQuestionFilter
+                    : favoritesOnly && !query.trim()
                       ? '还没有加过书签。'
                       : '没有找到匹配的记录。'}
                 </p>
-                {sameQuestionFilter ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSameQuestionFilter(null);
-                      setFavoritesOnly(false);
-                      setQuery('');
-                    }}
-                    className="mt-2 cursor-pointer text-[11px] text-[#735222] underline-offset-4 hover:underline dark:text-[#d7b982]"
-                  >
-                    清除筛选
-                  </button>
-                ) : null}
               </div>
             </div>
+          ) : isTimelineMode ? (
+            /* Vertical brass-rail timeline chronicle matching timeline share card */
+            <ul
+              ref={listRef}
+              aria-label="同问时间线节点"
+              className="paper-scroll relative min-h-0 flex-1 overflow-y-auto pl-5 pr-1"
+            >
+              {visibleRecords.map((rec, idx) => {
+                const isSelected = activeRecord?.id === rec.id;
+                const isLatest = idx === visibleRecords.length - 1;
+                const isLast = idx === visibleRecords.length - 1;
+                return (
+                  <li key={rec.id} className="relative pb-2.5 last:pb-1">
+                    {/* Vertical brass rail segment */}
+                    {!isLast ? (
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute top-4 -bottom-2 -left-[12px] w-px bg-[#b58c4c]/40 dark:bg-[#d7b982]/32"
+                      />
+                    ) : null}
+                    {/* Timeline node dot */}
+                    <span
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute top-3 -left-[16px] h-[9px] w-[9px] rounded-full border-[1.5px] border-[#b58c4c] dark:border-[#d7b982] ${
+                        isLatest || isSelected
+                          ? 'bg-[#b58c4c] dark:bg-[#d7b982]'
+                          : 'bg-[#f6f1e4] dark:bg-[#161c27]'
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      aria-current={isSelected ? 'true' : undefined}
+                      onClick={() => {
+                        setSelectedId(rec.id);
+                        setEditingNoteId(null);
+                        setConfirmDeleteOpen(false);
+                        onFocusDetail?.();
+                      }}
+                      className={`flex w-full cursor-pointer flex-col gap-0.5 rounded-xl border px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:focus-visible:ring-[#d7b982] ${
+                        isSelected
+                          ? 'border-[#b58c4c]/45 bg-[#c29b5f]/16 text-[#231d17] dark:border-[#d7b982]/35 dark:bg-[#d7b982]/14 dark:text-[#f2ede2]'
+                          : 'border-transparent text-[#3a3128] hover:bg-[#8d6833]/7 dark:text-[#c7cfdc] dark:hover:bg-[#d7b982]/8'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[10.5px] text-[#6d6051] dark:text-[#98a2b4]">
+                        <span className="truncate tabular-nums">
+                          第{toChineseUppercaseNumber(idx + 1)}问 · {formatChineseDate(rec.createdAt)}
+                        </span>
+                        {rec.isFavorite ? (
+                          <Bookmark
+                            className="h-3 w-3 shrink-0 fill-[#9d3a36] text-[#9d3a36] dark:fill-[#d2655d] dark:text-[#d2655d]"
+                            aria-label="已加书签"
+                          />
+                        ) : null}
+                      </div>
+                      <p className="font-oracle truncate text-[13.5px] font-semibold">
+                        {rec.answer}
+                      </p>
+                      <p className="truncate text-[10.5px] tabular-nums text-[#7b6c58] dark:text-[#a8b0c0]">
+                        {formatRecordPageLabel(rec)} · {rec.keyword} · {rec.omen}
+                      </p>
+                      {rec.note ? (
+                        <p className="font-oracle truncate text-[11px] italic text-[#7a6042] dark:text-[#d7b982]/80">
+                          “{rec.note}”
+                        </p>
+                      ) : null}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
           ) : (
             <ul ref={listRef} aria-label="历史记录列表" className="paper-scroll min-h-0 flex-1 space-y-0.5 overflow-y-auto pr-1">
               {visibleRecords.map((rec) => {
@@ -592,12 +863,19 @@ export function BookHistorySpread({
                       onClick={() => {
                         setSelectedId(rec.id);
                         setEditingNoteId(null);
+                        setConfirmDeleteOpen(false);
                         onFocusDetail?.();
                       }}
-                      className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border-b border-[#231d17]/8 px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:border-[#d7b982]/10 dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:py-1.5 ${
+                      className={`relative flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border-b border-[#231d17]/8 px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:border-[#d7b982]/10 dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:py-1.5 ${
+                        rec.isFavorite
+                          ? 'border-l-2 border-l-[#9d3a36]/80 dark:border-l-[#d2655d]/80'
+                          : ''
+                      } ${
                         isSelected
                           ? 'bg-[#c29b5f]/18 text-[#231d17] dark:bg-[#d7b982]/16 dark:text-[#f2ede2]'
-                          : 'text-[#3a3128] hover:bg-[#8d6833]/7 dark:text-[#c7cfdc] dark:hover:bg-[#d7b982]/8'
+                          : rec.isFavorite
+                            ? 'bg-[#9d3a36]/[0.035] text-[#2b221a] hover:bg-[#9d3a36]/[0.07] dark:bg-[#d2655d]/[0.05] dark:text-[#e6ddd2] dark:hover:bg-[#d2655d]/[0.09]'
+                            : 'text-[#3a3128] hover:bg-[#8d6833]/7 dark:text-[#c7cfdc] dark:hover:bg-[#d7b982]/8'
                       }`}
                     >
                       <div className="min-w-0 flex-1">
@@ -609,13 +887,13 @@ export function BookHistorySpread({
                         </p>
                       </div>
                       <div className="flex shrink-0 items-center gap-1.5 text-[11px] tabular-nums text-[#735222] dark:text-[#d7b982]">
+                        <span>{formatRecordPageLabel(rec)}</span>
                         {rec.isFavorite ? (
                           <Bookmark
-                            className="h-3 w-3 fill-[#9d3a36] text-[#9d3a36] dark:fill-[#d2655d] dark:text-[#d2655d]"
+                            className="h-3 w-3 shrink-0 fill-[#9d3a36] text-[#9d3a36] dark:fill-[#d2655d] dark:text-[#d2655d]"
                             aria-label="已加书签"
                           />
                         ) : null}
-                        <span>{toChineseUppercaseNumber(rec.page)}</span>
                       </div>
                     </button>
                   </li>
@@ -625,41 +903,93 @@ export function BookHistorySpread({
           )}
         </div>
 
-        <div className="book-bar-bottom flex shrink-0 items-center justify-between border-t border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#8993a6]">
-          <div className="flex items-center">
-            {records.length > 0 ? (
-              !confirmClear ? (
+        {/* Left-bottom bar: Trash icon with hover/click confirm popover + batch zip export */}
+        <div className="book-bar-bottom relative z-20 flex shrink-0 items-center justify-between gap-2 border-t border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#8993a6]">
+          <div className="flex items-center gap-1">
+            {clearActionConfig.available ? (
+              <div
+                ref={clearPopoverWrapRef}
+                className="relative flex items-center"
+                onMouseEnter={() => setConfirmClearOpen(true)}
+                onMouseLeave={() => setConfirmClearOpen(false)}
+              >
                 <button
                   type="button"
-                  onClick={() => setConfirmClear(true)}
-                  className="cursor-pointer text-[#8a5d4f] transition-colors hover:text-[#6e3628] dark:text-[#d9a093] dark:hover:text-[#f2bab0]"
+                  data-testid="history-clear-btn"
+                  onClick={() => setConfirmClearOpen((open) => !open)}
+                  aria-label={clearActionConfig.tooltip}
+                  aria-expanded={confirmClearOpen}
+                  className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[#8a5d4f] transition-colors hover:bg-[#8b3827]/10 hover:text-[#6e3628] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#d9a093] dark:hover:bg-[#8b3827]/25 dark:hover:text-[#f2bab0] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
                 >
-                  清空记录
+                  <Trash2 className="h-[15.5px] w-[15.5px]" aria-hidden="true" />
                 </button>
-              ) : (
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleBurnClearAll}
-                    className="cursor-pointer font-medium text-[#8b3827] hover:underline dark:text-[#f2aa9a]"
+
+                {confirmClearOpen ? (
+                  <div
+                    role="dialog"
+                    aria-label="确认操作"
+                    data-testid="history-clear-popover"
+                    className="archival-popover-surface absolute bottom-full left-0 z-40 mb-2 flex w-max max-w-[230px] flex-col gap-2 rounded-xl border px-3 py-2.5 text-[11px]"
                   >
-                    确认清空
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmClear(false)}
-                    className="cursor-pointer text-[#6a5e50] hover:text-[#231d17] dark:text-[#98a2b4] dark:hover:text-[#f2ede2]"
-                  >
-                    取消
-                  </button>
-                </div>
-              )
+                    <p className="leading-snug">{clearActionConfig.confirmText}</p>
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClearOpen(false)}
+                        className="cursor-pointer rounded-md px-2 py-0.5 text-[11px] opacity-80 hover:opacity-100"
+                      >
+                        取消
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="history-clear-confirm-btn"
+                        onClick={handleLeftBottomConfirm}
+                        className="cursor-pointer rounded-md border border-[#9d3a36]/55 bg-[#9d3a36]/14 px-2 py-0.5 font-medium text-[#8b2f2a] transition-colors hover:bg-[#9d3a36]/22 dark:border-[#e08176]/55 dark:bg-[#d2655d]/22 dark:text-[#f7c5be]"
+                      >
+                        {clearActionConfig.confirmBtn}
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            {onBatchExportKeepsakes && visibleRecords.length > 0 ? (
+              <button
+                type="button"
+                data-testid="history-batch-export-btn"
+                disabled={Boolean(batchProgress)}
+                onClick={handleBatchExport}
+                aria-label="批量下载签卡"
+                data-tooltip={
+                  batchProgress
+                    ? `打包中 ${batchProgress.done}/${batchProgress.total}`
+                    : isTimelineMode
+                      ? '批量下载时间线签卡'
+                      : favoritesOnly
+                        ? '批量下载书签签卡'
+                        : '批量下载记录签卡'
+                }
+                className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full px-2 text-[#6a5e50] transition-colors hover:bg-[#8d6833]/10 hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:cursor-wait disabled:opacity-60 dark:text-[#a8b3c6] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2] [@media(max-height:540px)]:h-7"
+              >
+                <FolderArchive className="h-[15.5px] w-[15.5px] shrink-0" aria-hidden="true" />
+                {batchProgress ? (
+                  <span className="text-[10.5px] tabular-nums">
+                    {batchProgress.done}/{batchProgress.total}
+                  </span>
+                ) : null}
+              </button>
+            ) : null}
+
+            {batchNotice ? (
+              <span role="status" className="truncate text-[10.5px] text-[#735222] dark:text-[#d7b982]">
+                {batchNotice}
+              </span>
             ) : null}
           </div>
 
-          <span className="tracking-wider opacity-80">誌 · 壹</span>
+          <span className="shrink-0 tracking-wider opacity-80">誌 · 壹</span>
         </div>
-
       </section>
 
       {/* RIGHT PAGE: Selected record detail */}
@@ -694,21 +1024,17 @@ export function BookHistorySpread({
           if (!touch) return;
           const dx = touch.clientX - start.x;
           const dy = touch.clientY - start.y;
-          // Require clear vertical dominance so horizontal camera-pan swipes never conflict
           if (Math.abs(dy) < 56 || Math.abs(dx) >= 40 || Math.abs(dy) <= Math.abs(dx) * 1.4) {
             return;
           }
-          // When detail content overflows, only switch once scrolled to the corresponding edge
           if (start.maxScroll > 4) {
             if (dy < 0 && start.scrollTop < start.maxScroll - 4) return;
             if (dy > 0 && start.scrollTop > 4) return;
           }
-          // Swipe up -> next (older) record; swipe down -> previous (newer) record
           handleSelectRelative(dy < 0 ? 1 : -1);
         }}
         className="paper-page-right book-page-pad relative flex h-full min-h-0 flex-1 flex-col justify-between overflow-clip overscroll-y-contain rounded-r-[12px] text-[#231d17] dark:text-[#ece6d9]"
       >
-        {/* Restrained concentric astrolabe + faint copperplate watermark when viewing an active record */}
         {activeRecord ? (
           <div
             aria-hidden="true"
@@ -761,8 +1087,8 @@ export function BookHistorySpread({
 
               {sameQuestionTotalCount > 1 ? (
                 <p className="mt-3 text-[11px] tracking-wider text-[#7c7060] dark:text-[#98a2b4] [@media(max-height:540px)]:mt-2">
-                  {isFilteredToActiveQuestion
-                    ? `已筛选 · 同问 ${toChineseUppercaseNumber(sameQuestionTotalCount)} 次`
+                  {isTimelineMode
+                    ? `第 ${toChineseUppercaseNumber(activeIndex + 1)} 问 · 共 ${toChineseUppercaseNumber(sameQuestionTotalCount)} 次回响`
                     : `同问 ${toChineseUppercaseNumber(sameQuestionTotalCount)} 次`}
                 </p>
               ) : null}
@@ -809,7 +1135,7 @@ export function BookHistorySpread({
               onClick={() => handleSelectRelative(-1)}
               aria-label="上一则记录"
               data-tooltip="上一则"
-              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-[#8d6833]/24 bg-[#fbf7ee]/70 text-[#6e5635] transition-colors hover:border-[#8d6833]/55 hover:bg-[#c29b5f]/14 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:cursor-not-allowed disabled:opacity-35 dark:border-[#d7b982]/22 dark:bg-[#1a2232]/65 dark:text-[#d7b982]/90 dark:hover:border-[#d7b982]/50 dark:hover:bg-[#d7b982]/14 [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
+              className="archival-btn-surface inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:cursor-not-allowed disabled:opacity-35 dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
             >
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -822,7 +1148,7 @@ export function BookHistorySpread({
               onClick={() => handleSelectRelative(1)}
               aria-label="下一则记录"
               data-tooltip="下一则"
-              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-[#8d6833]/24 bg-[#fbf7ee]/70 text-[#6e5635] transition-colors hover:border-[#8d6833]/55 hover:bg-[#c29b5f]/14 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:cursor-not-allowed disabled:opacity-35 dark:border-[#d7b982]/22 dark:bg-[#1a2232]/65 dark:text-[#d7b982]/90 dark:hover:border-[#d7b982]/50 dark:hover:bg-[#d7b982]/14 [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
+              className="archival-btn-surface inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:cursor-not-allowed disabled:opacity-35 dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
             >
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -838,7 +1164,7 @@ export function BookHistorySpread({
           </p>
         ) : null}
 
-        <div className="book-bar-bottom relative z-10 flex shrink-0 items-center justify-between gap-2 border-t border-[#231d17]/10 text-xs text-[#7b7164] dark:border-[#d7b982]/14 dark:text-[#8993a6]">
+        <div className="book-bar-bottom relative z-20 flex shrink-0 items-center justify-between gap-2 border-t border-[#231d17]/10 text-xs text-[#7b7164] dark:border-[#d7b982]/14 dark:text-[#8993a6]">
           {activeRecord ? (
             <div className="flex items-center gap-0.5 sm:gap-1">
               <button
@@ -890,40 +1216,74 @@ export function BookHistorySpread({
                 <button
                   type="button"
                   data-testid="history-share-btn"
-                  onClick={() => onOpenKeepsake(activeRecord)}
-                  aria-label={sameQuestionTotalCount > 1 ? '分享此页或同问时间线' : '分享此页'}
-                  data-tooltip={sameQuestionTotalCount > 1 ? '分享 / 时间线' : '分享此页'}
+                  onClick={() => onOpenKeepsake(activeRecord, 'single')}
+                  aria-label="分享此页"
+                  data-tooltip="分享此页"
                   className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[#615547] transition-colors hover:bg-[#231d17]/8 hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#9ea7b8] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
                 >
                   <Share2 className="h-[15.5px] w-[15.5px] [@media(max-height:540px)]:h-[13.5px] [@media(max-height:540px)]:w-[13.5px]" aria-hidden="true" />
                 </button>
               ) : null}
-              <button
-                type="button"
-                onClick={() => handleBurnDelete(activeRecord)}
-                aria-label="删除此条记录"
-                data-tooltip="删除记录"
-                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[#7d5245] transition-colors hover:bg-[#8b3827]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#d9a093] dark:hover:bg-[#8b3827]/25 [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
-              >
-                <Trash2 className="h-[15.5px] w-[15.5px] [@media(max-height:540px)]:h-[14px] [@media(max-height:540px)]:w-[14px]" aria-hidden="true" />
-              </button>
+              <div ref={deletePopoverWrapRef} className="relative flex items-center">
+                <button
+                  type="button"
+                  data-testid="history-delete-btn"
+                  onClick={() => setConfirmDeleteOpen((open) => !open)}
+                  aria-label={isTimelineMode ? '删除此节点' : '删除此条记录'}
+                  aria-expanded={confirmDeleteOpen}
+                  data-tooltip={isTimelineMode ? '删除此节点' : '删除记录'}
+                  className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[#7d5245] transition-colors hover:bg-[#8b3827]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#d9a093] dark:hover:bg-[#8b3827]/25 [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
+                >
+                  <Trash2 className="h-[15.5px] w-[15.5px] [@media(max-height:540px)]:h-[14px] [@media(max-height:540px)]:w-[14px]" aria-hidden="true" />
+                </button>
+
+                {confirmDeleteOpen ? (
+                  <div
+                    role="dialog"
+                    aria-label="确认删除"
+                    data-testid="history-delete-popover"
+                    className="archival-popover-surface absolute bottom-full left-1/2 z-40 mb-2 flex w-max -translate-x-1/2 flex-col gap-2 rounded-xl border px-3 py-2.5 text-[11px]"
+                  >
+                    <p className="whitespace-nowrap">
+                      {isTimelineMode ? '删除当前选中节点？' : '确认删除此条记录？'}
+                    </p>
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteOpen(false)}
+                        className="cursor-pointer rounded-md px-2 py-0.5 text-[11px] opacity-80 hover:opacity-100"
+                      >
+                        取消
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="history-delete-confirm-btn"
+                        onClick={() => handleBurnDelete(activeRecord)}
+                        className="cursor-pointer rounded-md border border-[#9d3a36]/55 bg-[#9d3a36]/14 px-2 py-0.5 font-medium text-[#8b2f2a] transition-colors hover:bg-[#9d3a36]/22 dark:border-[#e08176]/55 dark:bg-[#d2655d]/22 dark:text-[#f7c5be]"
+                      >
+                        确认删除
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+
               {sameQuestionTotalCount > 1 ? (
                 <button
                   type="button"
                   data-testid="same-question-compare"
-                  onClick={handleToggleSameQuestionFilter}
-                  aria-pressed={isFilteredToActiveQuestion}
-                  aria-label={isFilteredToActiveQuestion ? '取消同问筛选' : `筛选同问（共${sameQuestionTotalCount}次）`}
-                  data-tooltip={isFilteredToActiveQuestion ? '取消筛选' : `同问 ${sameQuestionTotalCount} 次`}
+                  onClick={handleToggleTimelineMode}
+                  aria-pressed={isTimelineMode}
+                  aria-label={isTimelineMode ? '退出同问时间线' : `查看同问时间线（共${sameQuestionTotalCount}次）`}
+                  data-tooltip={isTimelineMode ? '返回列表' : `时间线 · ${sameQuestionTotalCount} 次`}
                   className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7 ${
-                    isFilteredToActiveQuestion
+                    isTimelineMode
                       ? 'bg-[#c29b5f]/22 text-[#6e4a18] dark:bg-[#d7b982]/22 dark:text-[#f2e2c2]'
                       : 'text-[#615547] hover:bg-[#231d17]/8 hover:text-[#231d17] dark:text-[#9ea7b8] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2]'
                   }`}
                 >
-                  <Filter
-                    className="h-[15px] w-[15px] [@media(max-height:540px)]:h-[13.5px] [@media(max-height:540px)]:w-[13.5px]"
-                    fill={isFilteredToActiveQuestion ? 'currentColor' : 'none'}
+                  <GitCommitHorizontal
+                    className="h-[16px] w-[16px] [@media(max-height:540px)]:h-[14px] [@media(max-height:540px)]:w-[14px]"
                     aria-hidden="true"
                   />
                 </button>
@@ -951,7 +1311,7 @@ export function BookHistorySpread({
         ) : null}
       </section>
 
-      {/* Full-spread unified burning-paper simulation igniting from the bottom-center spine when clearing all */}
+      {/* Full-spread unified burning-paper simulation igniting from the bottom-center spine outward */}
       {burningSpread ? (
         <BurningPageOverlay
           key={`burn-spread-${burningSpread.key}`}

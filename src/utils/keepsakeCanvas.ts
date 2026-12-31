@@ -436,6 +436,7 @@ import type { ReadingRecord } from '../types/oracle';
 import {
   buildPageShareUrl,
   formatChineseDate,
+  formatNoteTimestamp,
   formatRecordPageLabel,
   getGanzhiDateInfo,
   toChineseUppercaseNumber,
@@ -692,22 +693,31 @@ export function renderSingleKeepsakeCardToCanvas(
   ctx.font = '600 46px "Noto Serif SC", Georgia, serif';
   const aLines = wrapCanvasText(ctx, record.answer, 512);
 
-  ctx.font = '400 18.5px "Noto Sans SC", system-ui, sans-serif';
-  const nLines =
-    showNote && record.note
-      ? wrapCanvasText(ctx, `注：${record.note}`, 472).slice(0, 2)
-      : [];
+  const hasNote = Boolean(showNote && record.note.trim());
+  const noteMaxW = showQr ? width - 84 - 70 - 28 - 84 : width - 168;
+  const noteFont = 'italic 400 15.5px "Noto Serif SC", Georgia, serif';
+  ctx.font = noteFont;
+  const nLines = hasNote
+    ? wrapCanvasText(ctx, `“${record.note.trim()}”`, noteMaxW).slice(0, 2)
+    : [];
+  const showNoteTime = Boolean(hasNote && !hideTime);
 
-  const stageCenterY = 446;
-  const qLabelHeight = qLines.length > 0 ? 34 : 0;
+  const noteLineH = 23;
+  const noteTimeH = showNoteTime ? 19 : 0;
+  const noteBlockH = nLines.length > 0 ? nLines.length * noteLineH + noteTimeH + 14 : 0;
+
+  const colophonY = 834;
+  const footerRuleY = hasNote ? Math.min(754, colophonY - 30 - noteBlockH - 18) : 756;
+
+  const stageCenterY = Math.round((122 + footerRuleY) / 2);
+  const qLabelHeight = qLines.length > 0 ? 32 : 0;
   const qTextSpan = qLines.length > 0 ? (qLines.length - 1) * 34 : 0;
-  const gapQToTopRule = qLines.length > 0 ? 46 : 0;
-  const topRuleToAnswer = 76;
+  const gapQToTopRule = qLines.length > 0 ? 44 : 0;
+  const topRuleToAnswer = 74;
   const answerSpan = (aLines.length - 1) * 68;
-  const answerToBottomRule = 48;
-  const bottomRuleToOmen = 42;
-  const omenToNote = nLines.length > 0 ? 44 : 0;
-  const noteSpan = nLines.length > 0 ? (nLines.length - 1) * 30 : 0;
+  const answerToBottomRule = 46;
+  const bottomRuleToOmen = 40;
+  const omenToDate = !hideTime ? 30 : 0;
 
   const totalStackH =
     qLabelHeight +
@@ -717,8 +727,7 @@ export function renderSingleKeepsakeCardToCanvas(
     answerSpan +
     answerToBottomRule +
     bottomRuleToOmen +
-    omenToNote +
-    noteSpan;
+    omenToDate;
 
   const stackTopY = Math.round(stageCenterY - totalStackH / 2);
   const qLabelY = stackTopY + 12;
@@ -728,11 +737,11 @@ export function renderSingleKeepsakeCardToCanvas(
   const aStartY = topRuleY + topRuleToAnswer;
   const bottomRuleY = aStartY + answerSpan + answerToBottomRule;
   const omenY = bottomRuleY + bottomRuleToOmen;
-  const noteStartY = omenY + omenToNote;
+  const dateY = omenY + omenToDate;
 
   const rawAstrolabeY = Math.round((topRuleY + bottomRuleY) / 2);
-  const astrolabeCenterY = Math.max(358, Math.min(524, rawAstrolabeY));
-  const astrolabeDiameter = 392;
+  const astrolabeCenterY = Math.max(336, Math.min(506, rawAstrolabeY));
+  const astrolabeDiameter = hasNote ? 372 : 392;
 
   const watermarkTargetSize = Math.round(astrolabeDiameter * 0.6 * scale);
   const watermarkCanvas =
@@ -819,12 +828,10 @@ export function renderSingleKeepsakeCardToCanvas(
   ctx.font = '400 14.5px "Noto Sans SC", system-ui, sans-serif';
   ctx.fillText(`${record.keyword}  ·  ${record.omen}`, width / 2, omenY);
 
-  if (nLines.length > 0) {
-    ctx.fillStyle = theme.noteInk;
-    ctx.font = '400 18.5px "Noto Sans SC", system-ui, sans-serif';
-    nLines.forEach((line, idx) => {
-      ctx.fillText(line, width / 2, noteStartY + idx * 30);
-    });
+  if (!hideTime) {
+    ctx.fillStyle = theme.dateInk;
+    ctx.font = '400 12.5px "Noto Sans SC", system-ui, sans-serif';
+    ctx.fillText(formatChineseDate(record.createdAt), width / 2, dateY);
   }
 
   ctx.save();
@@ -832,10 +839,36 @@ export function renderSingleKeepsakeCardToCanvas(
   ctx.globalAlpha = 0.24;
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(84, 756);
-  ctx.lineTo(width - 84, 756);
+  ctx.moveTo(84, footerRuleY);
+  ctx.lineTo(width - 84, footerRuleY);
   ctx.stroke();
   ctx.restore();
+
+  // Optional marginalia note placed bottom-left above platform colophon
+  if (nLines.length > 0) {
+    const noteStartY = footerRuleY + 26;
+    ctx.save();
+    ctx.textAlign = 'left';
+    ctx.fillStyle = theme.noteInk;
+    ctx.font = noteFont;
+    nLines.forEach((line, idx) => {
+      ctx.fillText(line, 84, noteStartY + idx * noteLineH);
+    });
+    if (showNoteTime) {
+      ctx.fillStyle = theme.dateInk;
+      ctx.globalAlpha = 0.85;
+      ctx.font = '400 11.5px "Noto Sans SC", system-ui, sans-serif';
+      const noteTs = formatNoteTimestamp(record.noteUpdatedAt ?? record.createdAt, record.createdAt);
+      ctx.fillText(`${noteTs} 记`, 84, noteStartY + nLines.length * noteLineH);
+    }
+    ctx.restore();
+  }
+
+  if (showQr || nLines.length > 0) {
+    drawPlatformColophon(ctx, 84, nLines.length > 0 ? colophonY : 816, 'left', theme);
+  } else {
+    drawPlatformColophon(ctx, width / 2, 816, 'center', theme);
+  }
 
   if (showQr) {
     const baseHref =
@@ -844,28 +877,8 @@ export function renderSingleKeepsakeCardToCanvas(
     const shareUrl = baseHref
       ? buildPageShareUrl(baseHref, record.page)
       : `?page=${record.page}`;
-
-    const colophonY = hideTime ? 816 : 802;
-    drawPlatformColophon(ctx, 84, colophonY, 'left', theme);
-
-    if (!hideTime) {
-      ctx.textAlign = 'left';
-      ctx.fillStyle = theme.dateInk;
-      ctx.font = '400 13px "Noto Sans SC", system-ui, sans-serif';
-      ctx.fillText(formatChineseDate(record.createdAt), 84, 834);
-    }
-
-    drawRestrainedQrSeal(ctx, shareUrl, theme, width - 84 - 70, 775, 70, scale);
-  } else {
-    const colophonY = hideTime ? 816 : 802;
-    drawPlatformColophon(ctx, width / 2, colophonY, 'center', theme);
-
-    if (!hideTime) {
-      ctx.textAlign = 'center';
-      ctx.fillStyle = theme.dateInk;
-      ctx.font = '400 13px "Noto Sans SC", system-ui, sans-serif';
-      ctx.fillText(formatChineseDate(record.createdAt), width / 2, 834);
-    }
+    const qrY = nLines.length > 0 ? Math.round((footerRuleY + 848 - 70) / 2) : 775;
+    drawRestrainedQrSeal(ctx, shareUrl, theme, width - 84 - 70, qrY, 70, scale);
   }
 
   ctx.save();
@@ -900,6 +913,7 @@ export function computeTimelineLayout(params: {
   question: string;
   series: ReadingRecord[];
   hideQuestion: boolean;
+  hideTime?: boolean;
   showNote?: boolean;
   measureQuestion: (text: string, maxWidth: number) => string[];
   measureAnswer: (text: string, maxWidth: number) => string[];
@@ -907,6 +921,7 @@ export function computeTimelineLayout(params: {
 }): TimelineLayoutPlan {
   const width = KEEPSAKE_WIDTH;
   const showNote = params.showNote ?? false;
+  const hideTime = params.hideTime ?? false;
   const qLines =
     params.hideQuestion || !params.question.trim()
       ? []
@@ -917,14 +932,17 @@ export function computeTimelineLayout(params: {
 
   const entries: TimelineRenderEntry[] = params.series.map((record, idx) => {
     const answerLines = params.measureAnswer(record.answer, 468);
+    const trimmedNote = record.note.trim();
     const noteLines =
-      showNote && record.note
-        ? params.measureNote(`注：${record.note}`, 458).slice(0, 2)
+      showNote && trimmedNote
+        ? params.measureNote(`“${trimmedNote}”`, 458).slice(0, 2)
         : [];
+    const noteTimeExtra = noteLines.length > 0 && !hideTime ? 18 : 0;
     const entryHeight =
-      26 + // metadata row (ganzhi / page)
+      26 + // row 1: sequence + date
       answerLines.length * 32 +
-      (noteLines.length > 0 ? 8 + noteLines.length * 22 : 0) +
+      22 + // row 2 below answer: 籤 · page · keyword · omen
+      (noteLines.length > 0 ? 6 + noteLines.length * 22 + noteTimeExtra : 0) +
       (idx < params.series.length - 1 ? 26 : 10);
 
     const item: TimelineRenderEntry = {
@@ -939,7 +957,7 @@ export function computeTimelineLayout(params: {
   });
 
   const footerTopY = Math.max(768, cursorY + 20);
-  const height = footerTopY + 196;
+  const height = footerTopY + 182;
   // Cap physical bitmap pixel height below ~7600px so high-entry exports stay crisp & memory-safe
   const scale = height * KEEPSAKE_EXPORT_SCALE > 7600 ? 2 : KEEPSAKE_EXPORT_SCALE;
 
@@ -960,7 +978,7 @@ export function renderTimelineCardToCanvas(
   params: {
     series: ReadingRecord[];
     theme: BookThemeSpec;
-    showQr: boolean;
+    showQr?: boolean;
     hideQuestion: boolean;
     hideTime: boolean;
     showNote?: boolean;
@@ -970,11 +988,9 @@ export function renderTimelineCardToCanvas(
   const {
     series,
     theme,
-    showQr,
     hideQuestion,
     hideTime,
     showNote = false,
-    shareBaseHref,
   } = params;
   if (series.length === 0) return;
   const ctx = canvas.getContext('2d');
@@ -982,11 +998,13 @@ export function renderTimelineCardToCanvas(
 
   const first = series[0];
   const questionText = first.isSilentQuestion ? '' : first.question.trim();
+  const isResolved = series.some((item) => item.resolved);
 
   const layout = computeTimelineLayout({
     question: questionText,
     series,
     hideQuestion,
+    hideTime,
     showNote,
     measureQuestion: (text, maxW) => {
       ctx.font = '600 22px "Noto Serif SC", Georgia, serif';
@@ -997,7 +1015,7 @@ export function renderTimelineCardToCanvas(
       return wrapCanvasText(ctx, text, maxW);
     },
     measureNote: (text, maxW) => {
-      ctx.font = '400 14.5px "Noto Sans SC", system-ui, sans-serif';
+      ctx.font = 'italic 400 14.5px "Noto Serif SC", Georgia, serif';
       return wrapCanvasText(ctx, text, maxW);
     },
   });
@@ -1039,7 +1057,8 @@ export function renderTimelineCardToCanvas(
   ctx.fillStyle = theme.titleInk;
   ctx.textAlign = 'right';
   ctx.font = '500 15px "Noto Sans SC", system-ui, sans-serif';
-  ctx.fillText(`共 ${toChineseUppercaseNumber(series.length)} 次回响`, width - 84, 102);
+  const countText = `共 ${toChineseUppercaseNumber(series.length)} 次回响`;
+  ctx.fillText(isResolved ? `已解决 · ${countText}` : countText, width - 84, 102);
 
   ctx.save();
   ctx.strokeStyle = theme.frame;
@@ -1097,7 +1116,7 @@ export function renderTimelineCardToCanvas(
     const nodeY = yTop + 10;
     const isLatest = idx === entries.length - 1;
 
-    // Brass node diamond / circle along the rail
+    // Brass node circle along the rail
     ctx.save();
     ctx.fillStyle = isLatest ? theme.frame : theme.bg;
     ctx.strokeStyle = theme.frame;
@@ -1108,12 +1127,11 @@ export function renderTimelineCardToCanvas(
     ctx.stroke();
     ctx.restore();
 
-    // Ordinal & date/page metadata line
+    // Row 1 above answer: ordinal & optional date
     const seqLabel = `第${toChineseUppercaseNumber(idx + 1)}问`;
-    const pageAndTag = `${formatRecordPageLabel(record)} · ${record.keyword}`;
     const metaText = hideTime
-      ? `${seqLabel} · ${pageAndTag}`
-      : `${seqLabel} · ${formatChineseDate(record.createdAt)} · ${pageAndTag}`;
+      ? seqLabel
+      : `${seqLabel} · ${formatChineseDate(record.createdAt)}`;
 
     ctx.textAlign = 'left';
     ctx.fillStyle = theme.metaInk;
@@ -1128,18 +1146,37 @@ export function renderTimelineCardToCanvas(
       ctx.fillText(line, contentX, answerBaseY + lineIdx * 32);
     });
 
-    // Optional personal note
+    // Row 2 beneath answer: 籤 · page · keyword · omen
+    const tagY = answerBaseY + (answerLines.length - 1) * 32 + 24;
+    ctx.fillStyle = theme.footerInk;
+    ctx.font = '400 12.5px "Noto Sans SC", system-ui, sans-serif';
+    ctx.fillText(
+      `${formatRecordPageLabel(record)} · ${record.keyword} · ${record.omen}`,
+      contentX,
+      tagY,
+    );
+
+    // Optional personal note in matching serif-italic voice
     if (noteLines.length > 0) {
-      const noteBaseY = answerBaseY + answerLines.length * 32 + 4;
+      const noteBaseY = tagY + 23;
       ctx.fillStyle = theme.noteInk;
-      ctx.font = '400 14.5px "Noto Sans SC", system-ui, sans-serif';
+      ctx.font = 'italic 400 14.5px "Noto Serif SC", Georgia, serif';
       noteLines.forEach((line, lineIdx) => {
         ctx.fillText(line, contentX, noteBaseY + lineIdx * 22);
       });
+      if (!hideTime) {
+        ctx.save();
+        ctx.fillStyle = theme.dateInk;
+        ctx.globalAlpha = 0.85;
+        ctx.font = '400 11.5px "Noto Sans SC", system-ui, sans-serif';
+        const noteTs = formatNoteTimestamp(record.noteUpdatedAt ?? record.createdAt, record.createdAt);
+        ctx.fillText(`${noteTs} 记`, contentX, noteBaseY + noteLines.length * 22 - 2);
+        ctx.restore();
+      }
     }
   });
 
-  // Footer rule & colophon
+  // Footer rule & colophon (no QR code on timeline cards)
   ctx.save();
   ctx.strokeStyle = theme.frame;
   ctx.globalAlpha = 0.24;
@@ -1155,35 +1192,18 @@ export function renderTimelineCardToCanvas(
     ? `共收录 ${toChineseUppercaseNumber(series.length)} 次翻页`
     : `${formatChineseDate(series[0].createdAt)} — ${formatChineseDate(latestRecord.createdAt)}`;
 
-  if (showQr) {
-    const baseHref =
-      shareBaseHref ??
-      (typeof window !== 'undefined' ? window.location.href : '');
-    const shareUrl = baseHref
-      ? buildPageShareUrl(baseHref, latestRecord.page)
-      : `?page=${latestRecord.page}`;
-    drawPlatformColophon(ctx, 84, footerTopY + 52, 'left', theme);
-
-    ctx.textAlign = 'left';
-    ctx.fillStyle = theme.dateInk;
-    ctx.font = '400 12.5px "Noto Sans SC", system-ui, sans-serif';
-    ctx.fillText(latestSpanText, 84, footerTopY + 84);
-
-    drawRestrainedQrSeal(ctx, shareUrl, theme, width - 84 - 70, footerTopY + 20, 70, scale);
-  } else {
-    drawPlatformColophon(ctx, width / 2, footerTopY + 52, 'center', theme);
-    ctx.textAlign = 'center';
-    ctx.fillStyle = theme.dateInk;
-    ctx.font = '400 12.5px "Noto Sans SC", system-ui, sans-serif';
-    ctx.fillText(latestSpanText, width / 2, footerTopY + 84);
-  }
+  drawPlatformColophon(ctx, width / 2, footerTopY + 52, 'center', theme);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = theme.dateInk;
+  ctx.font = '400 12.5px "Noto Sans SC", system-ui, sans-serif';
+  ctx.fillText(latestSpanText, width / 2, footerTopY + 84);
 
   ctx.save();
   ctx.textAlign = 'center';
   ctx.fillStyle = theme.metaInk;
   ctx.globalAlpha = 0.62;
   ctx.font = '400 11.5px "Noto Sans SC", system-ui, sans-serif';
-  ctx.fillText('仅供参考，不构成建议；如需帮助请咨询相关领域专业人士', width / 2, footerTopY + 128);
+  ctx.fillText('仅供参考，不构成建议；如需帮助请咨询相关领域专业人士', width / 2, footerTopY + 124);
   ctx.restore();
 }
 
