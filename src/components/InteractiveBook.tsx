@@ -30,11 +30,13 @@ import {
   type FlipPlan,
 } from '../utils/bookPhysics';
 import {
+  canResolveRecord,
   formatChineseDate,
   formatNoteTimestamp,
   formatPageNumber,
   formatRecordPageLabel,
   getGanzhiDateInfo,
+  SHARED_PLACEHOLDER_QUESTION,
   toChineseUppercaseNumber,
 } from '../utils/oracle';
 import type { BackupScope } from '../utils/backup';
@@ -967,7 +969,7 @@ export function InteractiveBook({
   }, []);
 
   const handleResolveClick = (record: ReadingRecord) => {
-    if (!onToggleQuestionResolved) return;
+    if (!onToggleQuestionResolved || !canResolveRecord(record)) return;
     if (!record.resolved) {
       setResolvePopTick((prev) => prev + 1);
       setJustResolvedId(record.id);
@@ -1105,9 +1107,12 @@ export function InteractiveBook({
               </div>
             ) : currentRecord ? (
               <div className="reveal-ink flex max-w-xs flex-col items-center space-y-2.5 [@media(max-height:540px)]:space-y-1.5">
-                <p className="text-xs tracking-widest text-[#7c6f60] dark:text-[#8f99ab]">
-                  所问
-                </p>
+                {!currentRecord.isSilentQuestion &&
+                currentRecord.question.trim() === SHARED_PLACEHOLDER_QUESTION ? null : (
+                  <p className="text-xs tracking-widest text-[#7c6f60] dark:text-[#8f99ab]">
+                    所问
+                  </p>
+                )}
                 <p className="font-oracle text-balance text-lg leading-relaxed text-[#2a231c] dark:text-[#f2ede2] [@media(max-height:540px)]:text-sm [@media(max-height:540px)]:leading-snug">
                   {currentRecord.isSilentQuestion ? '静默之问' : currentRecord.question}
                 </p>
@@ -1389,36 +1394,56 @@ export function InteractiveBook({
                   />
                 </button>
                 {onToggleQuestionResolved ? (
-                  <button
-                    type="button"
-                    data-testid="answer-resolved-toggle"
-                    onClick={() => handleResolveClick(currentRecord)}
-                    aria-pressed={Boolean(currentRecord.resolved)}
-                    aria-label={currentRecord.resolved ? '取消已解决' : '标记已解决'}
-                    data-tooltip={currentRecord.resolved ? '取消已解决' : '标记已解决'}
-                    className={`relative inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3d7a4c] dark:focus-visible:ring-[#78be8a] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7 ${
-                      currentRecord.resolved
-                        ? 'bg-[#3d7a4c]/14 text-[#285a35] dark:bg-[#78be8a]/20 dark:text-[#9de0ad]'
-                        : 'text-[#615547] hover:bg-[#3d7a4c]/10 hover:text-[#285a35] dark:text-[#9ea7b8] dark:hover:bg-[#78be8a]/14 dark:hover:text-[#9de0ad]'
-                    }`}
-                  >
-                    {currentRecord.resolved && justResolvedId === currentRecord.id ? (
-                      <span
-                        key={`ans-ring-${resolvePopTick}`}
-                        aria-hidden="true"
-                        className="resolve-seal-ring"
-                      />
-                    ) : null}
-                    <Check
-                      key={`ans-chk-${resolvePopTick}-${currentRecord.resolved ? '1' : '0'}`}
-                      className={`h-[17px] w-[17px] [@media(max-height:540px)]:h-[15px] [@media(max-height:540px)]:w-[15px] ${
-                        currentRecord.resolved
-                          ? `stroke-[2.5] ${justResolvedId === currentRecord.id ? 'resolve-check-pop' : ''}`
-                          : ''
-                      }`}
-                      aria-hidden="true"
-                    />
-                  </button>
+                  (() => {
+                    const resolvable = canResolveRecord(currentRecord);
+                    return (
+                      <button
+                        type="button"
+                        data-testid="answer-resolved-toggle"
+                        disabled={!resolvable}
+                        onClick={() => handleResolveClick(currentRecord)}
+                        aria-pressed={Boolean(currentRecord.resolved)}
+                        aria-label={
+                          !resolvable
+                            ? '未附带具体问题，不可标记为已解决'
+                            : currentRecord.resolved
+                              ? '取消已解决'
+                              : '标记已解决'
+                        }
+                        data-tooltip={
+                          !resolvable
+                            ? '未附带具体问题，不可标记'
+                            : currentRecord.resolved
+                              ? '取消已解决'
+                              : '标记已解决'
+                        }
+                        className={`relative inline-flex h-9 w-9 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3d7a4c] disabled:cursor-not-allowed disabled:opacity-35 dark:focus-visible:ring-[#78be8a] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7 ${
+                          !resolvable
+                            ? 'text-[#615547] dark:text-[#9ea7b8]'
+                            : currentRecord.resolved
+                              ? 'cursor-pointer bg-[#3d7a4c]/14 text-[#285a35] dark:bg-[#78be8a]/20 dark:text-[#9de0ad]'
+                              : 'cursor-pointer text-[#615547] hover:bg-[#3d7a4c]/10 hover:text-[#285a35] dark:text-[#9ea7b8] dark:hover:bg-[#78be8a]/14 dark:hover:text-[#9de0ad]'
+                        }`}
+                      >
+                        {currentRecord.resolved && justResolvedId === currentRecord.id ? (
+                          <span
+                            key={`ans-ring-${resolvePopTick}`}
+                            aria-hidden="true"
+                            className="resolve-seal-ring"
+                          />
+                        ) : null}
+                        <Check
+                          key={`ans-chk-${resolvePopTick}-${currentRecord.resolved ? '1' : '0'}`}
+                          className={`h-[17px] w-[17px] [@media(max-height:540px)]:h-[15px] [@media(max-height:540px)]:w-[15px] ${
+                            currentRecord.resolved
+                              ? `stroke-[2.5] ${justResolvedId === currentRecord.id ? 'resolve-check-pop' : ''}`
+                              : ''
+                          }`}
+                          aria-hidden="true"
+                        />
+                      </button>
+                    );
+                  })()
                 ) : null}
                 {onUpdateNote ? (
                   <button

@@ -339,3 +339,46 @@ test('buildShareText and buildTimelineShareText honor showStatus option for book
   assert.match(timelineWithStatus, /书签/);
   assert.match(timelineWithStatus, /已解决/);
 });
+
+test('shared link Chinese question encoding/decoding and resolve eligibility rules', async () => {
+  const {
+    buildPageShareUrl,
+    canResolveRecord,
+    canShareQuestionInLink,
+    parseSharedLinkParams,
+    SHARED_PLACEHOLDER_QUESTION,
+  } = await import('./oracle');
+
+  const q = '我应该主动迈出第一步吗？（50%机会）';
+  const encodedUrl = buildPageShareUrl('https://user.github.io/Book_of_Ans/?old=1#top', 42, q);
+  assert.ok(encodedUrl.includes('page=42'));
+  assert.ok(encodedUrl.includes('q='));
+  const parsed = parseSharedLinkParams(new URL(encodedUrl).search);
+  assert.equal(parsed.page, 42);
+  assert.equal(parsed.question, q);
+
+  // Silent questions & placeholders are never embedded into shared ?q= params
+  const silentUrl = buildPageShareUrl('https://example.com/', 12, '静默之问');
+  assert.equal(silentUrl, 'https://example.com/?page=12');
+  const placeholderUrl = buildPageShareUrl('https://example.com/', 12, SHARED_PLACEHOLDER_QUESTION);
+  assert.equal(placeholderUrl, 'https://example.com/?page=12');
+
+  // Malformed percent-encoding / broken UTF-8 must safely fail to null question while keeping page
+  assert.deepEqual(parseSharedLinkParams('?page=88&q=%E0%A4%A'), { page: 88, question: null });
+  assert.deepEqual(parseSharedLinkParams('?page=88&q=%ZZ%FF'), { page: 88, question: null });
+  assert.deepEqual(parseSharedLinkParams('?page=88&q='), { page: 88, question: null });
+  assert.deepEqual(parseSharedLinkParams('?page=88'), { page: 88, question: null });
+
+  // Silent questions CAN be resolved; un-parameterized 同阅此页 placeholder CANNOT
+  const explicitRec = createReadingRecord(ORACLE_ANSWERS[0], q, false);
+  const silentRec = createReadingRecord(ORACLE_ANSWERS[1], '', true);
+  const placeholderRec = createReadingRecord(ORACLE_ANSWERS[2], SHARED_PLACEHOLDER_QUESTION, false);
+
+  assert.equal(canResolveRecord(explicitRec), true);
+  assert.equal(canResolveRecord(silentRec), true);
+  assert.equal(canResolveRecord(placeholderRec), false);
+
+  assert.equal(canShareQuestionInLink(explicitRec), true);
+  assert.equal(canShareQuestionInLink(silentRec), false);
+  assert.equal(canShareQuestionInLink(placeholderRec), false);
+});

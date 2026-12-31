@@ -27,15 +27,19 @@ import {
   type FlipPlan,
 } from './utils/bookPhysics';
 import {
+  canResolveRecord,
+  canShareQuestionInLink,
   computePatinaLevel,
   createReadingRecord,
   getQuestionThreadKey,
   loadHistoryFromStorage,
   loadUsageCountFromStorage,
   MAX_HISTORY_RECORDS,
+  parseSharedLinkParams,
   pickOracleAnswer,
   saveHistoryToStorage,
   saveUsageCountToStorage,
+  SHARED_PLACEHOLDER_QUESTION,
   validateQuestion,
 } from './utils/oracle';
 import {
@@ -471,21 +475,30 @@ export default function App() {
     saveUsageCountToStorage(window.localStorage, usageCount);
   }, [usageCount]);
 
-  // Hydrate deep-linked ?page=<num> once on initial mount
+  // Hydrate deep-linked ?page=<num>&q=<utf8-question> once on initial mount
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const raw = new URLSearchParams(window.location.search).get('page');
-    if (!raw) return;
-    const parsedPage = Number.parseInt(raw, 10);
-    if (!Number.isFinite(parsedPage)) return;
+    const { page: parsedPage, question: parsedQuestion } = parseSharedLinkParams(
+      window.location.search,
+    );
+    if (!parsedPage) return;
     const matchedAnswer = ORACLE_ANSWERS.find((item) => item.page === parsedPage);
     if (!matchedAnswer) return;
-    const existing = history.find((item) => item.page === parsedPage);
+
+    const existing = parsedQuestion
+      ? history.find(
+          (item) =>
+            item.page === parsedPage &&
+            !item.isSilentQuestion &&
+            item.question.trim() === parsedQuestion,
+        )
+      : undefined;
+
     const displayRecord =
       existing ??
       createReadingRecord(
         matchedAnswer,
-        '同阅此页',
+        parsedQuestion ?? SHARED_PLACEHOLDER_QUESTION,
         false,
         Date.now(),
         pickMatchingPlateIndex(matchedAnswer),
@@ -499,17 +512,32 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Keep ?page=<num> in sync gently when viewing an answer or closing the book
+  // Keep ?page=<num> (and valid shared &q=) in sync gently when viewing an answer or closing the book
   useEffect(() => {
     if (typeof window === 'undefined' || !window.history?.replaceState) return;
     const url = new URL(window.location.href);
     if (phase === 'open' && spreadKind === 'answer' && currentRecord) {
+      let changed = false;
       if (url.searchParams.get('page') !== String(currentRecord.page)) {
         url.searchParams.set('page', String(currentRecord.page));
+        changed = true;
+      }
+      if (url.searchParams.has('q')) {
+        const parsedCurrent = parseSharedLinkParams(url.search).question;
+        const keepCurrentQ =
+          canShareQuestionInLink(currentRecord) &&
+          parsedCurrent === currentRecord.question.trim();
+        if (!keepCurrentQ) {
+          url.searchParams.delete('q');
+          changed = true;
+        }
+      }
+      if (changed) {
         window.history.replaceState(null, '', url.toString());
       }
-    } else if (phase === 'closed' && url.searchParams.has('page')) {
+    } else if (phase === 'closed' && (url.searchParams.has('page') || url.searchParams.has('q'))) {
       url.searchParams.delete('page');
+      url.searchParams.delete('q');
       window.history.replaceState(null, '', url.toString());
     }
   }, [phase, spreadKind, currentRecord]);
@@ -986,12 +1014,13 @@ export default function App() {
     setSpreadKind('answer');
     setPhase('closed');
 
-    // Clear ?page URL param cleanly if present
+    // Clear ?page / ?q URL params cleanly if present
     try {
       if (window.history?.replaceState) {
         const url = new URL(window.location.href);
-        if (url.searchParams.has('page')) {
+        if (url.searchParams.has('page') || url.searchParams.has('q')) {
           url.searchParams.delete('page');
+          url.searchParams.delete('q');
           window.history.replaceState(null, '', url.toString());
         }
       }
@@ -1019,6 +1048,10 @@ export default function App() {
 
   const handleToggleQuestionResolved = useCallback(
     (anchorRecord: ReadingRecord) => {
+      if (!canResolveRecord(anchorRecord)) {
+        announce('无具体问题记录，不可标记为已解决');
+        return;
+      }
       const targetThreadKey = getQuestionThreadKey(anchorRecord);
       const now = Date.now();
       const applyResolved = targetThreadKey
@@ -1061,7 +1094,14 @@ export default function App() {
             };
           })();
 
-      setHistory((prev) => prev.map(applyResolved.fn));
+      setHistory((prev) => {
+        const exists = prev.some((item) => item.id === anchorRecord.id);
+        if (exists) {
+          return prev.map(applyResolved.fn);
+        }
+        // Persist a newly resolved deep-linked shared record into history
+        return [applyResolved.fn(anchorRecord), ...prev].slice(0, MAX_HISTORY_RECORDS);
+      });
       setCurrentRecord((prev) => (prev ? applyResolved.fn(prev) : prev));
       setKeepsakeState((prev) =>
         prev
@@ -1083,15 +1123,19 @@ export default function App() {
     (ids: string[]) => {
       if (ids.length === 0) return;
       const idSet = new Set(ids);
-      const matched = history.filter((item) => idSet.has(item.id));
-      if (matched.length === 0) return;
+      const matched = history.filter((item) => idSet.has(item.id) && canResolveRecord(item));
+      if (matched.length === 0) {
+        announce('无具体问题记录，不可标记为已解决');
+        return;
+      }
+      const allowedSet = new Set(matched.map((item) => item.id));
       const nextResolved = !matched.every((item) => Boolean(item.resolved));
       const now = Date.now();
       const groupIdByThread = new Map<string, string>();
       const suffix = Math.random().toString(36).slice(2, 7);
 
       const applyItem = (item: ReadingRecord): ReadingRecord => {
-        if (!idSet.has(item.id)) return item;
+        if (!allowedSet.has(item.id)) return item;
         if (!nextResolved) {
           return {
             ...item,

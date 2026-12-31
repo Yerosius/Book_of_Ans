@@ -3,7 +3,6 @@ import {
   Bookmark,
   BookOpen,
   Check,
-  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -22,6 +21,7 @@ import {
   type CapturedPageSnapshot,
 } from '../utils/capturePageCanvas';
 import {
+  canResolveRecord,
   filterHistoryRecords,
   formatChineseDate,
   formatNoteTimestamp,
@@ -93,6 +93,7 @@ export function BookHistorySpread({
 }: BookHistorySpreadProps) {
   const searchInputId = useId();
   const [query, setQuery] = useState('');
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [historyTab, setHistoryTab] = useState<'all' | 'favorites' | 'resolved'>('all');
   const [timelineAnchorId, setTimelineAnchorId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(records[0]?.id ?? null);
@@ -117,6 +118,7 @@ export function BookHistorySpread({
   const rightPageRef = useRef<HTMLElement>(null);
   const rightScrollRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const clearPopoverWrapRef = useRef<HTMLDivElement>(null);
   const multiDeletePopoverWrapRef = useRef<HTMLDivElement>(null);
   const deletePopoverWrapRef = useRef<HTMLDivElement>(null);
@@ -152,7 +154,14 @@ export function BookHistorySpread({
     ? timelineAnchorRecord.question.trim()
     : '';
   const isTimelineMode = Boolean(timelineAnchorRecord && timelineThreadKey);
+  const showSearchInput = isSearchOpen || query.length > 0;
   const favoritesOnly = historyTab === 'favorites';
+
+  useEffect(() => {
+    if (isSearchOpen && !isTimelineMode) {
+      searchInputRef.current?.focus();
+    }
+  }, [isSearchOpen, isTimelineMode]);
   const resolvedOnly = historyTab === 'resolved';
 
   const favoriteCount = useMemo(
@@ -395,7 +404,7 @@ export function BookHistorySpread({
 
   const handleResolveRecord = useCallback(
     (record: ReadingRecord) => {
-      if (!onToggleQuestionResolved) return;
+      if (!onToggleQuestionResolved || !canResolveRecord(record)) return;
       const threadKey = getQuestionThreadKey(record);
       const willResolve = threadKey
         ? !records.some((r) => getQuestionThreadKey(r) === threadKey && r.resolved)
@@ -478,15 +487,19 @@ export function BookHistorySpread({
     );
   };
 
+  const resolvableSelectedRecords = useMemo(
+    () => selectedMultiRecords.filter((r) => canResolveRecord(r)),
+    [selectedMultiRecords],
+  );
   const allSelectedAreResolved =
-    selectedMultiRecords.length > 0 &&
-    selectedMultiRecords.every((r) => Boolean(r.resolved));
+    resolvableSelectedRecords.length > 0 &&
+    resolvableSelectedRecords.every((r) => Boolean(r.resolved));
 
   const handleMultiResolve = () => {
-    if (selectedMultiRecords.length === 0) return;
-    const ids = selectedMultiRecords.map((r) => r.id);
+    if (resolvableSelectedRecords.length === 0) return;
+    const ids = resolvableSelectedRecords.map((r) => r.id);
     if (!allSelectedAreResolved) {
-      const newlyResolved = selectedMultiRecords
+      const newlyResolved = resolvableSelectedRecords
         .filter((r) => !r.resolved)
         .map((r) => r.id);
       flashResolvedIds(newlyResolved);
@@ -495,7 +508,7 @@ export function BookHistorySpread({
       onToggleBatchResolved(ids);
     } else if (onToggleQuestionResolved) {
       const seenThreads = new Set<string>();
-      selectedMultiRecords.forEach((rec) => {
+      resolvableSelectedRecords.forEach((rec) => {
         const key = getQuestionThreadKey(rec);
         if (key) {
           if (seenThreads.has(key)) return;
@@ -619,6 +632,7 @@ export function BookHistorySpread({
     setTimelineAnchorId(activeRecord.id);
     setHistoryTab('all');
     setQuery('');
+    setIsSearchOpen(false);
     setSelectedId(activeRecord.id);
     setEditingNoteId(null);
   };
@@ -939,7 +953,7 @@ export function BookHistorySpread({
 
   const headerStatsText = (() => {
     if (isTimelineMode) {
-      return `回响 ${toChineseUppercaseNumber(visibleRecords.length)}`;
+      return `共 ${toChineseUppercaseNumber(visibleRecords.length)} 次回响`;
     }
     const parts = [`记录 ${toChineseUppercaseNumber(records.length)}`];
     if (favoriteCount > 0) parts.push(`书签 ${toChineseUppercaseNumber(favoriteCount)}`);
@@ -1071,65 +1085,54 @@ export function BookHistorySpread({
         aria-label="记录左页"
         className="paper-page-left book-page-pad relative flex h-full min-h-0 flex-1 flex-col justify-between overflow-clip rounded-l-[12px] text-[#231d17] dark:text-[#ece6d9]"
       >
-        <div className="book-bar-top flex shrink-0 items-center justify-between border-b border-[#231d17]/10 text-xs text-[#5c5043] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
-          <span className="tracking-widest">
-            {isTimelineMode ? '同问时间线' : '问卜记录'}
-          </span>
-          <span className="text-[#735222] dark:text-[#d7b982]">
+        <div className="book-bar-top flex shrink-0 items-center justify-between gap-2 border-b border-[#231d17]/10 text-xs text-[#5c5043] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
+          <div className="flex min-w-0 items-center gap-1">
+            {isTimelineMode ? (
+              <button
+                type="button"
+                data-testid="timeline-back-btn"
+                onClick={() => {
+                  exitMultiSelect();
+                  setTimelineAnchorId(null);
+                }}
+                aria-label="返回记录列表"
+                data-tooltip="返回列表"
+                className="-ml-1.5 inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#735222] transition-colors hover:bg-[#8d6833]/14 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#d7b982] dark:hover:bg-[#d7b982]/18"
+              >
+                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+              </button>
+            ) : null}
+            <span className="truncate tracking-widest">
+              {isTimelineMode ? '同问时间线' : '问卜记录'}
+            </span>
+          </div>
+          <span className="shrink-0 tabular-nums text-[#735222] dark:text-[#d7b982]">
             {headerStatsText}
           </span>
         </div>
 
         <div className="my-3 flex min-h-0 flex-1 flex-col [@media(max-height:540px)]:my-1.5">
           {isTimelineMode && timelineAnchorRecord ? (
-            /* Merged Timeline header: question + exit + 已解决 (with resolved timestamp) */
+            /* Clean editorial timeline heading: enlarged question title + optional resolved date */
             <div
               key={`tl-header-${timelineAnchorId}`}
               data-testid="same-question-timeline-header"
-              className="timeline-enter-header mb-2.5 flex shrink-0 flex-col gap-1.5 rounded-xl border border-[#8d6833]/24 bg-[#c29b5f]/10 px-3 py-2 dark:border-[#d7b982]/24 dark:bg-[#d7b982]/8"
+              className="timeline-enter-header mb-3 shrink-0 border-b border-[#8d6833]/20 pb-2.5 pl-1 dark:border-[#d7b982]/18 [@media(max-height:540px)]:mb-2 [@media(max-height:540px)]:pb-1.5"
             >
-              <div className="flex items-start justify-between gap-2">
-                <p className="font-oracle line-clamp-2 min-w-0 flex-1 text-xs font-semibold leading-snug text-[#2b2217] dark:text-[#f2e8d2]">
-                  {timelineQuestion}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    exitMultiSelect();
-                    setTimelineAnchorId(null);
-                  }}
-                  aria-label="退出时间线"
-                  data-tooltip="返回列表"
-                  className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#735222] transition-colors hover:bg-[#8d6833]/16 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#d7b982] dark:hover:bg-[#d7b982]/20"
-                >
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  data-testid="timeline-resolved-toggle"
-                  aria-pressed={isTimelineResolved}
-                  onClick={() => handleResolveRecord(timelineAnchorRecord)}
-                  className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982] ${
-                    isTimelineResolved
-                      ? 'border-[#3d7a4c]/55 bg-[#3d7a4c]/14 font-medium text-[#285a35] dark:border-[#78be8a]/50 dark:bg-[#78be8a]/18 dark:text-[#9de0ad]'
-                      : 'archival-btn-surface'
-                  }`}
-                >
-                  <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden="true" />
-                  <span>{isTimelineResolved ? '已解决' : '标记已解决'}</span>
-                </button>
-                <span className="text-[10.5px] tabular-nums text-[#7c7060] dark:text-[#98a2b4]">
-                  共 {toChineseUppercaseNumber(visibleRecords.length)} 次回响
-                </span>
-              </div>
-              {isTimelineResolved && timelineResolvedAt ? (
+              <h3 className="font-oracle text-balance text-[17.5px] font-semibold leading-snug tracking-[0.02em] text-[#241c13] sm:text-[19px] dark:text-[#f4ecda] [@media(max-height:540px)]:text-[15px]">
+                {timelineQuestion}
+              </h3>
+              {isTimelineResolved ? (
                 <p
                   data-testid="timeline-resolved-timestamp"
-                  className="text-[10px] tabular-nums tracking-[0.03em] text-[#2f6d40]/90 dark:text-[#89cc98]/90"
+                  className="mt-1.5 inline-flex items-center gap-1 text-[10.5px] tabular-nums tracking-[0.03em] text-[#2f6d40]/92 dark:text-[#89cc98]/92"
                 >
-                  已于 {formatChineseDate(timelineResolvedAt)} 解决
+                  <Check className="h-3 w-3 shrink-0 stroke-[2.5]" aria-hidden="true" />
+                  <span>
+                    {timelineResolvedAt
+                      ? `已于 ${formatChineseDate(timelineResolvedAt)} 解决`
+                      : '已解决'}
+                  </span>
                 </p>
               ) : null}
             </div>
@@ -1190,23 +1193,65 @@ export function BookHistorySpread({
                 </div>
               ) : null}
 
-              <div className={`relative flex-1 ${showTabBar ? 'max-w-[160px]' : 'w-full'}`}>
-                <label htmlFor={searchInputId} className="sr-only">
-                  搜索记录
-                </label>
-                <Search
-                  className="pointer-events-none absolute top-1/2 left-2 h-3.5 w-3.5 -translate-y-1/2 text-[#807363] dark:text-[#7e889b]"
-                  aria-hidden="true"
-                />
-                <input
-                  id={searchInputId}
-                  type="search"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="搜问题 / 答案…"
-                  className="h-8 w-full rounded-xl border border-[#231d17]/22 bg-[#fbf8f1] pr-2 pl-7 text-xs text-[#231d17] placeholder:text-[#66594b] focus:border-[#735222] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:border-[#d7b982]/22 dark:bg-[#10151f] dark:text-[#f2ede2] dark:placeholder:text-[#8a95a8] dark:focus:border-[#d7b982] dark:focus-visible:ring-[#d7b982]"
-                />
-              </div>
+              {showSearchInput ? (
+                <div className={`relative flex-1 ${showTabBar ? 'min-w-[116px] max-w-[180px]' : 'w-full max-w-[260px]'}`}>
+                  <label htmlFor={searchInputId} className="sr-only">
+                    搜索记录
+                  </label>
+                  <Search
+                    className="pointer-events-none absolute top-1/2 left-2 h-3.5 w-3.5 -translate-y-1/2 text-[#807363] dark:text-[#7e889b]"
+                    aria-hidden="true"
+                  />
+                  <input
+                    ref={searchInputRef}
+                    id={searchInputId}
+                    data-testid="history-search-input"
+                    type="search"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        e.stopPropagation();
+                        setQuery('');
+                        setIsSearchOpen(false);
+                      }
+                    }}
+                    onBlur={() => {
+                      if (!query.trim()) {
+                        setIsSearchOpen(false);
+                      }
+                    }}
+                    placeholder="搜问题 / 答案…"
+                    className="h-8 w-full rounded-xl border border-[#231d17]/22 bg-[#fbf8f1] pr-7 pl-7 text-xs text-[#231d17] placeholder:text-[#66594b] focus:border-[#735222] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:border-[#d7b982]/22 dark:bg-[#10151f] dark:text-[#f2ede2] dark:placeholder:text-[#8a95a8] dark:focus:border-[#d7b982] dark:focus-visible:ring-[#d7b982]"
+                  />
+                  <button
+                    type="button"
+                    data-testid="history-search-close"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setQuery('');
+                      setIsSearchOpen(false);
+                    }}
+                    aria-label={query ? '清空并收起搜索' : '收起搜索'}
+                    data-tooltip={query ? '清空并收起' : '收起搜索'}
+                    className="absolute top-1/2 right-1 flex h-6 w-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-lg text-[#7a6d5d] transition-colors hover:bg-[#8d6833]/12 hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:text-[#8d98ac] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2] dark:focus-visible:ring-[#d7b982]"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="history-search-toggle"
+                  onClick={() => setIsSearchOpen(true)}
+                  aria-label="搜索记录"
+                  aria-expanded={false}
+                  data-tooltip="搜索记录"
+                  className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#8d6833]/24 bg-[#fbf7ee]/65 text-[#5c5043] transition-colors hover:border-[#8d6833]/42 hover:bg-[#fbf7ee] hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:border-[#d7b982]/22 dark:bg-white/[0.04] dark:text-[#9ea7b8] dark:hover:border-[#d7b982]/42 dark:hover:bg-white/[0.08] dark:hover:text-[#f2ede2] dark:focus-visible:ring-[#d7b982]"
+                >
+                  <Search className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
             </div>
           )}
 
@@ -1682,15 +1727,17 @@ export function BookHistorySpread({
                   <button
                     type="button"
                     data-testid="history-multiselect-resolve-btn"
-                    disabled={selectedMultiRecords.length === 0}
+                    disabled={resolvableSelectedRecords.length === 0}
                     onClick={handleMultiResolve}
                     aria-label={allSelectedAreResolved ? '取消所选已解决' : '标记所选已解决'}
                     data-tooltip={
                       selectedMultiRecords.length === 0
                         ? '请先选择记录'
-                        : allSelectedAreResolved
-                          ? '取消已解决'
-                          : `标记所选 ${selectedMultiRecords.length} 则为已解决`
+                        : resolvableSelectedRecords.length === 0
+                          ? '未附带具体问题，不可标记'
+                          : allSelectedAreResolved
+                            ? '取消已解决'
+                            : `标记所选 ${resolvableSelectedRecords.length} 则为已解决`
                     }
                     className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3d7a4c] disabled:cursor-not-allowed disabled:opacity-35 dark:focus-visible:ring-[#78be8a] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7 ${
                       allSelectedAreResolved
@@ -2047,36 +2094,56 @@ export function BookHistorySpread({
                 />
               </button>
               {onToggleQuestionResolved ? (
-                <button
-                  type="button"
-                  data-testid="history-resolved-toggle"
-                  onClick={() => handleResolveRecord(activeRecord)}
-                  aria-pressed={Boolean(activeRecord.resolved)}
-                  aria-label={activeRecord.resolved ? '取消已解决' : '标记已解决'}
-                  data-tooltip={activeRecord.resolved ? '取消已解决' : '标记已解决'}
-                  className={`relative inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3d7a4c] dark:focus-visible:ring-[#78be8a] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7 ${
-                    activeRecord.resolved
-                      ? 'bg-[#3d7a4c]/14 text-[#285a35] dark:bg-[#78be8a]/20 dark:text-[#9de0ad]'
-                      : 'text-[#615547] hover:bg-[#3d7a4c]/10 hover:text-[#285a35] dark:text-[#9ea7b8] dark:hover:bg-[#78be8a]/14 dark:hover:text-[#9de0ad]'
-                  }`}
-                >
-                  {activeRecord.resolved && justResolvedIds.has(activeRecord.id) ? (
-                    <span
-                      key={`his-ring-${resolvePopTick}`}
-                      aria-hidden="true"
-                      className="resolve-seal-ring"
-                    />
-                  ) : null}
-                  <Check
-                    key={`his-chk-${resolvePopTick}-${activeRecord.resolved ? '1' : '0'}`}
-                    className={`h-[16px] w-[16px] [@media(max-height:540px)]:h-[14px] [@media(max-height:540px)]:w-[14px] ${
-                      activeRecord.resolved
-                        ? `stroke-[2.5] ${justResolvedIds.has(activeRecord.id) ? 'resolve-check-pop' : ''}`
-                        : ''
-                    }`}
-                    aria-hidden="true"
-                  />
-                </button>
+                (() => {
+                  const resolvable = canResolveRecord(activeRecord);
+                  return (
+                    <button
+                      type="button"
+                      data-testid="history-resolved-toggle"
+                      disabled={!resolvable}
+                      onClick={() => handleResolveRecord(activeRecord)}
+                      aria-pressed={Boolean(activeRecord.resolved)}
+                      aria-label={
+                        !resolvable
+                          ? '未附带具体问题，不可标记为已解决'
+                          : activeRecord.resolved
+                            ? '取消已解决'
+                            : '标记已解决'
+                      }
+                      data-tooltip={
+                        !resolvable
+                          ? '未附带具体问题，不可标记'
+                          : activeRecord.resolved
+                            ? '取消已解决'
+                            : '标记已解决'
+                      }
+                      className={`relative inline-flex h-8 w-8 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3d7a4c] disabled:cursor-not-allowed disabled:opacity-35 dark:focus-visible:ring-[#78be8a] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7 ${
+                        !resolvable
+                          ? 'text-[#615547] dark:text-[#9ea7b8]'
+                          : activeRecord.resolved
+                            ? 'cursor-pointer bg-[#3d7a4c]/14 text-[#285a35] dark:bg-[#78be8a]/20 dark:text-[#9de0ad]'
+                            : 'cursor-pointer text-[#615547] hover:bg-[#3d7a4c]/10 hover:text-[#285a35] dark:text-[#9ea7b8] dark:hover:bg-[#78be8a]/14 dark:hover:text-[#9de0ad]'
+                      }`}
+                    >
+                      {activeRecord.resolved && justResolvedIds.has(activeRecord.id) ? (
+                        <span
+                          key={`his-ring-${resolvePopTick}`}
+                          aria-hidden="true"
+                          className="resolve-seal-ring"
+                        />
+                      ) : null}
+                      <Check
+                        key={`his-chk-${resolvePopTick}-${activeRecord.resolved ? '1' : '0'}`}
+                        className={`h-[16px] w-[16px] [@media(max-height:540px)]:h-[14px] [@media(max-height:540px)]:w-[14px] ${
+                          activeRecord.resolved
+                            ? `stroke-[2.5] ${justResolvedIds.has(activeRecord.id) ? 'resolve-check-pop' : ''}`
+                            : ''
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  );
+                })()
               ) : null}
               {onUpdateNote ? (
                 <button

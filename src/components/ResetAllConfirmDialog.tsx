@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Flame, TriangleAlert } from 'lucide-react';
+import { X } from 'lucide-react';
 
 interface ResetAllConfirmDialogProps {
   isOpen: boolean;
@@ -67,86 +67,82 @@ export function ResetAllConfirmDialog({
           onCancel();
         }
       }}
-      className="fixed inset-0 m-0 flex h-[100dvh] max-h-none w-screen max-w-none items-center justify-center border-0 bg-[#0b0706]/86 p-4 backdrop-blur-md backdrop:bg-transparent [&:not([open])]:hidden"
+      className="fixed inset-0 m-0 flex h-[100dvh] max-h-none w-screen max-w-none items-center justify-center border-0 bg-[#120e0b]/65 p-4 backdrop-blur-[2px] backdrop:bg-transparent [&:not([open])]:hidden dark:bg-[#080a0f]/76"
     >
-      <div className="relative w-full max-w-[440px] overflow-hidden rounded-2xl border border-[#b44b3c]/45 bg-[#1b1210]/95 p-6 text-[#f5ece2] shadow-[0_28px_72px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,212,188,0.14)] sm:p-7">
-        {/* Subtle crimson top hairline glow */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-[#c95644]/85 to-transparent"
-        />
-
-        <div className="flex flex-col items-center text-center">
-          <div className="mb-4 inline-flex h-12 w-12 items-center justify-center rounded-full border border-[#c95644]/45 bg-[#9d3a36]/20 text-[#f39e8e] shadow-[0_0_24px_rgba(201,86,68,0.22)]">
-            <Flame className="h-6 w-6" aria-hidden="true" />
-          </div>
-
+      <div className="w-full max-w-[420px] rounded-xl border border-[#231d17]/16 bg-[#f7f2e8] p-6 text-[#231d17] shadow-[0_24px_60px_rgba(18,12,8,0.28)] sm:p-7 dark:border-[#d7b982]/22 dark:bg-[#141a26] dark:text-[#f2ede2] dark:shadow-[0_28px_70px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,244,220,0.08)]">
+        {/* Header row aligned with keepsake dialog */}
+        <div className="flex items-center justify-between gap-4 border-b border-[#231d17]/10 pb-3 dark:border-[#d7b982]/14">
           <h2
             id="reset-all-dialog-title"
-            className="font-oracle text-xl font-semibold tracking-widest text-[#fbf2e8] sm:text-[22px]"
+            className="font-oracle text-[19px] font-semibold tracking-[0.12em] text-[#231d17] dark:text-[#f4ecda]"
           >
-            焚卷重开 · 清除全部内容
+            重置此書
           </h2>
-
-          <div
-            id="reset-all-dialog-desc"
-            className="mt-3.5 space-y-2.5 text-[13px] leading-relaxed text-[#d9cbc0]"
+          <button
+            type="button"
+            onClick={onCancel}
+            aria-label="关闭窗口"
+            className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[#6a5e50] transition-colors hover:bg-[#231d17]/[0.07] hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#98a2b4] dark:hover:bg-[#d7b982]/12 dark:hover:text-[#f4ecda] dark:focus-visible:ring-[#d7b982]"
           >
-            <p className="inline-flex items-center justify-center gap-1.5 rounded-full border border-[#c95644]/38 bg-[#9d3a36]/18 px-3 py-1 text-xs font-medium text-[#f9b8ab]">
-              <TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>此操作不可逆，清除后无法恢复</span>
-            </p>
-            <p>
-              将永久焚毁并清除当前站点在本地的全部存储数据，包括：所有问卜记录、书签、手写批注、已解决标记、主题与音效偏好、离线缓存及 LocalStorage 等本地内容，并为你呈上一本全新空白的《答案之書》。
-            </p>
-            <p className="text-[11.5px] text-[#b8a597]">
-              如需留存记忆，请先点击取消并前往「记录备份」导出 JSON 文件。
-            </p>
-          </div>
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
 
-          {/* 5-second deliberate warning progress bar */}
+        {/* Left-aligned editorial copy */}
+        <div id="reset-all-dialog-desc" className="space-y-3 py-5 text-left">
+          <p className="text-[13px] font-medium tracking-[0.02em] text-[#8f2d25] dark:text-[#df8d80]">
+            此操作不可逆，清除后无法恢复。
+          </p>
+          <p className="text-[13.5px] leading-[1.78] text-[#3d342a] dark:text-[#cfd5e0]">
+            将永久清除当前浏览器本地保存的全部内容，包括问卜记录、书签、手写批注、已解决标记、主题与音效偏好及离线缓存，并重新打开一本空白的《答案之書》。
+          </p>
+          <p className="text-[12px] leading-[1.65] text-[#6d6052] dark:text-[#96a0b2]">
+            如需留存记忆，请先取消并前往「记录备份」导出备份文件。
+          </p>
+        </div>
+
+        {/* Hairline 5-second countdown rule */}
+        <div
+          aria-hidden="true"
+          className="relative h-px w-full overflow-hidden bg-[#231d17]/12 dark:bg-[#d7b982]/14"
+        >
           <div
-            aria-hidden="true"
-            className="mt-5 h-1 w-full overflow-hidden rounded-full bg-white/10"
-          >
-            <div
-              style={{ width: `${Math.max(0, Math.min(100, elapsedFraction * 100))}%` }}
-              className={`h-full rounded-full transition-[width] duration-1000 ease-linear ${
-                canConfirm
-                  ? 'bg-gradient-to-r from-[#b83f31] to-[#e06d55]'
-                  : 'bg-gradient-to-r from-[#9e6b40] to-[#d99d62]'
-              }`}
-            />
-          </div>
+            style={{ transform: `scaleX(${Math.max(0, Math.min(1, elapsedFraction))})` }}
+            className={`h-full w-full origin-left transition-transform duration-1000 ease-linear motion-reduce:transition-none ${
+              canConfirm
+                ? 'bg-[#8f2d25] dark:bg-[#d9776a]'
+                : 'bg-[#8d6833]/75 dark:bg-[#d7b982]/75'
+            }`}
+          />
+        </div>
 
-          <div className="mt-5 grid w-full grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              data-testid="factory-reset-cancel-btn"
-              onClick={onCancel}
-              className="inline-flex h-10 cursor-pointer items-center justify-center rounded-xl border border-white/18 bg-white/6 px-4 text-xs font-medium tracking-wider text-[#e8dcd2] transition-colors hover:bg-white/12 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d7b982]"
-            >
-              取消
-            </button>
-            <button
-              type="button"
-              data-testid="factory-reset-confirm-btn"
-              disabled={!canConfirm}
-              aria-live="polite"
-              onClick={() => {
-                if (!canConfirm) return;
-                onConfirm();
-              }}
-              className={`inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border px-4 text-xs font-semibold tracking-wider transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e06d55] ${
-                canConfirm
-                  ? 'cursor-pointer border-[#e06d55]/75 bg-gradient-to-b from-[#b84133] to-[#8c2b21] text-[#fff6ee] shadow-[0_6px_18px_rgba(168,48,36,0.42),inset_0_1px_0_rgba(255,210,192,0.28)] hover:from-[#c74a3a] hover:to-[#9b3227]'
-                  : 'cursor-not-allowed border-white/14 bg-white/5 text-[#a99a90]'
-              }`}
-            >
-              <Flame className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>{canConfirm ? '焚卷清除全部' : `确认清除（${secondsLeft}s）`}</span>
-            </button>
-          </div>
+        {/* Action row */}
+        <div className="mt-5 flex items-center justify-end gap-2.5">
+          <button
+            type="button"
+            data-testid="factory-reset-cancel-btn"
+            onClick={onCancel}
+            className="inline-flex h-9 min-w-[76px] cursor-pointer items-center justify-center whitespace-nowrap rounded-lg border border-[#231d17]/20 bg-transparent px-4 text-[13px] font-medium tracking-[0.06em] text-[#4c4237] transition-colors hover:border-[#231d17]/36 hover:bg-[#231d17]/[0.05] hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:border-[#d7b982]/24 dark:text-[#cfd5e0] dark:hover:border-[#d7b982]/42 dark:hover:bg-white/[0.06] dark:hover:text-[#f4ecda] dark:focus-visible:ring-[#d7b982]"
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            data-testid="factory-reset-confirm-btn"
+            disabled={!canConfirm}
+            aria-live="polite"
+            onClick={() => {
+              if (!canConfirm) return;
+              onConfirm();
+            }}
+            className={`inline-flex h-9 min-w-[116px] items-center justify-center whitespace-nowrap rounded-lg border px-4 text-[13px] font-medium tracking-[0.05em] tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8f2d25] dark:focus-visible:ring-[#d9776a] ${
+              canConfirm
+                ? 'cursor-pointer border-[#7d261f] bg-[#8f2d25] text-[#fbf4ec] shadow-[inset_0_1px_0_rgba(255,232,218,0.24),0_1px_2px_rgba(0,0,0,0.2)] hover:bg-[#7d261f] dark:border-[#d1786b]/65 dark:bg-[#9c3830] dark:text-[#fff6ef] dark:shadow-[inset_0_1px_0_rgba(255,222,208,0.26),0_2px_6px_rgba(0,0,0,0.34)] dark:hover:bg-[#aa3f36]'
+                : 'cursor-not-allowed border-[#231d17]/12 bg-[#231d17]/[0.04] text-[#847666] dark:border-[#d7b982]/14 dark:bg-white/[0.03] dark:text-[#7c879b]'
+            }`}
+          >
+            {canConfirm ? '确认清除' : `确认清除（${secondsLeft}s）`}
+          </button>
         </div>
       </div>
     </dialog>

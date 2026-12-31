@@ -329,7 +329,16 @@ export function BookAboutSpread({
               <div className="space-y-1.5 border-t border-[#231d17]/10 pt-2 text-[11.5px] leading-[1.58] text-[#5c5043] dark:border-[#d7b982]/14 dark:text-[#98a2b4] [@media(max-height:540px)]:space-y-1 [@media(max-height:540px)]:pt-1.5 [@media(max-height:540px)]:text-[11px]">
                 <p>
                   <span className="font-medium text-[#3a332a] dark:text-[#cfd5e0]">著作权：</span>
-                  原著《解答之書》（The Book of Answers）著作权归原作者卡罗尔·博尔特（Carol Bolt）及原出版方所有。本页内容仅作个人研习与灵感启发，禁止用于任何商业用途。
+                  原著《解答之書》（The Book of Answers）著作权归原作者卡罗尔·博尔特（Carol Bolt）及原出版方所有。本页内容仅作个人研习与灵感启发，禁止用于任何商业用途。若有著作权问题或权利主张，请通过{' '}
+                  <a
+                    href="https://github.com/Yerosius/Book_of_Ans/issues"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline decoration-[#735222]/40 underline-offset-2 transition-colors hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:decoration-[#d7b982]/40 dark:hover:text-[#f2ede2] dark:focus-visible:ring-[#d7b982]"
+                  >
+                    仓库 Issues
+                  </a>{' '}
+                  联系项目作者。
                 </p>
                 <p>
                   <span className="font-medium text-[#3a332a] dark:text-[#cfd5e0]">免责声明：</span>

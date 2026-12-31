@@ -420,16 +420,134 @@ export function formatRecordPageLabel(record: Pick<ReadingRecord, 'page'>): stri
   return formatPageNumber(record.page);
 }
 
-export function buildPageShareUrl(baseHref: string, page: number): string {
+export const SHARED_PLACEHOLDER_QUESTION = '同阅此页';
+export const MAX_SHARED_QUESTION_LENGTH = 80;
+
+/**
+ * Returns true for any record that can be marked as resolved, including
+ * 静默之问. Only the un-parameterized shared-page placeholder (`同阅此页`)
+ * cannot be marked as resolved.
+ */
+export function canResolveRecord(
+  record: Pick<ReadingRecord, 'question' | 'isSilentQuestion'> | null | undefined,
+): boolean {
+  if (!record) return false;
+  if (record.isSilentQuestion) return true;
+  const trimmed = record.question.trim();
+  return trimmed.length > 0 && trimmed !== SHARED_PLACEHOLDER_QUESTION;
+}
+
+/**
+ * Returns true only for concrete explicit questions suitable for thread
+ * grouping and embedding inside a shared QR `?q=` query parameter.
+ */
+export function canShareQuestionInLink(
+  record: Pick<ReadingRecord, 'question' | 'isSilentQuestion'> | null | undefined,
+): boolean {
+  if (!record || record.isSilentQuestion) return false;
+  const trimmed = record.question.trim();
+  return (
+    trimmed.length > 0 &&
+    trimmed !== '静默之问' &&
+    trimmed !== SHARED_PLACEHOLDER_QUESTION
+  );
+}
+
+function sanitizeSharedQuestion(raw: string | null | undefined): string | null {
+  if (typeof raw !== 'string') return null;
+  // Reject replacement chars (from broken UTF-8 decoding) or control characters
+  if (raw.includes('\uFFFD') || /[\u0000-\u001F\u007F]/.test(raw)) {
+    return null;
+  }
+  const trimmed = raw.trim().slice(0, MAX_SHARED_QUESTION_LENGTH);
+  if (!trimmed || trimmed === '静默之问' || trimmed === SHARED_PLACEHOLDER_QUESTION) {
+    return null;
+  }
+  return trimmed;
+}
+
+/**
+ * Safely parses `page` and optional UTF-8 `q` (shared question) from a URL
+ * query string. Malformed percent-encoding or invalid UTF-8 in `q` yields
+ * `question: null` instead of throwing or emitting replacement characters.
+ */
+export function parseSharedLinkParams(search: string): {
+  page: number | null;
+  question: string | null;
+} {
+  const query = search.startsWith('?') ? search.slice(1) : search;
+  if (!query) {
+    return { page: null, question: null };
+  }
+  const pairs = query.split('&');
+  let rawPage: string | null = null;
+  let rawQuestion: string | null = null;
+  for (const pair of pairs) {
+    if (!pair) continue;
+    const eqIdx = pair.indexOf('=');
+    const keyPart = eqIdx >= 0 ? pair.slice(0, eqIdx) : pair;
+    const valPart = eqIdx >= 0 ? pair.slice(eqIdx + 1) : '';
+    let key: string;
+    try {
+      key = decodeURIComponent(keyPart.replace(/\+/g, ' '));
+    } catch {
+      continue;
+    }
+    if (key === 'page' && rawPage === null) {
+      rawPage = valPart;
+    } else if (key === 'q' && rawQuestion === null) {
+      rawQuestion = valPart;
+    }
+  }
+
+  let page: number | null = null;
+  if (rawPage !== null) {
+    try {
+      const decodedPage = decodeURIComponent(rawPage.replace(/\+/g, ' ')).trim();
+      if (/^\d+$/.test(decodedPage)) {
+        const parsed = Number.parseInt(decodedPage, 10);
+        if (Number.isFinite(parsed) && parsed > 0) {
+          page = parsed;
+        }
+      }
+    } catch {
+      page = null;
+    }
+  }
+
+  let question: string | null = null;
+  if (rawQuestion !== null && rawQuestion.length > 0) {
+    try {
+      const decoded = decodeURIComponent(rawQuestion.replace(/\+/g, ' '));
+      question = sanitizeSharedQuestion(decoded);
+    } catch {
+      question = null;
+    }
+  }
+
+  return { page, question };
+}
+
+export function buildPageShareUrl(
+  baseHref: string,
+  page: number,
+  question?: string | null,
+): string {
   const safePage = Number.isFinite(page) && page > 0 ? Math.floor(page) : 1;
+  const cleanQuestion = sanitizeSharedQuestion(question);
   try {
     const url = new URL(baseHref);
     url.hash = '';
     url.search = '';
     url.searchParams.set('page', String(safePage));
+    if (cleanQuestion) {
+      url.searchParams.set('q', cleanQuestion);
+    }
     return url.toString();
   } catch {
-    return `?page=${safePage}`;
+    return cleanQuestion
+      ? `?page=${safePage}&q=${encodeURIComponent(cleanQuestion)}`
+      : `?page=${safePage}`;
   }
 }
 
@@ -440,9 +558,13 @@ export function buildShareText(
   const { hideQuestion = false, hideTime = false, showNote = true, showStatus = false } = options;
   const lines = ['《答案之書》'];
   if (!hideQuestion) {
-    lines.push(
-      record.isSilentQuestion ? '所问：静默之问' : `所问：${record.question}`,
-    );
+    if (record.isSilentQuestion) {
+      lines.push('所问：静默之问');
+    } else if (record.question.trim() === SHARED_PLACEHOLDER_QUESTION) {
+      lines.push(SHARED_PLACEHOLDER_QUESTION);
+    } else {
+      lines.push(`所问：${record.question}`);
+    }
   }
   lines.push('', `「${record.answer}」`);
   if (showNote && record.note) {
@@ -479,10 +601,10 @@ export function buildShareText(
  * the exact same question never merge together.
  */
 export function getQuestionThreadKey(record: ReadingRecord): string {
-  const questionKey = record.isSilentQuestion ? '' : record.question.trim();
-  if (!questionKey || questionKey === '同阅此页') {
+  if (!canShareQuestionInLink(record)) {
     return '';
   }
+  const questionKey = record.question.trim();
   if (record.resolved) {
     return record.resolvedGroupId
       ? `resolved:${record.resolvedGroupId}`

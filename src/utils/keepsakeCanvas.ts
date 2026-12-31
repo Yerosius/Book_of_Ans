@@ -435,10 +435,12 @@ import { CHAPTER_MAP } from '../data/answers';
 import type { ReadingRecord } from '../types/oracle';
 import {
   buildPageShareUrl,
+  canShareQuestionInLink,
   formatChineseDate,
   formatNoteTimestamp,
   formatRecordPageLabel,
   getGanzhiDateInfo,
+  SHARED_PLACEHOLDER_QUESTION,
   toChineseUppercaseNumber,
 } from './oracle';
 import type { BookPlateAsset } from './plates';
@@ -513,8 +515,15 @@ function drawRestrainedQrSeal(
   y: number,
   boxSize: number,
   pixelScale: number = 1,
+  fallbackUrl?: string,
 ): void {
-  const qr = QRCode.create(shareUrl, { errorCorrectionLevel: 'M' });
+  const ecLevel: 'L' | 'M' = shareUrl.length > 120 ? 'L' : 'M';
+  let qr: ReturnType<typeof QRCode.create>;
+  try {
+    qr = QRCode.create(shareUrl, { errorCorrectionLevel: ecLevel });
+  } catch {
+    qr = QRCode.create(fallbackUrl ?? shareUrl.split('&q=')[0], { errorCorrectionLevel: 'M' });
+  }
   const moduleCount = qr.modules.size;
   const pad = 4;
   const matrixSize = boxSize - pad * 2;
@@ -753,7 +762,10 @@ export function renderSingleKeepsakeCardToCanvas(
   const footerRuleY = hasNote ? Math.min(754, colophonY - 30 - noteBlockH - 18) : 756;
 
   const stageCenterY = Math.round((122 + footerRuleY) / 2);
-  const qLabelHeight = qLines.length > 0 ? 32 : 0;
+  const showQuestionLabel =
+    qLines.length > 0 &&
+    !(!record.isSilentQuestion && record.question.trim() === SHARED_PLACEHOLDER_QUESTION);
+  const qLabelHeight = showQuestionLabel ? 32 : 0;
   const qTextSpan = qLines.length > 0 ? (qLines.length - 1) * 34 : 0;
   const gapQToTopRule = qLines.length > 0 ? 44 : 0;
   const topRuleToAnswer = 74;
@@ -777,7 +789,7 @@ export function renderSingleKeepsakeCardToCanvas(
 
   const stackTopY = Math.round(stageCenterY - totalStackH / 2);
   const qLabelY = stackTopY + 12;
-  const qStartY = qLabelY + 34;
+  const qStartY = showQuestionLabel ? qLabelY + 34 : stackTopY + 18;
   const topRuleY =
     qLines.length > 0 ? qStartY + qTextSpan + gapQToTopRule : stackTopY;
   const aStartY = topRuleY + topRuleToAnswer;
@@ -849,9 +861,11 @@ export function renderSingleKeepsakeCardToCanvas(
 
   ctx.textAlign = 'center';
   if (!hideQuestion && qLines.length > 0) {
-    ctx.fillStyle = theme.labelInk;
-    ctx.font = '400 13.5px "Noto Sans SC", system-ui, sans-serif';
-    ctx.fillText(getKeepsakeQuestionLabel(), width / 2, qLabelY);
+    if (showQuestionLabel) {
+      ctx.fillStyle = theme.labelInk;
+      ctx.font = '400 13.5px "Noto Sans SC", system-ui, sans-serif';
+      ctx.fillText(getKeepsakeQuestionLabel(), width / 2, qLabelY);
+    }
 
     ctx.fillStyle = theme.questionInk;
     ctx.font = '400 22px "Noto Serif SC", Georgia, serif';
@@ -949,11 +963,19 @@ export function renderSingleKeepsakeCardToCanvas(
     const baseHref =
       shareBaseHref ??
       (typeof window !== 'undefined' ? window.location.href : '');
+    const questionToShare =
+      !hideQuestion && canShareQuestionInLink(record) ? record.question : undefined;
     const shareUrl = baseHref
+      ? buildPageShareUrl(baseHref, record.page, questionToShare)
+      : buildPageShareUrl('https://placeholder.local/', record.page, questionToShare).replace(
+          'https://placeholder.local/',
+          '',
+        );
+    const fallbackUrl = baseHref
       ? buildPageShareUrl(baseHref, record.page)
       : `?page=${record.page}`;
     const qrY = nLines.length > 0 ? Math.round((footerRuleY + 848 - 70) / 2) : 775;
-    drawRestrainedQrSeal(ctx, shareUrl, theme, width - 84 - 70, qrY, 70, scale);
+    drawRestrainedQrSeal(ctx, shareUrl, theme, width - 84 - 70, qrY, 70, scale, fallbackUrl);
   }
 
   ctx.save();
