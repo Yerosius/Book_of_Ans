@@ -78,6 +78,8 @@ import {
 } from './utils/sound';
 import {
   hydrateHistoryStore,
+  loadAllHistoryRecords,
+  loadMoreHistoryRecords,
   syncHistoryRecords,
   syncUsageCount,
 } from './utils/historyStorage';
@@ -161,6 +163,15 @@ export default function App() {
     const savedHistory = loadHistoryFromStorage(window.localStorage);
     return loadUsageCountFromStorage(window.localStorage, savedHistory.length);
   });
+  const [totalHistoryCount, setTotalHistoryCount] = useState<number>(() => history.length);
+  const [hasMoreHistory, setHasMoreHistory] = useState<boolean>(false);
+  const [isLoadingMoreHistory, setIsLoadingMoreHistory] = useState<boolean>(false);
+  const [hasAnyFavoriteArchive, setHasAnyFavoriteArchive] = useState<boolean>(() =>
+    history.some((r) => r.isFavorite),
+  );
+  const [hasAnyResolvedArchive, setHasAnyResolvedArchive] = useState<boolean>(() =>
+    history.some((r) => Boolean(r.resolved)),
+  );
   const [isHistoryHydrated, setIsHistoryHydrated] = useState<boolean>(false);
   const patinaLevel = computePatinaLevel(usageCount);
   const [afterglow, setAfterglow] = useState<boolean>(false);
@@ -227,6 +238,12 @@ export default function App() {
   const deskStageRef = useRef<HTMLDivElement>(null);
   const suppressPersistRef = useRef(false);
   const historyHydratedRef = useRef(false);
+  const historyRef = useRef<ReadingRecord[]>(history);
+  historyRef.current = history;
+  const hasMoreHistoryRef = useRef<boolean>(hasMoreHistory);
+  hasMoreHistoryRef.current = hasMoreHistory;
+  const loadingMorePromiseRef = useRef<Promise<ReadingRecord[]> | null>(null);
+  const loadingAllPromiseRef = useRef<Promise<ReadingRecord[]> | null>(null);
   const [deepLinkChecked, setDeepLinkChecked] = useState(false);
   const resetEpochRef = useRef(0);
   const resetRebirthTimerRef = useRef<number | null>(null);
@@ -473,7 +490,7 @@ export default function App() {
     announce('已关闭精简动效');
   }, [announce, dismissPerfNotice]);
 
-  // Hydrate reading history & usageCount from IndexedDB (migrating legacy localStorage losslessly)
+  // Hydrate initial page of reading history & usageCount from IndexedDB (migrating legacy localStorage losslessly)
   useEffect(() => {
     if (typeof window === 'undefined') {
       historyHydratedRef.current = true;
@@ -486,8 +503,14 @@ export default function App() {
       .then((snapshot) => {
         if (cancelled || startEpoch !== resetEpochRef.current) return;
         historyHydratedRef.current = true;
+        historyRef.current = snapshot.records;
+        hasMoreHistoryRef.current = snapshot.hasMore;
         setHistory(snapshot.records);
         setUsageCount(snapshot.usageCount);
+        setTotalHistoryCount(snapshot.totalCount);
+        setHasMoreHistory(snapshot.hasMore);
+        setHasAnyFavoriteArchive(snapshot.hasAnyFavorite);
+        setHasAnyResolvedArchive(snapshot.hasAnyResolved);
         setIsHistoryHydrated(true);
       })
       .catch(() => {
@@ -500,10 +523,84 @@ export default function App() {
     };
   }, []);
 
+  const handleLoadMoreHistory = useCallback(async (): Promise<ReadingRecord[]> => {
+    if (!historyHydratedRef.current || suppressPersistRef.current) {
+      return historyRef.current;
+    }
+    if (!hasMoreHistoryRef.current) {
+      return historyRef.current;
+    }
+    if (loadingMorePromiseRef.current) {
+      return loadingMorePromiseRef.current;
+    }
+    const startEpoch = resetEpochRef.current;
+    setIsLoadingMoreHistory(true);
+    const task = loadMoreHistoryRecords(historyRef.current)
+      .then((chunk) => {
+        if (startEpoch !== resetEpochRef.current) return historyRef.current;
+        historyRef.current = chunk.records;
+        hasMoreHistoryRef.current = chunk.hasMore;
+        setHistory(chunk.records);
+        setTotalHistoryCount(chunk.totalCount);
+        setHasMoreHistory(chunk.hasMore);
+        setHasAnyFavoriteArchive((prev) => prev || chunk.hasAnyFavorite);
+        setHasAnyResolvedArchive((prev) => prev || chunk.hasAnyResolved);
+        return chunk.records;
+      })
+      .finally(() => {
+        loadingMorePromiseRef.current = null;
+        if (startEpoch === resetEpochRef.current) {
+          setIsLoadingMoreHistory(false);
+        }
+      });
+    loadingMorePromiseRef.current = task;
+    return task;
+  }, []);
+
+  const ensureAllHistoryLoaded = useCallback(async (): Promise<ReadingRecord[]> => {
+    if (!historyHydratedRef.current || suppressPersistRef.current) {
+      return historyRef.current;
+    }
+    if (!hasMoreHistoryRef.current) {
+      return historyRef.current;
+    }
+    if (loadingAllPromiseRef.current) {
+      return loadingAllPromiseRef.current;
+    }
+    const startEpoch = resetEpochRef.current;
+    setIsLoadingMoreHistory(true);
+    const task = loadAllHistoryRecords(historyRef.current)
+      .then((chunk) => {
+        if (startEpoch !== resetEpochRef.current) return historyRef.current;
+        historyRef.current = chunk.records;
+        hasMoreHistoryRef.current = false;
+        setHistory(chunk.records);
+        setTotalHistoryCount(chunk.records.length);
+        setHasMoreHistory(false);
+        setHasAnyFavoriteArchive(chunk.hasAnyFavorite);
+        setHasAnyResolvedArchive(chunk.hasAnyResolved);
+        return chunk.records;
+      })
+      .finally(() => {
+        loadingAllPromiseRef.current = null;
+        if (startEpoch === resetEpochRef.current) {
+          setIsLoadingMoreHistory(false);
+        }
+      });
+    loadingAllPromiseRef.current = task;
+    return task;
+  }, []);
+
   useEffect(() => {
     if (!historyHydratedRef.current || suppressPersistRef.current) return;
+    historyRef.current = history;
     void syncHistoryRecords(history);
-  }, [history]);
+    if (!hasMoreHistory) {
+      setTotalHistoryCount(history.length);
+      setHasAnyFavoriteArchive(history.some((r) => r.isFavorite));
+      setHasAnyResolvedArchive(history.some((r) => Boolean(r.resolved)));
+    }
+  }, [hasMoreHistory, history]);
 
   useEffect(() => {
     if (!historyHydratedRef.current || suppressPersistRef.current) return;
@@ -515,47 +612,79 @@ export default function App() {
     if (typeof window === 'undefined' || !isHistoryHydrated || deepLinkChecked) {
       return;
     }
-    setDeepLinkChecked(true);
 
     const { page: parsedPage, question: parsedQuestion } = parseSharedLinkParams(
       window.location.search,
     );
-    if (!parsedPage) return;
+    if (!parsedPage) {
+      setDeepLinkChecked(true);
+      return;
+    }
     const matchedAnswer = ORACLE_ANSWERS.find((item) => item.page === parsedPage);
-    if (!matchedAnswer) return;
-
-    let sessionActiveRecordId: string | null = null;
-    try {
-      sessionActiveRecordId = window.sessionStorage.getItem(ACTIVE_RECORD_ID_SESSION_KEY);
-    } catch {
-      sessionActiveRecordId = null;
+    if (!matchedAnswer) {
+      setDeepLinkChecked(true);
+      return;
     }
 
-    const resolved = resolveSharedDeepLinkRecord({
-      page: parsedPage,
-      question: parsedQuestion,
-      history,
-      sessionActiveRecordId,
-      matchedAnswer,
-      nowMs: Date.now(),
-      plateIndex: pickMatchingPlateIndex(matchedAnswer),
-    });
+    let cancelled = false;
+    const runResolve = async () => {
+      let sessionActiveRecordId: string | null = null;
+      try {
+        sessionActiveRecordId = window.sessionStorage.getItem(ACTIVE_RECORD_ID_SESSION_KEY);
+      } catch {
+        sessionActiveRecordId = null;
+      }
 
-    if (resolved.isNew) {
-      setHistory((prev) => {
-        if (prev.some((item) => item.id === resolved.record.id)) return prev;
-        return [resolved.record, ...prev].slice(0, MAX_HISTORY_RECORDS);
+      let candidateHistory = historyRef.current;
+      let resolved = resolveSharedDeepLinkRecord({
+        page: parsedPage,
+        question: parsedQuestion,
+        history: candidateHistory,
+        sessionActiveRecordId,
+        matchedAnswer,
+        nowMs: Date.now(),
+        plateIndex: pickMatchingPlateIndex(matchedAnswer),
       });
-      setUsageCount((prev) => prev + 1);
-    }
 
-    setCurrentRecord(resolved.record);
-    setSpreadKind('answer');
-    setVirtualPage(matchedAnswer.page);
-    setFromPage(matchedAnswer.page);
-    setToPage(matchedAnswer.page);
-    setPhase('open');
-  }, [deepLinkChecked, history, isHistoryHydrated]);
+      // If more older records exist in IndexedDB and we didn't find a match yet, check full archive before creating a new entry
+      if (resolved.isNew && hasMoreHistoryRef.current) {
+        candidateHistory = await ensureAllHistoryLoaded();
+        if (cancelled) return;
+        resolved = resolveSharedDeepLinkRecord({
+          page: parsedPage,
+          question: parsedQuestion,
+          history: candidateHistory,
+          sessionActiveRecordId,
+          matchedAnswer,
+          nowMs: Date.now(),
+          plateIndex: pickMatchingPlateIndex(matchedAnswer),
+        });
+      }
+
+      if (cancelled) return;
+      if (resolved.isNew) {
+        setHistory((prev) => {
+          if (prev.some((item) => item.id === resolved.record.id)) return prev;
+          return [resolved.record, ...prev].slice(0, MAX_HISTORY_RECORDS);
+        });
+        setTotalHistoryCount((prev) => prev + 1);
+        setUsageCount((prev) => prev + 1);
+      }
+
+      setCurrentRecord(resolved.record);
+      setSpreadKind('answer');
+      setVirtualPage(matchedAnswer.page);
+      setFromPage(matchedAnswer.page);
+      setToPage(matchedAnswer.page);
+      setPhase('open');
+      setDeepLinkChecked(true);
+    };
+
+    void runResolve();
+    return () => {
+      cancelled = true;
+    };
+  }, [deepLinkChecked, ensureAllHistoryLoaded, isHistoryHydrated]);
 
   // Keep ?page=<num> (and valid shared &q=) + same-tab active record ID in sync once deep-link check completes
   useEffect(() => {
@@ -720,6 +849,7 @@ export default function App() {
         isFromCover: phase === 'closed' || phase === 'closing',
         onSettled: () => {
           setHistory((prev) => [nextRecord, ...prev].slice(0, MAX_HISTORY_RECORDS));
+          setTotalHistoryCount((prev) => prev + 1);
           announce(`已翻至第 ${chosen.page} 页，答案：${chosen.answer}`);
         },
       });
@@ -996,6 +1126,7 @@ export default function App() {
       playPaperBurnSound(2150, false);
     }
     setHistory((prev) => prev.filter((item) => item.id !== id));
+    setTotalHistoryCount((prev) => Math.max(0, prev - 1));
     if (currentRecord?.id === id) {
       setCurrentRecord(null);
     }
@@ -1012,6 +1143,7 @@ export default function App() {
       playPaperBurnSound(2250, ids.length > 1);
     }
     setHistory((prev) => prev.filter((item) => !idSet.has(item.id)));
+    setTotalHistoryCount((prev) => Math.max(0, prev - idSet.size));
     if (currentRecord && idSet.has(currentRecord.id)) {
       setCurrentRecord(null);
     }
@@ -1021,11 +1153,12 @@ export default function App() {
     announce(ids.length === 1 ? '已删除该条记录' : `已删除 ${ids.length} 条记录`);
   };
 
-  const handleClearAllHistory = () => {
+  const handleClearAllHistory = async () => {
     if (soundEnabled) {
       playPaperBurnSound(2350, true);
     }
-    const nonBookmarkedCount = history.filter((item) => !item.isFavorite).length;
+    const fullHistory = await ensureAllHistoryLoaded();
+    const nonBookmarkedCount = fullHistory.filter((item) => !item.isFavorite).length;
     setHistory((prev) => prev.filter((item) => item.isFavorite));
     if (currentRecord && !currentRecord.isFavorite) {
       setCurrentRecord(null);
@@ -1038,10 +1171,11 @@ export default function App() {
     );
   };
 
-  const handleClearBookmarks = () => {
+  const handleClearBookmarks = async () => {
     if (soundEnabled) {
       playPaperBurnSound(2350, true);
     }
+    await ensureAllHistoryLoaded();
     setHistory((prev) => prev.filter((item) => !item.isFavorite));
     if (currentRecord?.isFavorite) {
       setCurrentRecord(null);
@@ -1072,8 +1206,17 @@ export default function App() {
     clearPhaseTimer();
 
     // Reset all in-memory state to brand-new initial defaults
+    historyRef.current = [];
+    hasMoreHistoryRef.current = false;
+    loadingMorePromiseRef.current = null;
+    loadingAllPromiseRef.current = null;
     setHistory([]);
     setUsageCount(0);
+    setTotalHistoryCount(0);
+    setHasMoreHistory(false);
+    setIsLoadingMoreHistory(false);
+    setHasAnyFavoriteArchive(false);
+    setHasAnyResolvedArchive(false);
     setCurrentRecord(null);
     setQuestion('');
     setQuestionError(null);
@@ -1123,16 +1266,19 @@ export default function App() {
   }, [announce, clearPhaseTimer]);
 
   const handleToggleQuestionResolved = useCallback(
-    (anchorRecord: ReadingRecord) => {
+    async (anchorRecord: ReadingRecord) => {
       if (!canResolveRecord(anchorRecord)) {
         announce('无具体问题记录，不可标记为已解决');
         return;
       }
+      const sourceHistory = hasMoreHistoryRef.current
+        ? await ensureAllHistoryLoaded()
+        : historyRef.current;
       const targetThreadKey = getQuestionThreadKey(anchorRecord);
       const now = Date.now();
       const applyResolved = targetThreadKey
         ? (() => {
-            const group = history.filter(
+            const group = sourceHistory.filter(
               (item) => getQuestionThreadKey(item) === targetThreadKey,
             );
             const nextResolved = !group.some((item) => item.resolved);
@@ -1154,7 +1300,7 @@ export default function App() {
           })()
         : (() => {
             const current =
-              history.find((item) => item.id === anchorRecord.id) ?? anchorRecord;
+              sourceHistory.find((item) => item.id === anchorRecord.id) ?? anchorRecord;
             const nextResolved = !current.resolved;
             return {
               nextResolved,
@@ -1192,7 +1338,7 @@ export default function App() {
       );
       announce(applyResolved.nextResolved ? '已标记该问题为已解决' : '已取消已解决标记');
     },
-    [announce, history],
+    [announce, ensureAllHistoryLoaded],
   );
 
   const handleToggleBatchResolved = useCallback(
@@ -1331,15 +1477,18 @@ export default function App() {
     }
   };
 
-  const handleExportBackup = (scope: BackupScope = 'all'): { ok: boolean; message: string } => {
+  const handleExportBackup = async (
+    scope: BackupScope = 'all',
+  ): Promise<{ ok: boolean; message: string }> => {
     try {
+      const fullHistory = await ensureAllHistoryLoaded();
       const targetRecords =
-        scope === 'bookmarks' ? history.filter((rec) => rec.isFavorite) : history;
+        scope === 'bookmarks' ? fullHistory.filter((rec) => rec.isFavorite) : fullHistory;
       if (scope === 'bookmarks' && targetRecords.length === 0) {
         return { ok: false, message: '暂无书签可导出。' };
       }
       const json = serializeBackup({
-        history,
+        history: fullHistory,
         usageCount,
         scope,
         preferences:
@@ -1364,8 +1513,8 @@ export default function App() {
       const message =
         scope === 'bookmarks'
           ? `已导出 ${targetRecords.length} 条书签备份`
-          : history.length > 0
-            ? `已导出 ${history.length} 条记录及偏好设置`
+          : fullHistory.length > 0
+            ? `已导出 ${fullHistory.length} 条记录及偏好设置`
             : '已导出偏好设置备份';
       announce(message);
       return { ok: true, message };
@@ -1397,8 +1546,10 @@ export default function App() {
       return { ok: false, message: '备份文件中未包含书签记录。' };
     }
 
-    const merged = mergeReadingRecords(history, scopedIncoming, MAX_HISTORY_RECORDS);
+    const fullHistory = await ensureAllHistoryLoaded();
+    const merged = mergeReadingRecords(fullHistory, scopedIncoming, MAX_HISTORY_RECORDS);
     setHistory(merged.records);
+    setTotalHistoryCount(merged.records.length);
     setUsageCount((prev) =>
       Math.max(prev, scope === 'all' ? parsed.data.usageCount : prev, merged.records.length),
     );
@@ -1513,6 +1664,13 @@ export default function App() {
           selectedChapter={selectedChapter}
           currentRecord={currentRecord}
           history={history}
+          totalHistoryCount={totalHistoryCount}
+          hasMoreHistory={hasMoreHistory}
+          isLoadingMoreHistory={isLoadingMoreHistory}
+          hasAnyFavoriteArchive={hasAnyFavoriteArchive}
+          hasAnyResolvedArchive={hasAnyResolvedArchive}
+          onLoadMoreHistory={handleLoadMoreHistory}
+          onEnsureAllHistoryLoaded={ensureAllHistoryLoaded}
           soundEnabled={soundEnabled}
           musicEnabled={musicEnabled}
           themePreference={themePreference}

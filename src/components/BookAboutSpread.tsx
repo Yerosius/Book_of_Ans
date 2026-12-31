@@ -44,7 +44,11 @@ interface BookAboutSpreadProps {
   onToggleReducedMotion: () => void;
   recordCount?: number;
   bookmarkCount?: number;
-  onExportBackup?: (scope: BackupScope) => { ok: boolean; message: string };
+  hasMoreRecords?: boolean;
+  onEnsureAllRecordsLoaded?: () => Promise<unknown>;
+  onExportBackup?: (
+    scope: BackupScope,
+  ) => Promise<{ ok: boolean; message: string }> | { ok: boolean; message: string };
   onImportBackup?: (file: File, scope: BackupScope) => Promise<{ ok: boolean; message: string }>;
   onRequestResetAll?: () => void;
 }
@@ -76,6 +80,8 @@ export function BookAboutSpread({
   onToggleReducedMotion,
   recordCount = 0,
   bookmarkCount = 0,
+  hasMoreRecords = false,
+  onEnsureAllRecordsLoaded,
   onExportBackup,
   onImportBackup,
   onRequestResetAll,
@@ -84,6 +90,7 @@ export function BookAboutSpread({
   const [openMenu, setOpenMenu] = useState<OpenThemeMenu>(null);
   const [backupScope, setBackupScope] = useState<BackupScope>('all');
   const [backupStatus, setBackupStatus] = useState<{ ok: boolean; message: string } | null>(null);
+  const [isExportingBackup, setIsExportingBackup] = useState(false);
   const [isImportingBackup, setIsImportingBackup] = useState(false);
   const themeGroupRef = useRef<HTMLDivElement>(null);
   const lightTriggerRef = useRef<HTMLButtonElement>(null);
@@ -115,9 +122,15 @@ export function BookAboutSpread({
     }, 4500);
   };
 
-  const handleExportClick = () => {
-    if (!onExportBackup) return;
-    showBackupStatus(onExportBackup(backupScope));
+  const handleExportClick = async () => {
+    if (!onExportBackup || isExportingBackup) return;
+    setIsExportingBackup(true);
+    try {
+      const result = await onExportBackup(backupScope);
+      showBackupStatus(result);
+    } finally {
+      setIsExportingBackup(false);
+    }
   };
 
   const handleImportFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -628,7 +641,12 @@ export function BookAboutSpread({
                     type="button"
                     aria-pressed={backupScope === 'bookmarks'}
                     data-testid="backup-scope-bookmarks"
-                    onClick={() => setBackupScope('bookmarks')}
+                    onClick={() => {
+                      setBackupScope('bookmarks');
+                      if (hasMoreRecords) {
+                        void onEnsureAllRecordsLoaded?.();
+                      }
+                    }}
                     className={`cursor-pointer rounded-md px-2 py-0.5 transition-all ${
                       backupScope === 'bookmarks'
                         ? 'archival-btn-active border font-medium'
@@ -644,11 +662,18 @@ export function BookAboutSpread({
                 <button
                   type="button"
                   data-testid="backup-export-btn"
+                  disabled={isExportingBackup}
                   onClick={handleExportClick}
-                  className="archival-btn-surface flex min-h-[38px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:min-h-[30px] [@media(max-height:540px)]:py-1 [@media(max-height:540px)]:text-[11px]"
+                  className="archival-btn-surface flex min-h-[38px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:cursor-not-allowed disabled:opacity-55 dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:min-h-[30px] [@media(max-height:540px)]:py-1 [@media(max-height:540px)]:text-[11px]"
                 >
                   <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>{backupScope === 'bookmarks' ? '导出书签' : '导出备份'}</span>
+                  <span>
+                    {isExportingBackup
+                      ? '导出中…'
+                      : backupScope === 'bookmarks'
+                        ? '导出书签'
+                        : '导出备份'}
+                  </span>
                 </button>
 
                 <button

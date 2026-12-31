@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type UIEvent,
+} from 'react';
 import {
   Bookmark,
   BookOpen,
@@ -31,6 +40,10 @@ import {
   toChineseUppercaseNumber,
 } from '../utils/oracle';
 import { resolvePlateAsset } from '../utils/plates';
+import {
+  computeScrollTargetForIndex,
+  computeVirtualListLayout,
+} from '../utils/virtualList';
 import { BurningPageOverlay } from './BurningPageOverlay';
 import { CelestialAstrolabe } from './CelestialAstrolabe';
 
@@ -48,6 +61,13 @@ interface ActiveBurnState {
 
 interface BookHistorySpreadProps {
   records: ReadingRecord[];
+  totalRecordCount?: number;
+  hasMoreRecords?: boolean;
+  isLoadingMoreRecords?: boolean;
+  hasAnyFavoriteArchive?: boolean;
+  hasAnyResolvedArchive?: boolean;
+  onLoadMoreRecords?: () => Promise<unknown>;
+  onEnsureAllRecordsLoaded?: () => Promise<ReadingRecord[] | unknown>;
   isPortrait?: boolean;
   reducedMotion?: boolean;
   onReopen: (record: ReadingRecord) => void;
@@ -75,6 +95,13 @@ interface BookHistorySpreadProps {
 
 export function BookHistorySpread({
   records,
+  totalRecordCount,
+  hasMoreRecords = false,
+  isLoadingMoreRecords = false,
+  hasAnyFavoriteArchive = false,
+  hasAnyResolvedArchive = false,
+  onLoadMoreRecords,
+  onEnsureAllRecordsLoaded,
   isPortrait = false,
   reducedMotion = false,
   onReopen,
@@ -117,7 +144,7 @@ export function BookHistorySpread({
   const leftPageRef = useRef<HTMLElement>(null);
   const rightPageRef = useRef<HTMLElement>(null);
   const rightScrollRef = useRef<HTMLDivElement>(null);
-  const listRef = useRef<HTMLUListElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const clearPopoverWrapRef = useRef<HTMLDivElement>(null);
   const multiDeletePopoverWrapRef = useRef<HTMLDivElement>(null);
@@ -164,6 +191,10 @@ export function BookHistorySpread({
   }, [isSearchOpen]);
   const resolvedOnly = historyTab === 'resolved';
 
+  const displayTotalRecordCount = Math.max(
+    records.length,
+    totalRecordCount ?? records.length,
+  );
   const favoriteCount = useMemo(
     () => records.filter((r) => r.isFavorite).length,
     [records],
@@ -174,18 +205,33 @@ export function BookHistorySpread({
   );
   const nonFavoriteCount = records.length - favoriteCount;
 
-  const showFavoritesTab = favoriteCount > 0;
-  const showResolvedTab = resolvedCount > 0;
+  const showFavoritesTab = favoriteCount > 0 || hasAnyFavoriteArchive;
+  const showResolvedTab = resolvedCount > 0 || hasAnyResolvedArchive;
   const showTabBar = showFavoritesTab || showResolvedTab;
 
-  // Auto-fallback to "全部" if the currently active tab becomes empty/hidden
+  // Hydrate remaining archive records whenever search, filtered tabs, or timeline view require 100% of history
   useEffect(() => {
+    if (!hasMoreRecords || !onEnsureAllRecordsLoaded) return;
+    if (showSearchInput || historyTab !== 'all' || isTimelineMode) {
+      void onEnsureAllRecordsLoaded();
+    }
+  }, [
+    hasMoreRecords,
+    historyTab,
+    isTimelineMode,
+    onEnsureAllRecordsLoaded,
+    showSearchInput,
+  ]);
+
+  // Auto-fallback to "全部" once archive is fully loaded and the active tab becomes empty
+  useEffect(() => {
+    if (hasMoreRecords) return;
     if (historyTab === 'favorites' && favoriteCount === 0) {
       setHistoryTab('all');
     } else if (historyTab === 'resolved' && resolvedCount === 0) {
       setHistoryTab('all');
     }
-  }, [historyTab, favoriteCount, resolvedCount]);
+  }, [hasMoreRecords, historyTab, favoriteCount, resolvedCount]);
 
   const timelineThreadRecords = useMemo(() => {
     if (!isTimelineMode || !timelineThreadKey) return [];
@@ -271,7 +317,203 @@ export function BookHistorySpread({
 
   const activeRecord = activeIndex >= 0 ? visibleRecords[activeIndex] : null;
   const hasPrevRecord = activeIndex > 0;
-  const hasNextRecord = activeIndex >= 0 && activeIndex < visibleRecords.length - 1;
+  const hasNextRecord =
+    activeIndex >= 0 && (activeIndex < visibleRecords.length - 1 || hasMoreRecords);
+
+  // Virtual scrolling measurements & viewport tracking for left-page lists
+  const [listScrollTop, setListScrollTop] = useState(0);
+  const [listViewportHeight, setListViewportHeight] = useState(380);
+  const [measureVersion, setMeasureVersion] = useState(0);
+  const measuredHeightsRef = useRef<Map<string, number>>(new Map());
+  const mountedItemElsRef = useRef<Map<string, HTMLLIElement>>(new Map());
+  const itemObserverRef = useRef<ResizeObserver | null>(null);
+  const virtualOffsetsRef = useRef<number[]>([]);
+  const virtualHeightsRef = useRef<number[]>([]);
+  const virtualEstimateRef = useRef<number>(62);
+  const prevViewModeRef = useRef<string>('');
+  const pendingScrollActiveRef = useRef<boolean>(false);
+
+  const getVirtualRowKey = useCallback(
+    (index: number) => {
+      if (isTimelineMode) {
+        return `tl:${visibleRecords[index]?.id ?? index}`;
+      }
+      const row = displayRows[index];
+      if (!row) return `row:${index}`;
+      return row.kind === 'resolved-group' ? `rg:${row.threadKey}` : `rec:${row.record.id}`;
+    },
+    [displayRows, isTimelineMode, visibleRecords],
+  );
+
+  const virtualItemCount = isTimelineMode ? visibleRecords.length : displayRows.length;
+  const virtualEstimatedItemHeight = isTimelineMode ? 84 : 62;
+  const virtualGap = isTimelineMode ? 0 : 2;
+  virtualEstimateRef.current = virtualEstimatedItemHeight;
+
+  const virtualLayout = useMemo(
+    () => {
+      void measureVersion;
+      return computeVirtualListLayout({
+        itemCount: virtualItemCount,
+        getItemKey: getVirtualRowKey,
+        measuredHeights: measuredHeightsRef.current,
+        estimatedItemHeight: virtualEstimatedItemHeight,
+        gap: virtualGap,
+        scrollTop: listScrollTop,
+        viewportHeight: listViewportHeight,
+        overscanPx: 320,
+      });
+    },
+    [
+      getVirtualRowKey,
+      listScrollTop,
+      listViewportHeight,
+      measureVersion,
+      virtualEstimatedItemHeight,
+      virtualGap,
+      virtualItemCount,
+    ],
+  );
+
+  virtualOffsetsRef.current = virtualLayout.offsets;
+  virtualHeightsRef.current = virtualLayout.heights;
+
+  const activeVirtualIndex = useMemo(() => {
+    if (!activeRecord) return -1;
+    if (isTimelineMode) {
+      return activeIndex;
+    }
+    return displayRows.findIndex((row) =>
+      row.kind === 'single'
+        ? row.record.id === activeRecord.id
+        : row.latest.id === activeRecord.id ||
+          row.children.some((child) => child.id === activeRecord.id),
+    );
+  }, [activeIndex, activeRecord, displayRows, isTimelineMode]);
+
+  useLayoutEffect(() => {
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver((entries) => {
+      let changed = false;
+      let scrollDelta = 0;
+      const listEl = listRef.current;
+      const currentTop = listEl?.scrollTop ?? 0;
+
+      for (const entry of entries) {
+        const el = entry.target as HTMLElement;
+        const key = el.dataset.virtualKey;
+        if (!key) continue;
+        const measured = Math.round(el.getBoundingClientRect().height * 10) / 10;
+        if (!Number.isFinite(measured) || measured <= 0) continue;
+        const prev = measuredHeightsRef.current.get(key) ?? virtualEstimateRef.current;
+        if (Math.abs(measured - prev) >= 0.5) {
+          measuredHeightsRef.current.set(key, measured);
+          changed = true;
+          const idx = Number(el.dataset.virtualIndex);
+          if (
+            listEl &&
+            Number.isFinite(idx) &&
+            idx >= 0 &&
+            (virtualOffsetsRef.current[idx] ?? Number.POSITIVE_INFINITY) < currentTop - 1
+          ) {
+            scrollDelta += measured - prev;
+          }
+        }
+      }
+
+      if (changed) {
+        if (scrollDelta !== 0 && listEl) {
+          listEl.scrollTop += scrollDelta;
+          setListScrollTop(listEl.scrollTop);
+        }
+        setMeasureVersion((v) => v + 1);
+      }
+    });
+
+    itemObserverRef.current = observer;
+    mountedItemElsRef.current.forEach((el) => {
+      observer.observe(el);
+    });
+
+    return () => {
+      observer.disconnect();
+      if (itemObserverRef.current === observer) {
+        itemObserverRef.current = null;
+      }
+    };
+  }, []);
+
+  const registerVirtualItemRef = useCallback(
+    (key: string, el: HTMLLIElement | null) => {
+      const prevEl = mountedItemElsRef.current.get(key);
+      if (prevEl && prevEl !== el) {
+        itemObserverRef.current?.unobserve(prevEl);
+        mountedItemElsRef.current.delete(key);
+      }
+      if (el) {
+        mountedItemElsRef.current.set(key, el);
+        itemObserverRef.current?.observe(el);
+      }
+    },
+    [],
+  );
+
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    const modeKey = `${isTimelineMode ? `tl:${timelineThreadKey}` : historyTab}`;
+    if (prevViewModeRef.current && prevViewModeRef.current !== modeKey) {
+      el.scrollTop = 0;
+      setListScrollTop(0);
+    }
+    prevViewModeRef.current = modeKey;
+
+    const updateHeight = () => {
+      const nextH = el.clientHeight;
+      if (nextH > 0) {
+        setListViewportHeight((prev) => (Math.abs(prev - nextH) >= 1 ? nextH : prev));
+      }
+    };
+    updateHeight();
+
+    if (typeof ResizeObserver === 'undefined') return;
+    const viewportObserver = new ResizeObserver(updateHeight);
+    viewportObserver.observe(el);
+    return () => viewportObserver.disconnect();
+  }, [historyTab, isTimelineMode, timelineThreadKey, visibleRecords.length === 0]);
+
+  const handleListScroll = useCallback(
+    (event: UIEvent<HTMLDivElement>) => {
+      const el = event.currentTarget;
+      const nextTop = el.scrollTop;
+      setListScrollTop(nextTop);
+      if (
+        hasMoreRecords &&
+        !isLoadingMoreRecords &&
+        onLoadMoreRecords &&
+        el.scrollHeight - (nextTop + el.clientHeight) <= 420
+      ) {
+        void onLoadMoreRecords();
+      }
+    },
+    [hasMoreRecords, isLoadingMoreRecords, onLoadMoreRecords],
+  );
+
+  // Automatically top up records if deletions leave the scroll viewport shorter than one screen while more exist
+  useEffect(() => {
+    if (!hasMoreRecords || isLoadingMoreRecords || !onLoadMoreRecords) return;
+    const el = listRef.current;
+    if (!el) return;
+    if (el.clientHeight > 0 && el.scrollHeight <= el.clientHeight + 360) {
+      void onLoadMoreRecords();
+    }
+  }, [
+    hasMoreRecords,
+    isLoadingMoreRecords,
+    onLoadMoreRecords,
+    records.length,
+    virtualLayout.totalHeight,
+  ]);
 
   // Auto-expand a collapsed resolved group if keyboard/wheel steps onto one of its child records
   useEffect(() => {
@@ -620,13 +862,20 @@ export function BookHistorySpread({
     commitBatchDelete(ids, restoreId, nextTimelineAnchorId, false);
   };
 
-  const handleShareAllVisible = () => {
+  const handleShareAllVisible = async () => {
     if (!onOpenKeepsake || visibleRecords.length === 0) return;
     if (isTimelineMode && activeRecord) {
       onOpenKeepsake(activeRecord, 'timeline');
       return;
     }
-    const sorted = [...visibleRecords].sort((a, b) => a.createdAt - b.createdAt);
+    let sourceRecords = visibleRecords;
+    if (hasMoreRecords && onEnsureAllRecordsLoaded && historyTab === 'all' && !query.trim()) {
+      const loaded = await onEnsureAllRecordsLoaded();
+      if (Array.isArray(loaded) && loaded.length > 0) {
+        sourceRecords = loaded as ReadingRecord[];
+      }
+    }
+    const sorted = [...sourceRecords].sort((a, b) => a.createdAt - b.createdAt);
     if (sorted.length === 1) {
       onOpenKeepsake(sorted[0], 'single');
       return;
@@ -658,19 +907,68 @@ export function BookHistorySpread({
     (delta: -1 | 1) => {
       if (activeIndex < 0) return;
       const nextIdx = activeIndex + delta;
-      if (nextIdx < 0 || nextIdx >= visibleRecords.length) return;
+      if (nextIdx < 0) return;
+      if (nextIdx >= visibleRecords.length) {
+        if (delta > 0 && hasMoreRecords && !isLoadingMoreRecords) {
+          void onLoadMoreRecords?.();
+        }
+        return;
+      }
       setSelectedId(visibleRecords[nextIdx].id);
       setEditingNoteId(null);
       setConfirmDeleteOpen(false);
+      if (
+        delta > 0 &&
+        nextIdx >= visibleRecords.length - 12 &&
+        hasMoreRecords &&
+        !isLoadingMoreRecords
+      ) {
+        void onLoadMoreRecords?.();
+      }
     },
-    [activeIndex, visibleRecords],
+    [activeIndex, hasMoreRecords, isLoadingMoreRecords, onLoadMoreRecords, visibleRecords],
   );
 
-  // Keep the highlighted list item / timeline node visible when stepping
+  // Keep the highlighted list item / timeline node visible when stepping (supports offscreen virtualized items)
   useEffect(() => {
-    const activeItem = listRef.current?.querySelector<HTMLElement>('[aria-current="true"]');
-    activeItem?.scrollIntoView({ block: 'nearest' });
+    const listEl = listRef.current;
+    if (!listEl || !activeRecord?.id) return;
+    const activeItem = listEl.querySelector<HTMLElement>('[aria-current="true"]');
+    if (activeItem) {
+      pendingScrollActiveRef.current = false;
+      activeItem.scrollIntoView({ block: 'nearest' });
+      if (Math.abs(listEl.scrollTop - listScrollTop) >= 1) {
+        setListScrollTop(listEl.scrollTop);
+      }
+      return;
+    }
+    if (activeVirtualIndex >= 0) {
+      const targetTop = computeScrollTargetForIndex({
+        index: activeVirtualIndex,
+        offsets: virtualOffsetsRef.current,
+        heights: virtualHeightsRef.current,
+        currentScrollTop: listEl.scrollTop,
+        viewportHeight: listEl.clientHeight || listViewportHeight,
+        block: 'nearest',
+      });
+      if (targetTop !== null) {
+        pendingScrollActiveRef.current = true;
+        listEl.scrollTop = targetTop;
+        setListScrollTop(targetTop);
+      }
+    }
   }, [activeRecord?.id, isTimelineMode]);
+
+  useEffect(() => {
+    if (!pendingScrollActiveRef.current) return;
+    const listEl = listRef.current;
+    const activeItem = listEl?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (listEl && activeItem) {
+      pendingScrollActiveRef.current = false;
+      activeItem.scrollIntoView({ block: 'nearest' });
+      setListScrollTop(listEl.scrollTop);
+    }
+  }, [measureVersion, virtualLayout.startIndex, virtualLayout.endIndex]);
 
   // Keyboard ArrowUp / ArrowDown navigation through visible history records or timeline nodes
   useEffect(() => {
@@ -949,10 +1247,11 @@ export function BookHistorySpread({
             confirmBtn: '确认清除',
           }
         : {
-            available: nonFavoriteCount > 0,
+            available: nonFavoriteCount > 0 || hasMoreRecords,
             tooltip: '清空记录（保留书签）',
-            confirmText:
-              favoriteCount > 0
+            confirmText: hasMoreRecords
+              ? '清空未加书签的历史记录，保留书签？'
+              : favoriteCount > 0
                 ? `清空 ${toChineseUppercaseNumber(nonFavoriteCount)} 则记录，保留书签？`
                 : `清空全部 ${toChineseUppercaseNumber(nonFavoriteCount)} 则记录？`,
             confirmBtn: '确认清空',
@@ -975,7 +1274,7 @@ export function BookHistorySpread({
       }
       return `共 ${toChineseUppercaseNumber(timelineThreadRecords.length)} 次回响`;
     }
-    const parts = [`记录 ${toChineseUppercaseNumber(records.length)}`];
+    const parts = [`记录 ${toChineseUppercaseNumber(displayTotalRecordCount)}`];
     if (favoriteCount > 0) parts.push(`书签 ${toChineseUppercaseNumber(favoriteCount)}`);
     if (resolvedCount > 0) parts.push(`已解决 ${toChineseUppercaseNumber(resolvedCount)}`);
     return parts.join(' · ');
@@ -1283,383 +1582,468 @@ export function BookHistorySpread({
               </div>
             </div>
           ) : isTimelineMode ? (
-            /* Vertical brass-rail timeline chronicle matching timeline share card */
-            <ul
-              key={`tl-list-${timelineThreadKey}`}
-              ref={listRef}
-              aria-label="同问时间线节点"
-              className="paper-scroll relative min-h-0 flex-1 overflow-y-auto pl-5 pr-1"
-            >
-              {visibleRecords.map((rec, idx) => {
-                const isSelected = isMultiSelect
-                  ? selectedIds.has(rec.id)
-                  : activeRecord?.id === rec.id;
-                const ordinal = timelineOrdinalMap.get(rec.id) ?? idx + 1;
-                const isLatest = ordinal === timelineThreadRecords.length;
-                const isLast = idx === visibleRecords.length - 1;
-                return (
-                  <li
-                    key={rec.id}
-                    style={{ animationDelay: `${Math.min(idx * 42, 260)}ms` }}
-                    className="timeline-enter-node relative pb-2.5 last:pb-1"
-                  >
-                    {/* Vertical brass rail segment */}
-                    {!isLast ? (
-                      <span
-                        aria-hidden="true"
-                        style={{ animationDelay: `${Math.min(idx * 42 + 60, 300)}ms` }}
-                        className="timeline-rail-grow pointer-events-none absolute top-4 -bottom-2 -left-[12px] w-px bg-[#b58c4c]/40 dark:bg-[#d7b982]/32"
-                      />
-                    ) : null}
-                    {/* Timeline node dot */}
-                    <span
-                      aria-hidden="true"
-                      className={`pointer-events-none absolute top-3 -left-[16px] h-[9px] w-[9px] rounded-full border-[1.5px] border-[#b58c4c] dark:border-[#d7b982] ${
-                        isLatest || isSelected
-                          ? 'bg-[#b58c4c] dark:bg-[#d7b982]'
-                          : 'bg-[#f6f1e4] dark:bg-[#161c27]'
-                      }`}
-                    />
-                    <button
-                      type="button"
-                      aria-current={!isMultiSelect && isSelected ? 'true' : undefined}
-                      aria-pressed={isMultiSelect ? isSelected : undefined}
-                      onClick={() => {
-                        if (isMultiSelect) {
-                          handleToggleSelectId(rec.id);
-                          return;
-                        }
-                        setSelectedId(rec.id);
-                        setEditingNoteId(null);
-                        setConfirmDeleteOpen(false);
-                        onFocusDetail?.();
-                      }}
-                      className={`flex w-full cursor-pointer items-start gap-2.5 rounded-xl border px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:focus-visible:ring-[#d7b982] ${
-                        justResolvedIds.has(rec.id) ? 'resolve-row-wash' : ''
-                      } ${
-                        isSelected
-                          ? 'border-[#b58c4c]/45 bg-[#c29b5f]/16 text-[#231d17] dark:border-[#d7b982]/35 dark:bg-[#d7b982]/14 dark:text-[#f2ede2]'
-                          : 'border-transparent text-[#3a3128] hover:bg-[#8d6833]/7 dark:text-[#c7cfdc] dark:hover:bg-[#d7b982]/8'
-                      }`}
-                    >
-                      {isMultiSelect ? (
-                        <span
-                          aria-hidden="true"
-                          className={`mt-1 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors ${
-                            isSelected
-                              ? 'border-[#8d6833] bg-[#8d6833] text-[#fbf7ee] dark:border-[#d7b982] dark:bg-[#d7b982] dark:text-[#141a26]'
-                              : 'border-[#8d6833]/40 bg-transparent dark:border-[#d7b982]/40'
-                          }`}
-                        >
-                          {isSelected ? <Check className="h-2.5 w-2.5 stroke-[2.75]" /> : null}
-                        </span>
-                      ) : null}
-                      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                        <div className="flex items-center justify-between gap-2 text-[10.5px] text-[#6d6051] dark:text-[#98a2b4]">
-                          <span className="truncate tabular-nums">
-                            第{toChineseUppercaseNumber(ordinal)}问 · {formatChineseDate(rec.createdAt)}
-                          </span>
-                          {rec.isFavorite ? (
-                            <Bookmark
-                              className="h-3 w-3 shrink-0 fill-[#9d3a36] text-[#9d3a36] dark:fill-[#d2655d] dark:text-[#d2655d]"
-                              aria-label="已加书签"
-                            />
-                          ) : null}
-                        </div>
-                        <p className="font-oracle truncate text-[13.5px] font-semibold">
-                          {rec.answer}
-                        </p>
-                        <p className="truncate text-[10.5px] tabular-nums text-[#7b6c58] dark:text-[#a8b0c0]">
-                          {formatRecordPageLabel(rec)} · {rec.keyword} · {rec.omen}
-                        </p>
-                        {rec.note ? (
-                          <p className="font-oracle truncate text-[11px] italic text-[#7a6042] dark:text-[#d7b982]/80">
-                            “{rec.note}”
-                          </p>
-                        ) : null}
-                      </div>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <ul ref={listRef} aria-label="历史记录列表" className="paper-scroll min-h-0 flex-1 space-y-0.5 overflow-y-auto pr-1">
-              {displayRows.map((row) => {
-                if (row.kind === 'resolved-group') {
-                  const rec = row.latest;
-                  const isExpanded = expandedResolvedKeys.has(row.threadKey);
-                  const isSelected = isMultiSelect
-                    ? selectedIds.has(rec.id)
-                    : activeRecord?.id === rec.id;
-                  const hasSelectedChild =
-                    isMultiSelect && row.children.some((c) => selectedIds.has(c.id));
-                  const useBookmarkAccent = favoritesOnly && rec.isFavorite;
-                  const selectLatest = () => {
-                    if (isMultiSelect) {
-                      handleToggleSelectId(rec.id);
-                      return;
-                    }
-                    setSelectedId(rec.id);
-                    setEditingNoteId(null);
-                    setConfirmDeleteOpen(false);
-                    onFocusDetail?.();
-                  };
-                  return (
-                    <li key={`rg-${row.threadKey}`} data-testid="resolved-accordion-group">
-                      <div
-                        className={`relative flex w-full items-center gap-2 rounded-xl border-b border-[#231d17]/8 px-3 py-2.5 transition-colors dark:border-[#d7b982]/10 [@media(max-height:540px)]:py-1.5 ${
-                          justResolvedIds.has(rec.id) ||
-                          row.children.some((c) => justResolvedIds.has(c.id))
-                            ? 'resolve-row-wash'
-                            : ''
-                        } ${
-                          useBookmarkAccent
-                            ? 'border-l-2 border-l-[#9d3a36]/80 dark:border-l-[#d2655d]/80'
-                            : 'border-l-2 border-l-[#3d7a4c]/75 dark:border-l-[#78be8a]/70'
-                        } ${
-                          isSelected
-                            ? 'bg-[#c29b5f]/18 text-[#231d17] dark:bg-[#d7b982]/16 dark:text-[#f2ede2]'
-                            : useBookmarkAccent
-                              ? 'bg-[#9d3a36]/[0.035] text-[#2b221a] hover:bg-[#9d3a36]/[0.07] dark:bg-[#d2655d]/[0.05] dark:text-[#e6ddd2] dark:hover:bg-[#d2655d]/[0.09]'
-                              : 'bg-[#3d7a4c]/[0.04] text-[#243028] hover:bg-[#3d7a4c]/[0.08] dark:bg-[#78be8a]/[0.055] dark:text-[#dce6de] dark:hover:bg-[#78be8a]/[0.1]'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          aria-current={!isMultiSelect && isSelected ? 'true' : undefined}
-                          aria-pressed={isMultiSelect ? isSelected : undefined}
-                          onClick={selectLatest}
-                          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:focus-visible:ring-[#d7b982]"
-                        >
-                          {isMultiSelect ? (
-                            <span
-                              aria-hidden="true"
-                              className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors ${
-                                isSelected
-                                  ? 'border-[#8d6833] bg-[#8d6833] text-[#fbf7ee] dark:border-[#d7b982] dark:bg-[#d7b982] dark:text-[#141a26]'
-                                  : 'border-[#8d6833]/40 bg-transparent dark:border-[#d7b982]/40'
-                              }`}
-                            >
-                              {isSelected ? <Check className="h-2.5 w-2.5 stroke-[2.75]" /> : null}
-                            </span>
-                          ) : null}
-                          <div className="min-w-0 flex-1">
-                            <p className="font-oracle truncate text-sm font-semibold">
-                              {rec.answer}
-                            </p>
-                            <p className="truncate text-[11px] text-[#4c5b50] dark:text-[#98a8a0]">
-                              {rec.question}
-                            </p>
-                          </div>
-                        </button>
-
-                        <div className="flex shrink-0 flex-col items-end gap-0.5">
-                          <button
-                            type="button"
-                            onClick={selectLatest}
-                            className="flex cursor-pointer items-center gap-1.5 rounded-md text-[11px] tabular-nums text-[#735222] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:text-[#d7b982] dark:focus-visible:ring-[#d7b982]"
-                          >
-                            <span>{formatRecordPageLabel(rec)}</span>
-                            {rec.isFavorite ? (
-                              <Bookmark
-                                className="h-3 w-3 shrink-0 fill-[#9d3a36] text-[#9d3a36] dark:fill-[#d2655d] dark:text-[#d2655d]"
-                                aria-label="已加书签"
-                              />
-                            ) : null}
-                            <Check
-                              className="h-3.5 w-3.5 shrink-0 stroke-[2.4] text-[#346e42] dark:text-[#78be8a]"
-                              aria-label="已解决"
-                            />
-                          </button>
-
-                          <button
-                            type="button"
-                            data-testid="resolved-accordion-toggle"
-                            aria-expanded={isExpanded}
-                            aria-label={
-                              isExpanded
-                                ? `收起「${row.questionLabel}」的其余回响`
-                                : `展开「${row.questionLabel}」的其余 ${row.children.length} 次回响`
+            /* Virtualized vertical brass-rail timeline chronicle matching timeline share card */
+            <>
+              <div
+                ref={listRef}
+                onScroll={handleListScroll}
+                className="paper-scroll relative min-h-0 flex-1 overflow-y-auto pl-5 pr-1"
+              >
+                <ul
+                  key={`tl-list-${timelineThreadKey}`}
+                  aria-label="同问时间线节点"
+                  style={{
+                    paddingTop: virtualLayout.paddingTop,
+                    paddingBottom: virtualLayout.paddingBottom,
+                  }}
+                  className="relative"
+                >
+                {virtualLayout.endIndex >= virtualLayout.startIndex
+                  ? visibleRecords
+                      .slice(virtualLayout.startIndex, virtualLayout.endIndex + 1)
+                      .map((rec, sliceIdx) => {
+                        const idx = virtualLayout.startIndex + sliceIdx;
+                        const virtualKey = getVirtualRowKey(idx);
+                        const animateEntry = idx < 14 && listScrollTop < 24;
+                        const isSelected = isMultiSelect
+                          ? selectedIds.has(rec.id)
+                          : activeRecord?.id === rec.id;
+                        const ordinal = timelineOrdinalMap.get(rec.id) ?? idx + 1;
+                        const isLatest = ordinal === timelineThreadRecords.length;
+                        const isLast = idx === visibleRecords.length - 1;
+                        return (
+                          <li
+                            key={rec.id}
+                            ref={(el) => registerVirtualItemRef(virtualKey, el)}
+                            data-virtual-key={virtualKey}
+                            data-virtual-index={idx}
+                            aria-setsize={visibleRecords.length}
+                            aria-posinset={idx + 1}
+                            style={
+                              animateEntry
+                                ? { animationDelay: `${Math.min(idx * 42, 260)}ms` }
+                                : undefined
                             }
-                            onClick={() => toggleResolvedGroup(row.threadKey)}
-                            className="relative inline-flex cursor-pointer items-center gap-0.5 rounded-md px-1 py-px text-[10px] tabular-nums text-[#346e42]/88 transition-colors hover:bg-[#3d7a4c]/12 hover:text-[#214f2c] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3d7a4c] dark:text-[#78be8a]/88 dark:hover:bg-[#78be8a]/14 dark:hover:text-[#a2e2b2]"
+                            className={`${animateEntry ? 'timeline-enter-node ' : ''}relative pb-2.5 last:pb-1`}
                           >
-                            {hasSelectedChild && !isExpanded ? (
+                            {/* Vertical brass rail segment */}
+                            {!isLast ? (
                               <span
                                 aria-hidden="true"
-                                className="mr-0.5 h-1.5 w-1.5 rounded-full bg-[#8d6833] dark:bg-[#d7b982]"
+                                style={
+                                  animateEntry
+                                    ? { animationDelay: `${Math.min(idx * 42 + 60, 300)}ms` }
+                                    : undefined
+                                }
+                                className={`${animateEntry ? 'timeline-rail-grow ' : ''}pointer-events-none absolute top-4 -bottom-2 -left-[12px] w-px bg-[#b58c4c]/40 dark:bg-[#d7b982]/32`}
                               />
                             ) : null}
-                            <span>共{toChineseUppercaseNumber(row.children.length + 1)}次回响</span>
-                            <ChevronDown
-                              className={`h-3 w-3 transition-transform duration-200 ${
-                                isExpanded ? 'rotate-180' : ''
-                              }`}
+                            {/* Timeline node dot */}
+                            <span
                               aria-hidden="true"
+                              className={`pointer-events-none absolute top-3 -left-[16px] h-[9px] w-[9px] rounded-full border-[1.5px] border-[#b58c4c] dark:border-[#d7b982] ${
+                                isLatest || isSelected
+                                  ? 'bg-[#b58c4c] dark:bg-[#d7b982]'
+                                  : 'bg-[#f6f1e4] dark:bg-[#161c27]'
+                              }`}
                             />
-                          </button>
-                        </div>
-                      </div>
+                            <button
+                              type="button"
+                              aria-current={!isMultiSelect && isSelected ? 'true' : undefined}
+                              aria-pressed={isMultiSelect ? isSelected : undefined}
+                              onClick={() => {
+                                if (isMultiSelect) {
+                                  handleToggleSelectId(rec.id);
+                                  return;
+                                }
+                                setSelectedId(rec.id);
+                                setEditingNoteId(null);
+                                setConfirmDeleteOpen(false);
+                                onFocusDetail?.();
+                              }}
+                              className={`flex w-full cursor-pointer items-start gap-2.5 rounded-xl border px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:focus-visible:ring-[#d7b982] ${
+                                justResolvedIds.has(rec.id) ? 'resolve-row-wash' : ''
+                              } ${
+                                isSelected
+                                  ? 'border-[#b58c4c]/45 bg-[#c29b5f]/16 text-[#231d17] dark:border-[#d7b982]/35 dark:bg-[#d7b982]/14 dark:text-[#f2ede2]'
+                                  : 'border-transparent text-[#3a3128] hover:bg-[#8d6833]/7 dark:text-[#c7cfdc] dark:hover:bg-[#d7b982]/8'
+                              }`}
+                            >
+                              {isMultiSelect ? (
+                                <span
+                                  aria-hidden="true"
+                                  className={`mt-1 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                                    isSelected
+                                      ? 'border-[#8d6833] bg-[#8d6833] text-[#fbf7ee] dark:border-[#d7b982] dark:bg-[#d7b982] dark:text-[#141a26]'
+                                      : 'border-[#8d6833]/40 bg-transparent dark:border-[#d7b982]/40'
+                                  }`}
+                                >
+                                  {isSelected ? <Check className="h-2.5 w-2.5 stroke-[2.75]" /> : null}
+                                </span>
+                              ) : null}
+                              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                                <div className="flex items-center justify-between gap-2 text-[10.5px] text-[#6d6051] dark:text-[#98a2b4]">
+                                  <span className="truncate tabular-nums">
+                                    第{toChineseUppercaseNumber(ordinal)}问 · {formatChineseDate(rec.createdAt)}
+                                  </span>
+                                  {rec.isFavorite ? (
+                                    <Bookmark
+                                      className="h-3 w-3 shrink-0 fill-[#9d3a36] text-[#9d3a36] dark:fill-[#d2655d] dark:text-[#d2655d]"
+                                      aria-label="已加书签"
+                                    />
+                                  ) : null}
+                                </div>
+                                <p className="font-oracle truncate text-[13.5px] font-semibold">
+                                  {rec.answer}
+                                </p>
+                                <p className="truncate text-[10.5px] tabular-nums text-[#7b6c58] dark:text-[#a8b0c0]">
+                                  {formatRecordPageLabel(rec)} · {rec.keyword} · {rec.omen}
+                                </p>
+                                {rec.note ? (
+                                  <p className="font-oracle truncate text-[11px] italic text-[#7a6042] dark:text-[#d7b982]/80">
+                                    “{rec.note}”
+                                  </p>
+                                ) : null}
+                              </div>
+                            </button>
+                          </li>
+                        );
+                      })
+                  : null}
+                </ul>
+              </div>
+              {isLoadingMoreRecords ? (
+                <p
+                  data-testid="history-lazy-loading-status"
+                  className="shrink-0 pt-1 text-center text-[10px] tracking-wider text-[#7c7060]/85 dark:text-[#98a2b4]/85"
+                >
+                  正在补全同问时间线…
+                </p>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <div
+                ref={listRef}
+                onScroll={handleListScroll}
+                className="paper-scroll min-h-0 flex-1 overflow-y-auto pr-1"
+              >
+                <ul
+                  aria-label="历史记录列表"
+                  style={{
+                    paddingTop: virtualLayout.paddingTop,
+                    paddingBottom: virtualLayout.paddingBottom,
+                  }}
+                  className="space-y-0.5"
+                >
+                {virtualLayout.endIndex >= virtualLayout.startIndex
+                  ? displayRows
+                      .slice(virtualLayout.startIndex, virtualLayout.endIndex + 1)
+                      .map((row, sliceIdx) => {
+                        const rowIndex = virtualLayout.startIndex + sliceIdx;
+                        const virtualKey = getVirtualRowKey(rowIndex);
+                        if (row.kind === 'resolved-group') {
+                          const rec = row.latest;
+                          const isExpanded = expandedResolvedKeys.has(row.threadKey);
+                          const isSelected = isMultiSelect
+                            ? selectedIds.has(rec.id)
+                            : activeRecord?.id === rec.id;
+                          const hasSelectedChild =
+                            isMultiSelect && row.children.some((c) => selectedIds.has(c.id));
+                          const useBookmarkAccent = favoritesOnly && rec.isFavorite;
+                          const selectLatest = () => {
+                            if (isMultiSelect) {
+                              handleToggleSelectId(rec.id);
+                              return;
+                            }
+                            setSelectedId(rec.id);
+                            setEditingNoteId(null);
+                            setConfirmDeleteOpen(false);
+                            onFocusDetail?.();
+                          };
+                          return (
+                            <li
+                              key={`rg-${row.threadKey}`}
+                              ref={(el) => registerVirtualItemRef(virtualKey, el)}
+                              data-virtual-key={virtualKey}
+                              data-virtual-index={rowIndex}
+                              aria-setsize={displayRows.length}
+                              aria-posinset={rowIndex + 1}
+                              data-testid="resolved-accordion-group"
+                            >
+                              <div
+                                className={`relative flex w-full items-center gap-2 rounded-xl border-b border-[#231d17]/8 px-3 py-2.5 transition-colors dark:border-[#d7b982]/10 [@media(max-height:540px)]:py-1.5 ${
+                                  justResolvedIds.has(rec.id) ||
+                                  row.children.some((c) => justResolvedIds.has(c.id))
+                                    ? 'resolve-row-wash'
+                                    : ''
+                                } ${
+                                  useBookmarkAccent
+                                    ? 'border-l-2 border-l-[#9d3a36]/80 dark:border-l-[#d2655d]/80'
+                                    : 'border-l-2 border-l-[#3d7a4c]/75 dark:border-l-[#78be8a]/70'
+                                } ${
+                                  isSelected
+                                    ? 'bg-[#c29b5f]/18 text-[#231d17] dark:bg-[#d7b982]/16 dark:text-[#f2ede2]'
+                                    : useBookmarkAccent
+                                      ? 'bg-[#9d3a36]/[0.035] text-[#2b221a] hover:bg-[#9d3a36]/[0.07] dark:bg-[#d2655d]/[0.05] dark:text-[#e6ddd2] dark:hover:bg-[#d2655d]/[0.09]'
+                                      : 'bg-[#3d7a4c]/[0.04] text-[#243028] hover:bg-[#3d7a4c]/[0.08] dark:bg-[#78be8a]/[0.055] dark:text-[#dce6de] dark:hover:bg-[#78be8a]/[0.1]'
+                                }`}
+                              >
+                                <button
+                                  type="button"
+                                  aria-current={!isMultiSelect && isSelected ? 'true' : undefined}
+                                  aria-pressed={isMultiSelect ? isSelected : undefined}
+                                  onClick={selectLatest}
+                                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:focus-visible:ring-[#d7b982]"
+                                >
+                                  {isMultiSelect ? (
+                                    <span
+                                      aria-hidden="true"
+                                      className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                                        isSelected
+                                          ? 'border-[#8d6833] bg-[#8d6833] text-[#fbf7ee] dark:border-[#d7b982] dark:bg-[#d7b982] dark:text-[#141a26]'
+                                          : 'border-[#8d6833]/40 bg-transparent dark:border-[#d7b982]/40'
+                                      }`}
+                                    >
+                                      {isSelected ? <Check className="h-2.5 w-2.5 stroke-[2.75]" /> : null}
+                                    </span>
+                                  ) : null}
+                                  <div className="min-w-0 flex-1">
+                                    <p className="font-oracle truncate text-sm font-semibold">
+                                      {rec.answer}
+                                    </p>
+                                    <p className="truncate text-[11px] text-[#4c5b50] dark:text-[#98a8a0]">
+                                      {rec.question}
+                                    </p>
+                                  </div>
+                                </button>
 
-                      <div
-                        className="resolved-accordion-panel"
-                        data-expanded={isExpanded ? 'true' : 'false'}
-                        aria-hidden={!isExpanded}
-                      >
-                        <div className="resolved-accordion-inner">
-                          <ul
-                            aria-label={`${row.questionLabel} 的过往回响`}
-                            className="my-0.5 ml-3 space-y-0.5 border-l border-[#3d7a4c]/28 pl-1.5 dark:border-[#78be8a]/28"
-                          >
-                            {row.children.map((child) => {
-                              const childSelected = isMultiSelect
-                                ? selectedIds.has(child.id)
-                                : activeRecord?.id === child.id;
-                              return (
-                                <li key={child.id}>
+                                <div className="flex shrink-0 flex-col items-end gap-0.5">
                                   <button
                                     type="button"
-                                    tabIndex={isExpanded ? 0 : -1}
-                                    aria-current={!isMultiSelect && childSelected ? 'true' : undefined}
-                                    aria-pressed={isMultiSelect ? childSelected : undefined}
-                                    onClick={() => {
-                                      if (isMultiSelect) {
-                                        handleToggleSelectId(child.id);
-                                        return;
-                                      }
-                                      setSelectedId(child.id);
-                                      setEditingNoteId(null);
-                                      setConfirmDeleteOpen(false);
-                                      onFocusDetail?.();
-                                    }}
-                                    className={`flex w-full cursor-pointer items-center justify-between gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3d7a4c] dark:focus-visible:ring-[#78be8a] [@media(max-height:540px)]:py-1 ${
-                                      childSelected
-                                        ? 'bg-[#c29b5f]/16 text-[#231d17] dark:bg-[#d7b982]/14 dark:text-[#f2ede2]'
-                                        : 'text-[#3c4940] hover:bg-[#3d7a4c]/[0.07] dark:text-[#b4c2ba] dark:hover:bg-[#78be8a]/[0.08]'
-                                    }`}
+                                    onClick={selectLatest}
+                                    className="flex cursor-pointer items-center gap-1.5 rounded-md text-[11px] tabular-nums text-[#735222] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:text-[#d7b982] dark:focus-visible:ring-[#d7b982]"
                                   >
-                                    {isMultiSelect ? (
+                                    <span>{formatRecordPageLabel(rec)}</span>
+                                    {rec.isFavorite ? (
+                                      <Bookmark
+                                        className="h-3 w-3 shrink-0 fill-[#9d3a36] text-[#9d3a36] dark:fill-[#d2655d] dark:text-[#d2655d]"
+                                        aria-label="已加书签"
+                                      />
+                                    ) : null}
+                                    <Check
+                                      className="h-3.5 w-3.5 shrink-0 stroke-[2.4] text-[#346e42] dark:text-[#78be8a]"
+                                      aria-label="已解决"
+                                    />
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    data-testid="resolved-accordion-toggle"
+                                    aria-expanded={isExpanded}
+                                    aria-label={
+                                      isExpanded
+                                        ? `收起「${row.questionLabel}」的其余回响`
+                                        : `展开「${row.questionLabel}」的其余 ${row.children.length} 次回响`
+                                    }
+                                    onClick={() => toggleResolvedGroup(row.threadKey)}
+                                    className="relative inline-flex cursor-pointer items-center gap-0.5 rounded-md px-1 py-px text-[10px] tabular-nums text-[#346e42]/88 transition-colors hover:bg-[#3d7a4c]/12 hover:text-[#214f2c] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3d7a4c] dark:text-[#78be8a]/88 dark:hover:bg-[#78be8a]/14 dark:hover:text-[#a2e2b2]"
+                                  >
+                                    {hasSelectedChild && !isExpanded ? (
                                       <span
                                         aria-hidden="true"
-                                        className={`inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border transition-colors ${
-                                          childSelected
-                                            ? 'border-[#8d6833] bg-[#8d6833] text-[#fbf7ee] dark:border-[#d7b982] dark:bg-[#d7b982] dark:text-[#141a26]'
-                                            : 'border-[#8d6833]/40 bg-transparent dark:border-[#d7b982]/40'
-                                        }`}
-                                      >
-                                        {childSelected ? <Check className="h-2.5 w-2.5 stroke-[2.75]" /> : null}
-                                      </span>
+                                        className="mr-0.5 h-1.5 w-1.5 rounded-full bg-[#8d6833] dark:bg-[#d7b982]"
+                                      />
                                     ) : null}
-                                    <div className="min-w-0 flex-1">
-                                      <p className="font-oracle truncate text-[13px] font-medium">
-                                        {child.answer}
-                                      </p>
-                                      <p className="truncate text-[10px] tabular-nums text-[#67736a] dark:text-[#8ea096]">
-                                        {formatChineseDate(child.createdAt)}
-                                      </p>
-                                    </div>
-                                    <div className="flex shrink-0 items-center gap-1.5 text-[10.5px] tabular-nums text-[#735222]/90 dark:text-[#d7b982]/90">
-                                      <span>{formatRecordPageLabel(child)}</span>
-                                      {child.isFavorite ? (
-                                        <Bookmark
-                                          className="h-3 w-3 shrink-0 fill-[#9d3a36] text-[#9d3a36] dark:fill-[#d2655d] dark:text-[#d2655d]"
-                                          aria-label="已加书签"
-                                        />
-                                      ) : null}
-                                    </div>
+                                    <span>共{toChineseUppercaseNumber(row.children.length + 1)}次回响</span>
+                                    <ChevronDown
+                                      className={`h-3 w-3 transition-transform duration-200 ${
+                                        isExpanded ? 'rotate-180' : ''
+                                      }`}
+                                      aria-hidden="true"
+                                    />
                                   </button>
-                                </li>
-                              );
-                            })}
-                          </ul>
-                        </div>
-                      </div>
-                    </li>
-                  );
-                }
+                                </div>
+                              </div>
 
-                const rec = row.record;
-                const isSelected = isMultiSelect
-                  ? selectedIds.has(rec.id)
-                  : activeRecord?.id === rec.id;
-                const isResolved = Boolean(rec.resolved);
-                const useBookmarkAccent =
-                  rec.isFavorite && (favoritesOnly || !isResolved);
-                return (
-                  <li key={rec.id}>
-                    <button
-                      type="button"
-                      aria-current={!isMultiSelect && isSelected ? 'true' : undefined}
-                      aria-pressed={isMultiSelect ? isSelected : undefined}
-                      onClick={() => {
-                        if (isMultiSelect) {
-                          handleToggleSelectId(rec.id);
-                          return;
+                              <div
+                                className="resolved-accordion-panel"
+                                data-expanded={isExpanded ? 'true' : 'false'}
+                                aria-hidden={!isExpanded}
+                              >
+                                <div className="resolved-accordion-inner">
+                                  <ul
+                                    aria-label={`${row.questionLabel} 的过往回响`}
+                                    className="my-0.5 ml-3 space-y-0.5 border-l border-[#3d7a4c]/28 pl-1.5 dark:border-[#78be8a]/28"
+                                  >
+                                    {row.children.map((child) => {
+                                      const childSelected = isMultiSelect
+                                        ? selectedIds.has(child.id)
+                                        : activeRecord?.id === child.id;
+                                      return (
+                                        <li key={child.id}>
+                                          <button
+                                            type="button"
+                                            tabIndex={isExpanded ? 0 : -1}
+                                            aria-current={!isMultiSelect && childSelected ? 'true' : undefined}
+                                            aria-pressed={isMultiSelect ? childSelected : undefined}
+                                            onClick={() => {
+                                              if (isMultiSelect) {
+                                                handleToggleSelectId(child.id);
+                                                return;
+                                              }
+                                              setSelectedId(child.id);
+                                              setEditingNoteId(null);
+                                              setConfirmDeleteOpen(false);
+                                              onFocusDetail?.();
+                                            }}
+                                            className={`flex w-full cursor-pointer items-center justify-between gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3d7a4c] dark:focus-visible:ring-[#78be8a] [@media(max-height:540px)]:py-1 ${
+                                              childSelected
+                                                ? 'bg-[#c29b5f]/16 text-[#231d17] dark:bg-[#d7b982]/14 dark:text-[#f2ede2]'
+                                                : 'text-[#3c4940] hover:bg-[#3d7a4c]/[0.07] dark:text-[#b4c2ba] dark:hover:bg-[#78be8a]/[0.08]'
+                                            }`}
+                                          >
+                                            {isMultiSelect ? (
+                                              <span
+                                                aria-hidden="true"
+                                                className={`inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                                                  childSelected
+                                                    ? 'border-[#8d6833] bg-[#8d6833] text-[#fbf7ee] dark:border-[#d7b982] dark:bg-[#d7b982] dark:text-[#141a26]'
+                                                    : 'border-[#8d6833]/40 bg-transparent dark:border-[#d7b982]/40'
+                                                }`}
+                                              >
+                                                {childSelected ? <Check className="h-2.5 w-2.5 stroke-[2.75]" /> : null}
+                                              </span>
+                                            ) : null}
+                                            <div className="min-w-0 flex-1">
+                                              <p className="font-oracle truncate text-[13px] font-medium">
+                                                {child.answer}
+                                              </p>
+                                              <p className="truncate text-[10px] tabular-nums text-[#67736a] dark:text-[#8ea096]">
+                                                {formatChineseDate(child.createdAt)}
+                                              </p>
+                                            </div>
+                                            <div className="flex shrink-0 items-center gap-1.5 text-[10.5px] tabular-nums text-[#735222]/90 dark:text-[#d7b982]/90">
+                                              <span>{formatRecordPageLabel(child)}</span>
+                                              {child.isFavorite ? (
+                                                <Bookmark
+                                                  className="h-3 w-3 shrink-0 fill-[#9d3a36] text-[#9d3a36] dark:fill-[#d2655d] dark:text-[#d2655d]"
+                                                  aria-label="已加书签"
+                                                />
+                                              ) : null}
+                                            </div>
+                                          </button>
+                                        </li>
+                                      );
+                                    })}
+                                  </ul>
+                                </div>
+                              </div>
+                            </li>
+                          );
                         }
-                        setSelectedId(rec.id);
-                        setEditingNoteId(null);
-                        setConfirmDeleteOpen(false);
-                        onFocusDetail?.();
-                      }}
-                      className={`relative flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border-b border-[#231d17]/8 px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:border-[#d7b982]/10 dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:py-1.5 ${
-                        justResolvedIds.has(rec.id) ? 'resolve-row-wash' : ''
-                      } ${
-                        useBookmarkAccent
-                          ? 'border-l-2 border-l-[#9d3a36]/80 dark:border-l-[#d2655d]/80'
-                          : isResolved
-                            ? 'border-l-2 border-l-[#3d7a4c]/75 dark:border-l-[#78be8a]/70'
-                            : ''
-                      } ${
-                        isSelected
-                          ? 'bg-[#c29b5f]/18 text-[#231d17] dark:bg-[#d7b982]/16 dark:text-[#f2ede2]'
-                          : useBookmarkAccent
-                            ? 'bg-[#9d3a36]/[0.035] text-[#2b221a] hover:bg-[#9d3a36]/[0.07] dark:bg-[#d2655d]/[0.05] dark:text-[#e6ddd2] dark:hover:bg-[#d2655d]/[0.09]'
-                            : isResolved
-                              ? 'bg-[#3d7a4c]/[0.04] text-[#243028] hover:bg-[#3d7a4c]/[0.08] dark:bg-[#78be8a]/[0.055] dark:text-[#dce6de] dark:hover:bg-[#78be8a]/[0.1]'
-                              : 'text-[#3a3128] hover:bg-[#8d6833]/7 dark:text-[#c7cfdc] dark:hover:bg-[#d7b982]/8'
-                      }`}
-                    >
-                      {isMultiSelect ? (
-                        <span
-                          aria-hidden="true"
-                          className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors ${
-                            isSelected
-                              ? 'border-[#8d6833] bg-[#8d6833] text-[#fbf7ee] dark:border-[#d7b982] dark:bg-[#d7b982] dark:text-[#141a26]'
-                              : 'border-[#8d6833]/40 bg-transparent dark:border-[#d7b982]/40'
-                          }`}
-                        >
-                          {isSelected ? <Check className="h-2.5 w-2.5 stroke-[2.75]" /> : null}
-                        </span>
-                      ) : null}
-                      <div className="min-w-0 flex-1">
-                        <p className="font-oracle truncate text-sm font-semibold">
-                          {rec.answer}
-                        </p>
-                        <p className={`truncate text-[11px] ${isResolved ? 'text-[#4c5b50] dark:text-[#98a8a0]' : 'text-[#5c5043] dark:text-[#98a2b4]'}`}>
-                          {rec.isSilentQuestion ? '静默之问' : rec.question}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1.5 text-[11px] tabular-nums text-[#735222] dark:text-[#d7b982]">
-                        <span>{formatRecordPageLabel(rec)}</span>
-                        {rec.isFavorite ? (
-                          <Bookmark
-                            className="h-3 w-3 shrink-0 fill-[#9d3a36] text-[#9d3a36] dark:fill-[#d2655d] dark:text-[#d2655d]"
-                            aria-label="已加书签"
-                          />
-                        ) : null}
-                        {isResolved ? (
-                          <Check
-                            className="h-3.5 w-3.5 shrink-0 stroke-[2.4] text-[#346e42] dark:text-[#78be8a]"
-                            aria-label="已解决"
-                          />
-                        ) : null}
-                      </div>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+
+                        const rec = row.record;
+                        const isSelected = isMultiSelect
+                          ? selectedIds.has(rec.id)
+                          : activeRecord?.id === rec.id;
+                        const isResolved = Boolean(rec.resolved);
+                        const useBookmarkAccent =
+                          rec.isFavorite && (favoritesOnly || !isResolved);
+                        return (
+                          <li
+                            key={rec.id}
+                            ref={(el) => registerVirtualItemRef(virtualKey, el)}
+                            data-virtual-key={virtualKey}
+                            data-virtual-index={rowIndex}
+                            aria-setsize={displayRows.length}
+                            aria-posinset={rowIndex + 1}
+                          >
+                            <button
+                              type="button"
+                              aria-current={!isMultiSelect && isSelected ? 'true' : undefined}
+                              aria-pressed={isMultiSelect ? isSelected : undefined}
+                              onClick={() => {
+                                if (isMultiSelect) {
+                                  handleToggleSelectId(rec.id);
+                                  return;
+                                }
+                                setSelectedId(rec.id);
+                                setEditingNoteId(null);
+                                setConfirmDeleteOpen(false);
+                                onFocusDetail?.();
+                              }}
+                              className={`relative flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border-b border-[#231d17]/8 px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:border-[#d7b982]/10 dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:py-1.5 ${
+                                justResolvedIds.has(rec.id) ? 'resolve-row-wash' : ''
+                              } ${
+                                useBookmarkAccent
+                                  ? 'border-l-2 border-l-[#9d3a36]/80 dark:border-l-[#d2655d]/80'
+                                  : isResolved
+                                    ? 'border-l-2 border-l-[#3d7a4c]/75 dark:border-l-[#78be8a]/70'
+                                    : ''
+                              } ${
+                                isSelected
+                                  ? 'bg-[#c29b5f]/18 text-[#231d17] dark:bg-[#d7b982]/16 dark:text-[#f2ede2]'
+                                  : useBookmarkAccent
+                                    ? 'bg-[#9d3a36]/[0.035] text-[#2b221a] hover:bg-[#9d3a36]/[0.07] dark:bg-[#d2655d]/[0.05] dark:text-[#e6ddd2] dark:hover:bg-[#d2655d]/[0.09]'
+                                    : isResolved
+                                      ? 'bg-[#3d7a4c]/[0.04] text-[#243028] hover:bg-[#3d7a4c]/[0.08] dark:bg-[#78be8a]/[0.055] dark:text-[#dce6de] dark:hover:bg-[#78be8a]/[0.1]'
+                                      : 'text-[#3a3128] hover:bg-[#8d6833]/7 dark:text-[#c7cfdc] dark:hover:bg-[#d7b982]/8'
+                              }`}
+                            >
+                              {isMultiSelect ? (
+                                <span
+                                  aria-hidden="true"
+                                  className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                                    isSelected
+                                      ? 'border-[#8d6833] bg-[#8d6833] text-[#fbf7ee] dark:border-[#d7b982] dark:bg-[#d7b982] dark:text-[#141a26]'
+                                      : 'border-[#8d6833]/40 bg-transparent dark:border-[#d7b982]/40'
+                                  }`}
+                                >
+                                  {isSelected ? <Check className="h-2.5 w-2.5 stroke-[2.75]" /> : null}
+                                </span>
+                              ) : null}
+                              <div className="min-w-0 flex-1">
+                                <p className="font-oracle truncate text-sm font-semibold">
+                                  {rec.answer}
+                                </p>
+                                <p className={`truncate text-[11px] ${isResolved ? 'text-[#4c5b50] dark:text-[#98a8a0]' : 'text-[#5c5043] dark:text-[#98a2b4]'}`}>
+                                  {rec.isSilentQuestion ? '静默之问' : rec.question}
+                                </p>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-1.5 text-[11px] tabular-nums text-[#735222] dark:text-[#d7b982]">
+                                <span>{formatRecordPageLabel(rec)}</span>
+                                {rec.isFavorite ? (
+                                  <Bookmark
+                                    className="h-3 w-3 shrink-0 fill-[#9d3a36] text-[#9d3a36] dark:fill-[#d2655d] dark:text-[#d2655d]"
+                                    aria-label="已加书签"
+                                  />
+                                ) : null}
+                                {isResolved ? (
+                                  <Check
+                                    className="h-3.5 w-3.5 shrink-0 stroke-[2.4] text-[#346e42] dark:text-[#78be8a]"
+                                    aria-label="已解决"
+                                  />
+                                ) : null}
+                              </div>
+                            </button>
+                          </li>
+                        );
+                      })
+                  : null}
+                </ul>
+              </div>
+              {isLoadingMoreRecords || hasMoreRecords ? (
+                <p
+                  data-testid="history-lazy-loading-status"
+                  className="shrink-0 pt-1 text-center text-[10px] tracking-wider text-[#7c7060]/85 dark:text-[#98a2b4]/85"
+                >
+                  {isLoadingMoreRecords
+                    ? '正在续览旧卷…'
+                    : `已呈 ${toChineseUppercaseNumber(records.length)} / ${toChineseUppercaseNumber(displayTotalRecordCount)} 则 · 下滑续览`}
+                </p>
+              ) : null}
+            </>
           )}
         </div>
 

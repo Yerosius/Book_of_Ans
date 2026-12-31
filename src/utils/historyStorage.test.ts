@@ -36,8 +36,11 @@ function createMockDbDriver(options?: {
   initialUsage?: number | null;
   failOnRead?: boolean;
   failOnWrite?: boolean;
+  enablePagination?: boolean;
 }): HistoryDbDriver & {
   batches: HistoryBatchMutation[];
+  readAllCalls: () => number;
+  readPageCalls: () => number;
   getStoredRecords: () => ReadingRecord[];
   getStoredUsage: () => number | null;
   closeCount: () => number;
@@ -47,18 +50,62 @@ function createMockDbDriver(options?: {
   );
   let usageCount: number | null = options?.initialUsage ?? null;
   let closes = 0;
+  let readAllCount = 0;
+  let readPageCount = 0;
   const batches: HistoryBatchMutation[] = [];
+
+  const paginationDriver: Pick<HistoryDbDriver, 'readPage' | 'readArchiveFlags'> =
+    options?.enablePagination === false
+      ? {}
+      : {
+          async readPage(params) {
+            if (options?.failOnRead) {
+              throw new Error('IDB readPage error');
+            }
+            readPageCount += 1;
+            const sorted = Array.from(recordsById.values()).sort(
+              (a, b) => b.createdAt - a.createdAt,
+            );
+            const filtered = sorted.filter((rec) => {
+              if (
+                typeof params.beforeCreatedAt === 'number' &&
+                rec.createdAt > params.beforeCreatedAt
+              ) {
+                return false;
+              }
+              if (params.excludeIds?.has(rec.id)) {
+                return false;
+              }
+              return true;
+            });
+            return {
+              records: filtered.slice(0, params.limit),
+              totalCount: recordsById.size,
+              usageCount,
+              hasMore: filtered.length > params.limit,
+            };
+          },
+          async readArchiveFlags() {
+            const values = Array.from(recordsById.values());
+            return {
+              hasAnyFavorite: values.some((r) => Boolean(r.isFavorite)),
+              hasAnyResolved: values.some((r) => Boolean(r.resolved)),
+            };
+          },
+        };
 
   return {
     async readAll() {
       if (options?.failOnRead) {
         throw new Error('IDB read error');
       }
+      readAllCount += 1;
       return {
         records: Array.from(recordsById.values()),
         usageCount,
       };
     },
+    ...paginationDriver,
     async applyBatch(mutation) {
       if (options?.failOnWrite) {
         throw new Error('IDB write error');
@@ -78,6 +125,8 @@ function createMockDbDriver(options?: {
       closes += 1;
     },
     batches,
+    readAllCalls: () => readAllCount,
+    readPageCalls: () => readPageCount,
     getStoredRecords: () => Array.from(recordsById.values()),
     getStoredUsage: () => usageCount,
     closeCount: () => closes,
@@ -191,4 +240,105 @@ test('syncRecords performs incremental writes and resetPersistenceState closes D
   // Reset closes connection cleanly
   manager.resetPersistenceState();
   assert.equal(driver.closeCount(), 1);
+});
+
+test('hydrate + loadMore paginates incrementally without touching readAll or duplicating tied timestamps', async () => {
+  const seed: ReadingRecord[] = [];
+  for (let i = 0; i < 12; i += 1) {
+    // Share createdAt across pairs to verify tied-timestamp cursor pagination never skips or duplicates
+    const createdAt = 10_000 + Math.floor(i / 2) * 1000;
+    const base = createReadingRecord(
+      ORACLE_ANSWERS[i % ORACLE_ANSWERS.length],
+      `第${i + 1}问`,
+      false,
+      createdAt,
+    );
+    seed.push({
+      ...base,
+      id: `rec-${String(i).padStart(2, '0')}`,
+      isFavorite: i === 1, // Older record far beyond initial limit
+      resolved: i === 0, // Oldest record resolved
+    });
+  }
+
+  const driver = createMockDbDriver({
+    initialRecords: seed,
+    initialUsage: 42,
+    enablePagination: true,
+  });
+  const manager = createHistoryStorageManager({
+    driver,
+    storage: createMemoryStorage(),
+  });
+
+  const initial = await manager.hydrate(5);
+  assert.equal(initial.backend, 'indexeddb');
+  assert.equal(initial.records.length, 5);
+  assert.equal(initial.totalCount, 12);
+  assert.equal(initial.hasMore, true);
+  assert.equal(initial.hasAnyFavorite, true);
+  assert.equal(initial.hasAnyResolved, true);
+  assert.equal(driver.readAllCalls(), 0);
+  assert.equal(driver.readPageCalls(), 1);
+
+  const page2 = await manager.loadMore(initial.records, 5);
+  assert.equal(page2.records.length, 10);
+  assert.equal(page2.hasMore, true);
+  assert.equal(driver.readAllCalls(), 0);
+
+  const page3 = await manager.loadMore(page2.records, 5);
+  assert.equal(page3.records.length, 12);
+  assert.equal(page3.hasMore, false);
+  assert.equal(new Set(page3.records.map((r) => r.id)).size, 12);
+});
+
+test('syncRecords while partially hydrated never deletes unloaded IndexedDB records and loadAll preserves in-memory edits', async () => {
+  const seed: ReadingRecord[] = [];
+  for (let i = 0; i < 8; i += 1) {
+    seed.push({
+      ...createReadingRecord(ORACLE_ANSWERS[i], `问题${i}`, false, 1000 * (i + 1)),
+      id: `r-${i}`,
+    });
+  }
+
+  const driver = createMockDbDriver({
+    initialRecords: seed,
+    initialUsage: 8,
+    enablePagination: true,
+  });
+  const manager = createHistoryStorageManager({
+    driver,
+    storage: createMemoryStorage(),
+  });
+
+  const initial = await manager.hydrate(3);
+  assert.equal(initial.records.length, 3);
+  assert.equal(initial.hasMore, true);
+
+  // Edit newest record + delete one loaded record while 5 older records remain unloaded
+  const editedFirst: ReadingRecord = {
+    ...initial.records[0],
+    note: '新加批注',
+    noteUpdatedAt: 99999,
+  };
+  const nextLoaded = [editedFirst, initial.records[2]]; // initial.records[1] deleted
+  await manager.syncRecords(nextLoaded);
+
+  // Unloaded records (r-0..r-4) must remain untouched in IndexedDB!
+  const storedAfterPartialSync = driver.getStoredRecords();
+  assert.equal(storedAfterPartialSync.length, 7);
+  assert.equal(
+    storedAfterPartialSync.some((r) => r.id === initial.records[1].id),
+    false,
+  );
+  assert.equal(
+    storedAfterPartialSync.find((r) => r.id === editedFirst.id)?.note,
+    '新加批注',
+  );
+
+  // loadAll hydrates all remaining 5 unloaded records + keeps deleted item removed & edited item updated
+  const full = await manager.loadAll(nextLoaded);
+  assert.equal(full.hasMore, false);
+  assert.equal(full.records.length, 7);
+  assert.equal(full.records.find((r) => r.id === editedFirst.id)?.note, '新加批注');
 });

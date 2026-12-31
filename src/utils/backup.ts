@@ -16,7 +16,7 @@ import {
 
 export const BACKUP_FORMAT = 'book_of_answers_backup';
 export const BACKUP_VERSION = 1;
-export const MAX_BACKUP_FILE_BYTES = 16 * 1024 * 1024; // 16 MB cap
+export const MAX_BACKUP_FILE_BYTES = 32 * 1024 * 1024; // 32 MB cap
 const MAX_NOTE_LENGTH = 120;
 const MAX_TEXT_LENGTH = 200;
 

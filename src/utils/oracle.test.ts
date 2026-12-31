@@ -14,7 +14,7 @@ import {
   validateQuestion,
 } from './oracle';
 
-test('toChineseUppercaseNumber formats single, teen, tens, zero-middle, and 3-digit numbers accurately', () => {
+test('toChineseUppercaseNumber formats single, teen, tens, zero-middle, and multi-digit numbers accurately', () => {
   assert.equal(toChineseUppercaseNumber(1), '壹');
   assert.equal(toChineseUppercaseNumber(7), '柒');
   assert.equal(toChineseUppercaseNumber(10), '拾');
@@ -26,6 +26,14 @@ test('toChineseUppercaseNumber formats single, teen, tens, zero-middle, and 3-di
   assert.equal(toChineseUppercaseNumber(110), '壹佰壹拾');
   assert.equal(toChineseUppercaseNumber(117), '壹佰壹拾柒');
   assert.equal(toChineseUppercaseNumber(341), '叁佰肆拾壹');
+  assert.equal(toChineseUppercaseNumber(1000), '壹仟');
+  assert.equal(toChineseUppercaseNumber(1007), '壹仟零柒');
+  assert.equal(toChineseUppercaseNumber(1070), '壹仟零柒拾');
+  assert.equal(toChineseUppercaseNumber(1200), '壹仟贰佰');
+  assert.equal(toChineseUppercaseNumber(1205), '壹仟贰佰零伍');
+  assert.equal(toChineseUppercaseNumber(1234), '壹仟贰佰叁拾肆');
+  assert.equal(toChineseUppercaseNumber(10000), '壹万');
+  assert.equal(toChineseUppercaseNumber(12345), '壹万贰仟叁佰肆拾伍');
 });
 
 test('validateQuestion rejects empty and whitespace-only input', () => {

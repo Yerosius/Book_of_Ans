@@ -4,7 +4,7 @@ export const HISTORY_STORAGE_KEY = 'book_of_answers_history_v1';
 export const USAGE_COUNT_STORAGE_KEY = 'book_of_answers_usage_v1';
 export const ACTIVE_RECORD_ID_SESSION_KEY = 'book_of_answers_active_record_id_v1';
 export const MAX_QUESTION_LENGTH = 120;
-export const MAX_HISTORY_RECORDS = 5000;
+export const MAX_HISTORY_RECORDS = Number.MAX_SAFE_INTEGER;
 
 export function computePatinaLevel(usageCount: number): number {
   const safe = Math.max(0, Math.floor(usageCount));
@@ -68,12 +68,7 @@ export function pickRandomQuestion(
 
 const UPPERCASE_DIGITS = ['零', '壹', '贰', '叁', '肆', '伍', '陆', '柒', '捌', '玖'];
 
-/**
- * Converts a non-negative integer into traditional Chinese financial uppercase numerals
- * (壹, 贰, 叁...), e.g. 7 -> 柒, 17 -> 拾柒, 107 -> 壹佰零柒, 341 -> 叁佰肆拾壹.
- */
-export function toChineseUppercaseNumber(num: number): string {
-  const n = Math.max(0, Math.floor(num));
+function formatUppercaseUnder10000(n: number): string {
   if (n < 10) return UPPERCASE_DIGITS[n];
   if (n < 100) {
     const tens = Math.floor(n / 10);
@@ -82,17 +77,50 @@ export function toChineseUppercaseNumber(num: number): string {
     const onesPart = ones === 0 ? '' : UPPERCASE_DIGITS[ones];
     return `${tensPart}${onesPart}`;
   }
-  const hundreds = Math.floor(n / 100);
-  const rem = n % 100;
+  if (n < 1000) {
+    const hundreds = Math.floor(n / 100);
+    const rem = n % 100;
+    if (rem === 0) {
+      return `${UPPERCASE_DIGITS[hundreds]}佰`;
+    }
+    const tens = Math.floor(rem / 10);
+    const ones = rem % 10;
+    if (tens === 0) {
+      return `${UPPERCASE_DIGITS[hundreds]}佰零${UPPERCASE_DIGITS[ones]}`;
+    }
+    return `${UPPERCASE_DIGITS[hundreds]}佰${UPPERCASE_DIGITS[tens]}拾${ones === 0 ? '' : UPPERCASE_DIGITS[ones]}`;
+  }
+  const thousands = Math.floor(n / 1000);
+  const rem = n % 1000;
   if (rem === 0) {
-    return `${UPPERCASE_DIGITS[hundreds]}佰`;
+    return `${UPPERCASE_DIGITS[thousands]}仟`;
   }
-  const tens = Math.floor(rem / 10);
-  const ones = rem % 10;
-  if (tens === 0) {
-    return `${UPPERCASE_DIGITS[hundreds]}佰零${UPPERCASE_DIGITS[ones]}`;
+  if (rem < 100) {
+    return `${UPPERCASE_DIGITS[thousands]}仟零${formatUppercaseUnder10000(rem)}`;
   }
-  return `${UPPERCASE_DIGITS[hundreds]}佰${UPPERCASE_DIGITS[tens]}拾${ones === 0 ? '' : UPPERCASE_DIGITS[ones]}`;
+  return `${UPPERCASE_DIGITS[thousands]}仟${formatUppercaseUnder10000(rem)}`;
+}
+
+/**
+ * Converts a non-negative integer into traditional Chinese financial uppercase numerals
+ * (壹, 贰, 叁...), e.g. 7 -> 柒, 17 -> 拾柒, 107 -> 壹佰零柒, 1234 -> 壹仟贰佰叁拾肆.
+ */
+export function toChineseUppercaseNumber(num: number): string {
+  const n = Math.max(0, Math.floor(num));
+  if (n < 10000) {
+    return formatUppercaseUnder10000(n);
+  }
+  const wan = Math.floor(n / 10000);
+  const rem = n % 10000;
+  const wanStr =
+    wan < 10000 ? formatUppercaseUnder10000(wan) : toChineseUppercaseNumber(wan);
+  if (rem === 0) {
+    return `${wanStr}万`;
+  }
+  if (rem < 1000) {
+    return `${wanStr}万零${formatUppercaseUnder10000(rem)}`;
+  }
+  return `${wanStr}万${formatUppercaseUnder10000(rem)}`;
 }
 
 export function toChineseUppercaseDigits(num: number): string {
@@ -273,10 +301,10 @@ export function filterHistoryRecords(
     }
     const pageUpper = toChineseUppercaseNumber(record.page).toLowerCase();
     return (
-      record.question.toLowerCase().includes(normalized) ||
-      record.answer.toLowerCase().includes(normalized) ||
-      record.note.toLowerCase().includes(normalized) ||
-      record.keyword.toLowerCase().includes(normalized) ||
+      (record.question ?? '').toLowerCase().includes(normalized) ||
+      (record.answer ?? '').toLowerCase().includes(normalized) ||
+      (record.note ?? '').toLowerCase().includes(normalized) ||
+      (record.keyword ?? '').toLowerCase().includes(normalized) ||
       String(record.page).includes(normalized) ||
       pageUpper.includes(normalized)
     );

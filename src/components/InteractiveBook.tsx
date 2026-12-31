@@ -87,6 +87,13 @@ interface InteractiveBookProps {
   selectedChapter: ChapterId | null;
   currentRecord: ReadingRecord | null;
   history: ReadingRecord[];
+  totalHistoryCount?: number;
+  hasMoreHistory?: boolean;
+  isLoadingMoreHistory?: boolean;
+  hasAnyFavoriteArchive?: boolean;
+  hasAnyResolvedArchive?: boolean;
+  onLoadMoreHistory?: () => Promise<unknown>;
+  onEnsureAllHistoryLoaded?: () => Promise<unknown>;
   soundEnabled: boolean;
   musicEnabled: boolean;
   themePreference: ThemePreference;
@@ -134,7 +141,9 @@ interface InteractiveBookProps {
   onChangeTheme: (pref: ThemePreference) => void;
   onSelectThemePalette: (themeId: BookThemeId) => void;
   onToggleReducedMotion: () => void;
-  onExportBackup?: (scope: BackupScope) => { ok: boolean; message: string };
+  onExportBackup?: (
+    scope: BackupScope,
+  ) => Promise<{ ok: boolean; message: string }> | { ok: boolean; message: string };
   onImportBackup?: (file: File, scope: BackupScope) => Promise<{ ok: boolean; message: string }>;
   resetAnimState?: 'idle' | 'burning' | 'rebirth';
   onRequestResetAll?: () => void;
@@ -498,6 +507,13 @@ export function InteractiveBook({
   selectedChapter,
   currentRecord,
   history,
+  totalHistoryCount,
+  hasMoreHistory = false,
+  isLoadingMoreHistory = false,
+  hasAnyFavoriteArchive = false,
+  hasAnyResolvedArchive = false,
+  onLoadMoreHistory,
+  onEnsureAllHistoryLoaded,
   soundEnabled,
   musicEnabled,
   themePreference,
@@ -998,6 +1014,13 @@ export function InteractiveBook({
       return (
         <BookHistorySpread
           records={history}
+          totalRecordCount={totalHistoryCount ?? history.length}
+          hasMoreRecords={hasMoreHistory}
+          isLoadingMoreRecords={isLoadingMoreHistory}
+          hasAnyFavoriteArchive={hasAnyFavoriteArchive}
+          hasAnyResolvedArchive={hasAnyResolvedArchive}
+          onLoadMoreRecords={onLoadMoreHistory}
+          onEnsureAllRecordsLoaded={onEnsureAllHistoryLoaded}
           isPortrait={isPortraitPhone}
           reducedMotion={reducedMotion}
           onReopen={onReopenRecord}
@@ -1033,8 +1056,10 @@ export function InteractiveBook({
           onChangeTheme={onChangeTheme}
           onSelectThemePalette={onSelectThemePalette}
           onToggleReducedMotion={onToggleReducedMotion}
-          recordCount={history.length}
+          recordCount={totalHistoryCount ?? history.length}
           bookmarkCount={history.filter((r) => r.isFavorite).length}
+          hasMoreRecords={hasMoreHistory}
+          onEnsureAllRecordsLoaded={onEnsureAllHistoryLoaded}
           onExportBackup={onExportBackup}
           onImportBackup={onImportBackup}
           onRequestResetAll={onRequestResetAll}
