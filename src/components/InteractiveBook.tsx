@@ -48,7 +48,9 @@ import { BookAboutSpread } from './BookAboutSpread';
 import { BookHistorySpread } from './BookHistorySpread';
 import { BookIndexSpread } from './BookIndexSpread';
 import { BrandedQuestionInput } from './BrandedQuestionInput';
+import { BurningPageOverlay } from './BurningPageOverlay';
 import { CelestialAstrolabe } from './CelestialAstrolabe';
+import { captureElementToCanvas, type CapturedPageSnapshot } from '../utils/capturePageCanvas';
 
 const BOOK_COVER_SRC = './src/assets/images/tome_leather_cover_1798561316919.avif';
 const COVER_IMG_W = 896;
@@ -118,7 +120,8 @@ interface InteractiveBookProps {
   onDeleteRecords?: (ids: string[]) => void;
   onClearAllHistory: () => void;
   onClearBookmarks?: () => void;
-  onToggleQuestionResolved?: (questionKey: string) => void;
+  onToggleQuestionResolved?: (anchorRecord: ReadingRecord) => void;
+  onToggleBatchResolved?: (ids: string[]) => void;
   onBatchExportKeepsakes?: (
     records: ReadingRecord[],
     label: string,
@@ -131,6 +134,9 @@ interface InteractiveBookProps {
   onToggleReducedMotion: () => void;
   onExportBackup?: (scope: BackupScope) => { ok: boolean; message: string };
   onImportBackup?: (file: File, scope: BackupScope) => Promise<{ ok: boolean; message: string }>;
+  resetAnimState?: 'idle' | 'burning' | 'rebirth';
+  onRequestResetAll?: () => void;
+  onResetBurnFinished?: () => void;
 }
 
 function PlateFallbackOrnament() {
@@ -517,6 +523,7 @@ export function InteractiveBook({
   onClearAllHistory,
   onClearBookmarks,
   onToggleQuestionResolved,
+  onToggleBatchResolved,
   onBatchExportKeepsakes,
   onToggleSound,
   onToggleMusic,
@@ -530,10 +537,16 @@ export function InteractiveBook({
   onToggleReducedMotion,
   onExportBackup,
   onImportBackup,
+  resetAnimState = 'idle',
+  onRequestResetAll,
+  onResetBurnFinished,
 }: InteractiveBookProps) {
   const [coverImgError, setCoverImgError] = useState(false);
   const [plateImgErrors, setPlateImgErrors] = useState<Record<string, boolean>>({});
   const [bookmarkPopTick, setBookmarkPopTick] = useState(0);
+  const [resolvePopTick, setResolvePopTick] = useState(0);
+  const [justResolvedId, setJustResolvedId] = useState<string | null>(null);
+  const resolveAnimTimerRef = useRef<number | null>(null);
   const [ribbonAnim, setRibbonAnim] = useState<'idle' | 'in' | 'out'>(() =>
     currentRecord?.isFavorite ? 'in' : 'idle',
   );
@@ -545,9 +558,46 @@ export function InteractiveBook({
   const [isPendingAnswerReveal, setIsPendingAnswerReveal] = useState(false);
   const [displaySpreadKind, setDisplaySpreadKind] = useState<SpreadKind>(spreadKind);
   const [showRotateHint, setShowRotateHint] = useState(false);
+  const [fullBookBurn, setFullBookBurn] = useState<{
+    key: number;
+    seed: number;
+    snapshot: CapturedPageSnapshot;
+    rect: { left: number; top: number; width: number; height: number };
+  } | null>(null);
   const hasShownRotateHintRef = useRef(false);
+  const bookStageRef = useRef<HTMLDivElement>(null);
+  const bookAssemblyRef = useRef<HTMLDivElement>(null);
+  const spreadInsetRef = useRef<HTMLDivElement>(null);
   const prevPhaseRef = useRef<BookPhase>(phase);
   const prevRecordIdRef = useRef<string | undefined>(currentRecord?.id);
+  const onResetBurnFinishedRef = useRef(onResetBurnFinished);
+  onResetBurnFinishedRef.current = onResetBurnFinished;
+
+  useEffect(() => {
+    if (resetAnimState !== 'burning') {
+      setFullBookBurn(null);
+      return;
+    }
+    if (reducedMotion || !spreadInsetRef.current || !bookStageRef.current) {
+      const timer = window.setTimeout(() => onResetBurnFinishedRef.current?.(), 180);
+      return () => window.clearTimeout(timer);
+    }
+    const stageRect = bookStageRef.current.getBoundingClientRect();
+    const targetEl = spreadInsetRef.current;
+    const targetRect = targetEl.getBoundingClientRect();
+    const snapshot = captureElementToCanvas(targetEl, 'spread', 500);
+    setFullBookBurn({
+      key: Date.now(),
+      seed: Math.random() * 1000 + (Date.now() % 97),
+      snapshot,
+      rect: {
+        left: targetRect.left - stageRect.left,
+        top: targetRect.top - stageRect.top,
+        width: targetRect.width,
+        height: targetRect.height,
+      },
+    });
+  }, [resetAnimState, reducedMotion]);
   const prevRibbonStateRef = useRef<{ id: string | undefined; fav: boolean }>({
     id: currentRecord?.id,
     fav: Boolean(currentRecord?.isFavorite),
@@ -908,6 +958,30 @@ export function InteractiveBook({
     onToggleFavorite(recordId);
   };
 
+  useEffect(() => {
+    return () => {
+      if (resolveAnimTimerRef.current !== null) {
+        window.clearTimeout(resolveAnimTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleResolveClick = (record: ReadingRecord) => {
+    if (!onToggleQuestionResolved) return;
+    if (!record.resolved) {
+      setResolvePopTick((prev) => prev + 1);
+      setJustResolvedId(record.id);
+      if (resolveAnimTimerRef.current !== null) {
+        window.clearTimeout(resolveAnimTimerRef.current);
+      }
+      resolveAnimTimerRef.current = window.setTimeout(() => {
+        resolveAnimTimerRef.current = null;
+        setJustResolvedId(null);
+      }, 820);
+    }
+    onToggleQuestionResolved(record);
+  };
+
   const renderSpreadContent = () => {
     if (displaySpreadKind === 'index') {
       return (
@@ -933,6 +1007,7 @@ export function InteractiveBook({
           onClearAll={onClearAllHistory}
           onClearBookmarks={onClearBookmarks}
           onToggleQuestionResolved={onToggleQuestionResolved}
+          onToggleBatchResolved={onToggleBatchResolved}
           onCopyAnswerText={onCopyAnswerText}
           onBatchExportKeepsakes={onBatchExportKeepsakes}
           onFocusDetail={isPortraitPhone ? () => setCameraSide('right') : undefined}
@@ -960,6 +1035,7 @@ export function InteractiveBook({
           bookmarkCount={history.filter((r) => r.isFavorite).length}
           onExportBackup={onExportBackup}
           onImportBackup={onImportBackup}
+          onRequestResetAll={onRequestResetAll}
         />
       );
     }
@@ -1156,7 +1232,8 @@ export function InteractiveBook({
                     data-testid="answer-copy-text"
                     onClick={() => handleCopyAnswer(currentRecord.answer)}
                     data-tooltip={answerCopiedFlash ? '已复制' : '轻点复制'}
-                    className="cursor-pointer rounded-lg px-2 py-0.5 text-center transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982]"
+                    data-tooltip-tone={answerCopiedFlash ? 'success' : undefined}
+                    className="cursor-pointer rounded-xl px-2.5 py-0.5 text-center transition-colors hover:bg-[#231d17]/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:hover:bg-white/[0.08] dark:focus-visible:ring-[#d7b982]"
                   >
                     {currentRecord.answer}
                   </button>
@@ -1176,6 +1253,23 @@ export function InteractiveBook({
                     <Shuffle className="h-3.5 w-3.5 [@media(max-height:540px)]:h-3 [@media(max-height:540px)]:w-3" aria-hidden="true" />
                     <span>再翻一页</span>
                   </button>
+
+                  {currentRecord.resolved ? (
+                    <p
+                      key={`ans-res-${currentRecord.id}-${resolvePopTick}`}
+                      data-testid="answer-resolved-timestamp"
+                      className={`inline-flex items-center gap-1 text-[10.5px] tabular-nums tracking-[0.03em] text-[#2f6d40] dark:text-[#89cc98] ${
+                        justResolvedId === currentRecord.id ? 'resolve-ink-settle' : ''
+                      }`}
+                    >
+                      <Check className="h-3 w-3 shrink-0 stroke-[2.5]" aria-hidden="true" />
+                      <span>
+                        {currentRecord.resolvedAt
+                          ? `已解决 · ${formatChineseDate(currentRecord.resolvedAt)}`
+                          : '已解决'}
+                      </span>
+                    </p>
+                  ) : null}
 
                   {isEditingNote ? (
                     <form
@@ -1294,6 +1388,38 @@ export function InteractiveBook({
                     aria-hidden="true"
                   />
                 </button>
+                {onToggleQuestionResolved ? (
+                  <button
+                    type="button"
+                    data-testid="answer-resolved-toggle"
+                    onClick={() => handleResolveClick(currentRecord)}
+                    aria-pressed={Boolean(currentRecord.resolved)}
+                    aria-label={currentRecord.resolved ? '取消已解决' : '标记已解决'}
+                    data-tooltip={currentRecord.resolved ? '取消已解决' : '标记已解决'}
+                    className={`relative inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3d7a4c] dark:focus-visible:ring-[#78be8a] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7 ${
+                      currentRecord.resolved
+                        ? 'bg-[#3d7a4c]/14 text-[#285a35] dark:bg-[#78be8a]/20 dark:text-[#9de0ad]'
+                        : 'text-[#615547] hover:bg-[#3d7a4c]/10 hover:text-[#285a35] dark:text-[#9ea7b8] dark:hover:bg-[#78be8a]/14 dark:hover:text-[#9de0ad]'
+                    }`}
+                  >
+                    {currentRecord.resolved && justResolvedId === currentRecord.id ? (
+                      <span
+                        key={`ans-ring-${resolvePopTick}`}
+                        aria-hidden="true"
+                        className="resolve-seal-ring"
+                      />
+                    ) : null}
+                    <Check
+                      key={`ans-chk-${resolvePopTick}-${currentRecord.resolved ? '1' : '0'}`}
+                      className={`h-[17px] w-[17px] [@media(max-height:540px)]:h-[15px] [@media(max-height:540px)]:w-[15px] ${
+                        currentRecord.resolved
+                          ? `stroke-[2.5] ${justResolvedId === currentRecord.id ? 'resolve-check-pop' : ''}`
+                          : ''
+                      }`}
+                      aria-hidden="true"
+                    />
+                  </button>
+                ) : null}
                 {onUpdateNote ? (
                   <button
                     type="button"
@@ -1344,6 +1470,7 @@ export function InteractiveBook({
 
   return (
     <div
+      ref={bookStageRef}
       className="book-stage relative flex w-full items-center justify-center"
       data-testid="book-stage"
       data-phase={phase}
@@ -1355,15 +1482,23 @@ export function InteractiveBook({
       data-theme={activeThemeId}
       data-reduced-motion={reducedMotion ? 'reduce' : 'no-preference'}
       data-bookmarked={isBookmarked ? 'true' : 'false'}
+      data-reset-anim={resetAnimState}
     >
       {/* ─── ANTIQUE LEATHER TOME (Portrait pans a camera across one half-page; Landscape & Desktop show full 2-page spread) ─── */}
       <div
+        ref={bookAssemblyRef}
         data-camera-side={isClosedVisual ? 'right' : cameraSide}
         style={{ ['--book-patina' as string]: String(patinaLevel) }}
         className={`book-assembly book-frame-size ${
           isClosedVisual
             ? 'book-assembly-closed'
             : `book-assembly-open ${cameraSide === 'left' ? 'book-camera-left' : 'book-camera-right'}`
+        } ${
+          resetAnimState === 'burning'
+            ? 'book-burning-vanish pointer-events-none'
+            : resetAnimState === 'rebirth'
+              ? 'book-rebirth-enter'
+              : ''
         }`}
       >
         {/* LEFT desk contact AO + soft diagonal walnut-table penumbra (reveals smoothly with left board) */}
@@ -1395,10 +1530,24 @@ export function InteractiveBook({
           />
         </div>
 
-        {/* RIGHT backing leather board & rounded stack */}
+        {/* Dedicated outer shadow layers positioned BEHIND side bookmark tabs (z-[8]) */}
         <div
           aria-hidden="true"
-          className={`book-open-only book-board-right-pad pointer-events-none absolute inset-y-0 left-1/2 z-10 w-1/2 rounded-r-[22px] bg-[#1a2436] p-3 pl-0 transition-opacity duration-200 book-desk-shadow-open ${
+          className={`book-open-only pointer-events-none absolute inset-y-0 left-1/2 z-[4] w-1/2 rounded-r-[22px] book-desk-shadow-open transition-opacity duration-200 ${
+            phase === 'closed' ? 'opacity-0' : 'opacity-100'
+          }`}
+        />
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-y-0 left-1/2 z-[4] w-1/2 rounded-l-[10px] rounded-r-[20px] book-desk-outer-shadow-closed transition-opacity duration-200 ${
+            phase === 'closed' ? 'opacity-100' : 'opacity-0'
+          }`}
+        />
+
+        {/* RIGHT backing leather board & rounded stack (outer shadow rendered at z-[4] behind side tabs) */}
+        <div
+          aria-hidden="true"
+          className={`book-open-only book-board-right-pad pointer-events-none absolute inset-y-0 left-1/2 z-10 w-1/2 rounded-r-[22px] bg-[#1a2436] p-3 pl-0 transition-opacity duration-200 book-board-bevel-open ${
             phase === 'closed' ? 'opacity-0' : 'opacity-100'
           }`}
         >
@@ -1438,6 +1587,7 @@ export function InteractiveBook({
 
         {/* Inner two-page curved cotton spread */}
         <div
+          ref={spreadInsetRef}
           inert={isClosedVisual}
           aria-hidden={isClosedVisual || undefined}
           className={`book-open-only book-spread-inset absolute inset-3 z-20 overflow-clip rounded-[12px] ${spreadClipClass}`}
@@ -1523,7 +1673,7 @@ export function InteractiveBook({
         {/* Always-present 5 right-edge silk bookmark tabs ("翻开" when closed, "合上" when open) */}
         <nav
           aria-label="书页书签"
-          className={`book-tabs-nav absolute z-50 flex flex-col gap-2 transition-[right] duration-300 [@media(max-height:540px)]:gap-1.5 ${
+          className={`book-tabs-nav absolute z-[8] flex flex-col gap-2 transition-[right] duration-300 [@media(max-height:540px)]:gap-1.5 ${
             isClosedVisual
               ? '-right-[60px] [@media(max-height:540px)]:-right-[56px]'
               : '-right-[52px] [@media(max-height:540px)]:-right-[48px]'
@@ -1565,12 +1715,12 @@ export function InteractiveBook({
           className={`book-front-cover-leaf absolute inset-y-0 left-1/2 w-1/2 ${coverStateClass}`}
         >
           <div
-            className={`book-cover-face book-desk-shadow-closed absolute inset-0 rounded-l-[10px] rounded-r-[20px] ${coverOuterClass}`}
+            className={`book-cover-face book-cover-bevel-closed absolute inset-0 rounded-l-[10px] rounded-r-[20px] ${coverOuterClass}`}
           >
             <div
               aria-hidden="true"
               className={`closed-page-edge pointer-events-none absolute top-[10px] -right-[8px] bottom-[10px] w-[9px] rounded-r-[10px] transition-opacity duration-200 ${
-                phase === 'closed' ? 'opacity-95' : 'opacity-0'
+                phase === 'closed' ? 'opacity-100' : 'opacity-0'
               }`}
             />
             <CoverFaceContent
@@ -1691,6 +1841,34 @@ export function InteractiveBook({
               })}
             </div>
           ) : null}
+        </div>
+      ) : null}
+
+      {/* Full-book burning simulation rendered outside book-assembly so flames & smoke stay bright as the book vanishes */}
+      {fullBookBurn && resetAnimState === 'burning' ? (
+        <div
+          aria-hidden="true"
+          style={{
+            left: `${fullBookBurn.rect.left}px`,
+            top: `${fullBookBurn.rect.top}px`,
+            width: `${fullBookBurn.rect.width}px`,
+            height: `${fullBookBurn.rect.height}px`,
+          }}
+          className="pointer-events-none absolute z-50"
+        >
+          <BurningPageOverlay
+            key={`full-book-burn-${fullBookBurn.key}`}
+            snapshot={fullBookBurn.snapshot}
+            roundedClassName="rounded-[12px]"
+            seed={fullBookBurn.seed}
+            originX={0.5}
+            originY={0.94}
+            durationMs={2850}
+            onComplete={() => {
+              setFullBookBurn(null);
+              onResetBurnFinishedRef.current?.();
+            }}
+          />
         </div>
       ) : null}
     </div>

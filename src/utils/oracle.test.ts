@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CHAPTERS, ORACLE_ANSWERS } from '../data/answers';
+import type { ReadingRecord } from '../types/oracle';
 import {
   MAX_QUESTION_LENGTH,
   buildShareText,
@@ -266,4 +267,75 @@ test('getSameQuestionSeries returns chronologically sorted matches and buildTime
   assert.doesNotMatch(noNoteSingle, /注：当时还有些犹豫/);
   const withNoteSingle = buildShareText(rEarly, { showNote: true });
   assert.match(withNoteSingle, /注：当时还有些犹豫/);
+});
+
+test('getSameQuestionSeries keeps resolved threads independent from new asks and later resolved threads', async () => {
+  const { getQuestionThreadKey, getSameQuestionSeries } = await import('./oracle');
+  const q = '我应该主动迈出第一步吗？';
+  const r1: ReadingRecord = {
+    ...createReadingRecord(ORACLE_ANSWERS[1], q, false, new Date(2026, 6, 1, 9, 0).getTime()),
+    resolved: true,
+    resolvedAt: new Date(2026, 6, 2, 10, 0).getTime(),
+    resolvedGroupId: 'res-group-1',
+  };
+  const r2: ReadingRecord = {
+    ...createReadingRecord(ORACLE_ANSWERS[2], q, false, new Date(2026, 6, 2, 9, 0).getTime()),
+    resolved: true,
+    resolvedAt: new Date(2026, 6, 2, 10, 0).getTime(),
+    resolvedGroupId: 'res-group-1',
+  };
+  const r3Open = createReadingRecord(ORACLE_ANSWERS[3], q, false, new Date(2026, 6, 5, 9, 0).getTime());
+  const r4Resolved2: ReadingRecord = {
+    ...createReadingRecord(ORACLE_ANSWERS[4], q, false, new Date(2026, 6, 8, 9, 0).getTime()),
+    resolved: true,
+    resolvedAt: new Date(2026, 6, 9, 10, 0).getTime(),
+    resolvedGroupId: 'res-group-2',
+  };
+  const all = [r4Resolved2, r3Open, r2, r1];
+
+  assert.notEqual(getQuestionThreadKey(r1), getQuestionThreadKey(r3Open));
+  assert.notEqual(getQuestionThreadKey(r1), getQuestionThreadKey(r4Resolved2));
+  assert.deepEqual(
+    getSameQuestionSeries(all, r1).map((r) => r.id),
+    [r1.id, r2.id],
+  );
+  assert.deepEqual(
+    getSameQuestionSeries(all, r3Open).map((r) => r.id),
+    [r3Open.id],
+  );
+  assert.deepEqual(
+    getSameQuestionSeries(all, r4Resolved2).map((r) => r.id),
+    [r4Resolved2.id],
+  );
+});
+
+test('buildShareText and buildTimelineShareText honor showStatus option for bookmark and resolved state', async () => {
+  const { buildTimelineShareText } = await import('./oracle');
+  const resolvedAt = new Date(2026, 7, 2, 10, 0).getTime();
+  const rec: ReadingRecord = {
+    ...createReadingRecord(ORACLE_ANSWERS[4], '该去海边吗？', false, new Date(2026, 7, 1, 9, 0).getTime()),
+    isFavorite: true,
+    resolved: true,
+    resolvedAt,
+  };
+
+  const withoutStatus = buildShareText(rec, { showStatus: false });
+  assert.doesNotMatch(withoutStatus, /书签/);
+  assert.doesNotMatch(withoutStatus, /已解决/);
+
+  const withStatus = buildShareText(rec, { showStatus: true });
+  assert.match(withStatus, /已加书签/);
+  assert.match(withStatus, /已解决/);
+
+  const withStatusNoTime = buildShareText(rec, { showStatus: true, hideTime: true });
+  assert.match(withStatusNoTime, /已解决/);
+  assert.doesNotMatch(withStatusNoTime, /丙午年/);
+
+  const timelineWithoutStatus = buildTimelineShareText([rec], { showStatus: false });
+  assert.doesNotMatch(timelineWithoutStatus, /书签/);
+  assert.doesNotMatch(timelineWithoutStatus, /已解决/);
+
+  const timelineWithStatus = buildTimelineShareText([rec], { showStatus: true });
+  assert.match(timelineWithStatus, /书签/);
+  assert.match(timelineWithStatus, /已解决/);
 });

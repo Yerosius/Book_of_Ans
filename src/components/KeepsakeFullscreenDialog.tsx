@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  BookmarkCheck,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -44,6 +45,8 @@ interface KeepsakeFullscreenDialogProps {
   onToggleTime: () => void;
   showNote: boolean;
   onToggleNote: () => void;
+  showStatus: boolean;
+  onToggleStatus: () => void;
   seriesCount?: number;
   activeSeriesIndex?: number;
   onChangeSeriesIndex?: (index: number) => void;
@@ -77,6 +80,8 @@ export function KeepsakeFullscreenDialog({
   onToggleTime,
   showNote,
   onToggleNote,
+  showStatus,
+  onToggleStatus,
   seriesCount = 0,
   activeSeriesIndex = 0,
   onChangeSeriesIndex,
@@ -190,6 +195,17 @@ export function KeepsakeFullscreenDialog({
       if (rect.width <= 0 || rect.height <= 0) return;
       const nx = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
       const ny = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+      if (isCompactTimeline && zoomRef.current <= MIN_PREVIEW_ZOOM + 0.001) {
+        const stage = stageRef.current;
+        const canvas = previewCanvasRef.current;
+        if (stage && canvas) {
+          const targetY = canvas.offsetTop + ny * canvas.offsetHeight - stage.clientHeight / 2;
+          const maxScroll = Math.max(0, stage.scrollHeight - stage.clientHeight);
+          stage.scrollTop = Math.max(0, Math.min(maxScroll, targetY));
+          setViewportTick((prev) => prev + 1);
+        }
+        return;
+      }
       const { viewportW, viewportH, baseW, baseH } = getGeometry();
       const scaledW = baseW * zoomRef.current;
       const scaledH = baseH * zoomRef.current;
@@ -201,7 +217,7 @@ export function KeepsakeFullscreenDialog({
       panRef.current = clamped;
       setPan(clamped);
     },
-    [getGeometry],
+    [getGeometry, isCompactTimeline],
   );
 
   // Reset zoom/pan and popover state only when opening/closing the dialog
@@ -252,10 +268,12 @@ export function KeepsakeFullscreenDialog({
     }
   }, [isOpen, hasSnapshot, canvasAspect, getGeometry]);
 
-  // Keep bird's-eye minimap canvas synchronized whenever zoomed or live edits re-render
+  // Always show bird's-eye minimap for long images (regardless of zoom) and for any image zoomed > 100%
   const isZoomed = zoom > MIN_PREVIEW_ZOOM + 0.001;
+  const showMinimap = hasSnapshot && (isCompactTimeline || isZoomed);
+
   useEffect(() => {
-    if (!isOpen || !isZoomed || !hasSnapshot) return;
+    if (!isOpen || !showMinimap) return;
     const source = previewCanvasRef.current;
     const mini = minimapCanvasRef.current;
     if (!source || !mini || source.width === 0 || source.height === 0) return;
@@ -275,7 +293,22 @@ export function KeepsakeFullscreenDialog({
     if (!ctx) return;
     ctx.clearRect(0, 0, mini.width, mini.height);
     ctx.drawImage(source, 0, 0, mini.width, mini.height);
-  }, [isOpen, isZoomed, hasSnapshot, isCompactTimeline, renderTick, canvasAspect]);
+  }, [isOpen, showMinimap, isCompactTimeline, renderTick, canvasAspect]);
+
+  // Keep minimap viewport indicator synchronized while scrolling long images at 100%
+  useEffect(() => {
+    if (!isOpen || !isCompactTimeline) return;
+    const stage = stageRef.current;
+    if (!stage) return;
+    const onScroll = () => setViewportTick((prev) => prev + 1);
+    stage.addEventListener('scroll', onScroll, { passive: true });
+    // Refresh once layout settles after opening or snapshot resize
+    const rafId = window.requestAnimationFrame(() => setViewportTick((prev) => prev + 1));
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      stage.removeEventListener('scroll', onScroll);
+    };
+  }, [isOpen, isCompactTimeline, hasSnapshot, renderTick, isZoomed]);
 
   // Open/close native modal dialog above parent KeepsakeDialog in the browser top layer
   useEffect(() => {
@@ -521,26 +554,45 @@ export function KeepsakeFullscreenDialog({
   }
 
   let viewportRect: ViewportRect = { left: 0, top: 0, width: 1, height: 1 };
-  if (isZoomed && hasSnapshot) {
-    // Reading viewportTick ensures recalculation on resize/snapshot
+  if (showMinimap) {
+    // Reading viewportTick ensures recalculation on scroll/resize/snapshot
     void viewportTick;
-    const { viewportW, viewportH, baseW, baseH } = getGeometry();
-    const scaledW = Math.max(1, baseW * zoom);
-    const scaledH = Math.max(1, baseH * zoom);
-    const rawLeft = (scaledW / 2 - viewportW / 2 - pan.x) / scaledW;
-    const rawRight = (scaledW / 2 + viewportW / 2 - pan.x) / scaledW;
-    const rawTop = (scaledH / 2 - viewportH / 2 - pan.y) / scaledH;
-    const rawBottom = (scaledH / 2 + viewportH / 2 - pan.y) / scaledH;
-    const clampedLeft = Math.max(0, Math.min(1, rawLeft));
-    const clampedRight = Math.max(0, Math.min(1, rawRight));
-    const clampedTop = Math.max(0, Math.min(1, rawTop));
-    const clampedBottom = Math.max(0, Math.min(1, rawBottom));
-    viewportRect = {
-      left: clampedLeft,
-      top: clampedTop,
-      width: Math.max(0.06, clampedRight - clampedLeft),
-      height: Math.max(0.06, clampedBottom - clampedTop),
-    };
+    if (!isZoomed && isCompactTimeline) {
+      const stage = stageRef.current;
+      const canvas = previewCanvasRef.current;
+      if (stage && canvas) {
+        const stageRect = stage.getBoundingClientRect();
+        const canvasRect = canvas.getBoundingClientRect();
+        if (canvasRect.height > 0) {
+          const clampedTop = Math.max(0, Math.min(1, (stageRect.top - canvasRect.top) / canvasRect.height));
+          const clampedBottom = Math.max(0, Math.min(1, (stageRect.bottom - canvasRect.top) / canvasRect.height));
+          viewportRect = {
+            left: 0,
+            top: clampedTop,
+            width: 1,
+            height: Math.max(0.06, Math.min(1, clampedBottom - clampedTop)),
+          };
+        }
+      }
+    } else {
+      const { viewportW, viewportH, baseW, baseH } = getGeometry();
+      const scaledW = Math.max(1, baseW * zoom);
+      const scaledH = Math.max(1, baseH * zoom);
+      const rawLeft = (scaledW / 2 - viewportW / 2 - pan.x) / scaledW;
+      const rawRight = (scaledW / 2 + viewportW / 2 - pan.x) / scaledW;
+      const rawTop = (scaledH / 2 - viewportH / 2 - pan.y) / scaledH;
+      const rawBottom = (scaledH / 2 + viewportH / 2 - pan.y) / scaledH;
+      const clampedLeft = Math.max(0, Math.min(1, rawLeft));
+      const clampedRight = Math.max(0, Math.min(1, rawRight));
+      const clampedTop = Math.max(0, Math.min(1, rawTop));
+      const clampedBottom = Math.max(0, Math.min(1, rawBottom));
+      viewportRect = {
+        left: clampedLeft,
+        top: clampedTop,
+        width: Math.max(0.06, clampedRight - clampedLeft),
+        height: Math.max(0.06, clampedBottom - clampedTop),
+      };
+    }
   }
 
   const effectiveModeLabel =
@@ -585,8 +637,8 @@ export function KeepsakeFullscreenDialog({
         </button>
       </div>
 
-      {/* Auto-shown interactive bird's-eye minimap when zoomed > 100% */}
-      {isZoomed && hasSnapshot ? (
+      {/* Bird's-eye minimap: always shown for long images at any zoom, and for regular cards when zoomed > 100% */}
+      {showMinimap ? (
         <div
           ref={minimapBoxRef}
           role="region"
@@ -729,7 +781,7 @@ export function KeepsakeFullscreenDialog({
             <div
               role="group"
               aria-label="导出内容选项"
-              className={`mt-3 grid gap-1.5 ${isCompactTimeline ? 'grid-cols-3' : 'grid-cols-4'}`}
+              className={`mt-3 grid gap-1 sm:gap-1.5 ${isCompactTimeline ? 'grid-cols-4' : 'grid-cols-5'}`}
             >
               {!isCompactTimeline ? (
                 <button
@@ -739,13 +791,13 @@ export function KeepsakeFullscreenDialog({
                   aria-label="包含二维码"
                   data-testid="fs-qr-toggle"
                   onClick={onToggleQr}
-                  className={`inline-flex h-8 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-xl border px-1.5 text-[11px] tracking-wider transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d7b982] ${
+                  className={`inline-flex h-8 cursor-pointer items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border px-1 text-[10.5px] tracking-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d7b982] sm:gap-1 sm:px-1.5 sm:text-[11px] sm:tracking-wider ${
                     showQr
                       ? 'border-[#d7b982]/60 bg-[#d7b982]/24 font-medium text-[#f5e3be]'
                       : 'border-white/14 bg-white/5 text-[#aeb6c4] hover:bg-white/10 hover:text-white'
                   }`}
                 >
-                  <QrCode className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <QrCode className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
                   <span>二维码</span>
                 </button>
               ) : null}
@@ -757,13 +809,13 @@ export function KeepsakeFullscreenDialog({
                 aria-label="包含提问"
                 data-testid="fs-show-question-toggle"
                 onClick={onToggleQuestion}
-                className={`inline-flex h-8 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-xl border px-1.5 text-[11px] tracking-wider transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d7b982] ${
+                className={`inline-flex h-8 cursor-pointer items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border px-1 text-[10.5px] tracking-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d7b982] sm:gap-1 sm:px-1.5 sm:text-[11px] sm:tracking-wider ${
                   !hideQuestion
                     ? 'border-[#d7b982]/60 bg-[#d7b982]/24 font-medium text-[#f5e3be]'
                     : 'border-white/14 bg-white/5 text-[#aeb6c4] hover:bg-white/10 hover:text-white'
                 }`}
               >
-                <HelpCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <HelpCircle className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
                 <span>提问</span>
               </button>
 
@@ -774,13 +826,13 @@ export function KeepsakeFullscreenDialog({
                 aria-label="包含时间"
                 data-testid="fs-show-time-toggle"
                 onClick={onToggleTime}
-                className={`inline-flex h-8 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-xl border px-1.5 text-[11px] tracking-wider transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d7b982] ${
+                className={`inline-flex h-8 cursor-pointer items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border px-1 text-[10.5px] tracking-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d7b982] sm:gap-1 sm:px-1.5 sm:text-[11px] sm:tracking-wider ${
                   !hideTime
                     ? 'border-[#d7b982]/60 bg-[#d7b982]/24 font-medium text-[#f5e3be]'
                     : 'border-white/14 bg-white/5 text-[#aeb6c4] hover:bg-white/10 hover:text-white'
                 }`}
               >
-                <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <Clock className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
                 <span>时间</span>
               </button>
 
@@ -791,14 +843,32 @@ export function KeepsakeFullscreenDialog({
                 aria-label="包含批注"
                 data-testid="fs-show-note-toggle"
                 onClick={onToggleNote}
-                className={`inline-flex h-8 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-xl border px-1.5 text-[11px] tracking-wider transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d7b982] ${
+                className={`inline-flex h-8 cursor-pointer items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border px-1 text-[10.5px] tracking-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d7b982] sm:gap-1 sm:px-1.5 sm:text-[11px] sm:tracking-wider ${
                   showNote
                     ? 'border-[#d7b982]/60 bg-[#d7b982]/24 font-medium text-[#f5e3be]'
                     : 'border-white/14 bg-white/5 text-[#aeb6c4] hover:bg-white/10 hover:text-white'
                 }`}
               >
-                <PenLine className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <PenLine className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
                 <span>批注</span>
+              </button>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={showStatus}
+                aria-label="包含书签与解决状态"
+                data-testid="fs-show-status-toggle"
+                data-tooltip="书签与解决状态"
+                onClick={onToggleStatus}
+                className={`inline-flex h-8 cursor-pointer items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border px-1 text-[10.5px] tracking-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d7b982] sm:gap-1 sm:px-1.5 sm:text-[11px] sm:tracking-wider ${
+                  showStatus
+                    ? 'border-[#d7b982]/60 bg-[#d7b982]/24 font-medium text-[#f5e3be]'
+                    : 'border-white/14 bg-white/5 text-[#aeb6c4] hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                <BookmarkCheck className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+                <span>状态</span>
               </button>
             </div>
           </div>

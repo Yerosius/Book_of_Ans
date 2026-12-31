@@ -3,6 +3,7 @@ import {
   Check,
   ChevronDown,
   Download,
+  Flame,
   Monitor,
   Moon,
   Music,
@@ -45,6 +46,7 @@ interface BookAboutSpreadProps {
   bookmarkCount?: number;
   onExportBackup?: (scope: BackupScope) => { ok: boolean; message: string };
   onImportBackup?: (file: File, scope: BackupScope) => Promise<{ ok: boolean; message: string }>;
+  onRequestResetAll?: () => void;
 }
 
 const THEME_OPTIONS: Array<{ id: ThemePreference; label: string; Icon: typeof Monitor }> = [
@@ -76,6 +78,7 @@ export function BookAboutSpread({
   bookmarkCount = 0,
   onExportBackup,
   onImportBackup,
+  onRequestResetAll,
 }: BookAboutSpreadProps) {
   const [leftTab, setLeftTab] = useState<'colophon' | 'catalog'>('colophon');
   const [openMenu, setOpenMenu] = useState<OpenThemeMenu>(null);
@@ -685,6 +688,23 @@ export function BookAboutSpread({
                   {backupStatus.message}
                 </p>
               ) : null}
+            </div>
+          ) : null}
+
+          {onRequestResetAll ? (
+            <div className="space-y-2 border-t border-[#231d17]/10 pt-4 dark:border-[#d7b982]/14 [@media(max-height:540px)]:space-y-1.5 [@media(max-height:540px)]:pt-2.5">
+              <p className="text-sm font-medium text-[#231d17] dark:text-[#f2ede2] [@media(max-height:540px)]:text-xs">
+                重置此書
+              </p>
+              <button
+                type="button"
+                data-testid="factory-reset-open-btn"
+                onClick={onRequestResetAll}
+                className="flex min-h-[38px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#9d3a36]/32 bg-[#9d3a36]/[0.05] px-3 py-1.5 text-xs font-medium text-[#8b2f2a] transition-colors hover:border-[#9d3a36]/55 hover:bg-[#9d3a36]/12 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9d3a36] dark:border-[#d2655d]/35 dark:bg-[#d2655d]/[0.08] dark:text-[#f3afa5] dark:hover:border-[#e08176]/60 dark:hover:bg-[#d2655d]/16 dark:focus-visible:ring-[#e08176] [@media(max-height:540px)]:min-h-[30px] [@media(max-height:540px)]:py-1 [@media(max-height:540px)]:text-[11px]"
+              >
+                <Flame className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>一键清除所有内容</span>
+              </button>
             </div>
           ) : null}
 

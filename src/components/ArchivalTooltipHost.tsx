@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Check } from 'lucide-react';
 
 interface TooltipState {
   text: string;
+  tone: 'default' | 'success';
   target: HTMLElement;
   trigger: 'hover' | 'focus' | 'touch';
 }
@@ -20,6 +22,10 @@ const ARROW_EDGE_PAD = 12;
 function resolveTooltipText(el: HTMLElement): string | null {
   const explicit = el.getAttribute('data-tooltip')?.trim();
   return explicit || null;
+}
+
+function resolveTooltipTone(el: HTMLElement): TooltipState['tone'] {
+  return el.getAttribute('data-tooltip-tone') === 'success' ? 'success' : 'default';
 }
 
 function findTooltipTarget(node: EventTarget | null): HTMLElement | null {
@@ -59,6 +65,8 @@ export function ArchivalTooltipHost() {
   const hideTimerRef = useRef<number | null>(null);
   const touchOriginRef = useRef<{ x: number; y: number; target: HTMLElement } | null>(null);
   const activeTargetRef = useRef<HTMLElement | null>(null);
+  const hoveredTargetRef = useRef<HTMLElement | null>(null);
+  const observerRef = useRef<MutationObserver | null>(null);
 
   const clearTimers = useCallback(() => {
     if (openTimerRef.current !== null) {
@@ -81,18 +89,45 @@ export function ArchivalTooltipHost() {
     (el: HTMLElement, trigger: TooltipState['trigger']) => {
       const text = resolveTooltipText(el);
       if (!text) return;
+      const tone = resolveTooltipTone(el);
       clearTimers();
       activeTargetRef.current = el;
-      setTooltip({ text, target: el, trigger });
+      setTooltip({ text, tone, target: el, trigger });
     },
     [clearTimers],
   );
 
   useEffect(() => {
+    const observeHoveredTarget = (el: HTMLElement | null) => {
+      hoveredTargetRef.current = el;
+      observerRef.current?.disconnect();
+      if (!el) return;
+      if (!observerRef.current) {
+        observerRef.current = new MutationObserver(() => {
+          const target = hoveredTargetRef.current;
+          if (!target || !target.isConnected) return;
+          const nextText = resolveTooltipText(target);
+          if (!nextText) {
+            hideTooltip();
+            return;
+          }
+          const nextTone = resolveTooltipTone(target);
+          if (activeTargetRef.current === target || nextTone === 'success') {
+            showForElement(target, 'hover');
+          }
+        });
+      }
+      observerRef.current.observe(el, {
+        attributes: true,
+        attributeFilter: ['data-tooltip', 'data-tooltip-tone'],
+      });
+    };
+
     const onPointerOver = (event: PointerEvent) => {
       if (event.pointerType === 'touch') return;
       const el = findTooltipTarget(event.target);
       if (!el) return;
+      observeHoveredTarget(el);
       if (activeTargetRef.current === el) return;
       clearTimers();
       openTimerRef.current = window.setTimeout(() => {
@@ -112,11 +147,16 @@ export function ArchivalTooltipHost() {
       if (current && event.relatedTarget instanceof Node && current.contains(event.relatedTarget)) {
         return;
       }
+      observeHoveredTarget(null);
       hideTooltip();
     };
 
     const onPointerDown = (event: PointerEvent) => {
       if (event.pointerType !== 'touch') {
+        const el = findTooltipTarget(event.target);
+        if (el) {
+          observeHoveredTarget(el);
+        }
         hideTooltip();
         return;
       }
@@ -206,6 +246,8 @@ export function ArchivalTooltipHost() {
 
     return () => {
       clearTimers();
+      observerRef.current?.disconnect();
+      hoveredTargetRef.current = null;
       document.removeEventListener('pointerover', onPointerOver, true);
       document.removeEventListener('pointerout', onPointerOut, true);
       document.removeEventListener('pointerdown', onPointerDown, true);
@@ -290,6 +332,7 @@ export function ArchivalTooltipHost() {
       role="tooltip"
       data-testid="archival-tooltip"
       data-placement={coords.placement}
+      data-tone={tooltip?.tone ?? 'default'}
       data-visible={tooltip ? 'true' : 'false'}
       aria-hidden={!tooltip}
       style={
@@ -300,9 +343,15 @@ export function ArchivalTooltipHost() {
           '--tooltip-arrow-x': `${coords.arrowX}px`,
         } as React.CSSProperties
       }
-      className="archival-tooltip pointer-events-none fixed z-[100] max-w-[min(180px,calc(100vw-20px))] whitespace-nowrap rounded-lg border px-2.5 py-1 text-center text-[11px] font-medium leading-tight tracking-[0.08em]"
+      className="archival-tooltip pointer-events-none fixed z-[100] inline-flex max-w-[min(180px,calc(100vw-20px))] items-center justify-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1 text-center text-[11px] font-medium leading-tight tracking-[0.08em]"
     >
-      {tooltip?.text ?? ''}
+      {tooltip?.tone === 'success' ? (
+        <Check
+          className="h-3 w-3 shrink-0 stroke-[2.7] text-[#2f7a44] dark:text-[#78be8a]"
+          aria-hidden="true"
+        />
+      ) : null}
+      <span>{tooltip?.text ?? ''}</span>
     </div>
   );
 }

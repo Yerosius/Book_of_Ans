@@ -599,6 +599,47 @@ function drawPlatformColophon(
   ctx.restore();
 }
 
+function drawBookmarkRibbonGlyph(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  height: number,
+  isLight: boolean,
+): void {
+  const w = height * 0.72;
+  ctx.save();
+  ctx.fillStyle = isLight ? '#9d3a36' : '#d2655d';
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x + w, y);
+  ctx.lineTo(x + w, y + height);
+  ctx.lineTo(x + w / 2, y + height * 0.74);
+  ctx.lineTo(x, y + height);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawResolvedCheckGlyph(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  isLight: boolean,
+): void {
+  ctx.save();
+  ctx.strokeStyle = isLight ? '#2f6d40' : '#82c992';
+  ctx.lineWidth = Math.max(1.8, size * 0.16);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x + size * 0.14, y + size * 0.54);
+  ctx.lineTo(x + size * 0.42, y + size * 0.8);
+  ctx.lineTo(x + size * 0.88, y + size * 0.24);
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawArchivalCardShell(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -654,6 +695,7 @@ export function renderSingleKeepsakeCardToCanvas(
     hideQuestion: boolean;
     hideTime: boolean;
     showNote?: boolean;
+    showStatus?: boolean;
     loadedPlateImg: HTMLImageElement | null;
     plateAsset: BookPlateAsset | null;
     shareBaseHref?: string;
@@ -667,6 +709,7 @@ export function renderSingleKeepsakeCardToCanvas(
     hideQuestion,
     hideTime,
     showNote = false,
+    showStatus = true,
     loadedPlateImg,
     plateAsset,
     shareBaseHref,
@@ -717,7 +760,9 @@ export function renderSingleKeepsakeCardToCanvas(
   const answerSpan = (aLines.length - 1) * 68;
   const answerToBottomRule = 46;
   const bottomRuleToOmen = 40;
+  const showResolvedLine = Boolean(showStatus && record.resolved);
   const omenToDate = !hideTime ? 30 : 0;
+  const toResolvedLine = showResolvedLine ? 26 : 0;
 
   const totalStackH =
     qLabelHeight +
@@ -727,7 +772,8 @@ export function renderSingleKeepsakeCardToCanvas(
     answerSpan +
     answerToBottomRule +
     bottomRuleToOmen +
-    omenToDate;
+    omenToDate +
+    toResolvedLine;
 
   const stackTopY = Math.round(stageCenterY - totalStackH / 2);
   const qLabelY = stackTopY + 12;
@@ -738,6 +784,7 @@ export function renderSingleKeepsakeCardToCanvas(
   const bottomRuleY = aStartY + answerSpan + answerToBottomRule;
   const omenY = bottomRuleY + bottomRuleToOmen;
   const dateY = omenY + omenToDate;
+  const resolvedY = dateY + toResolvedLine;
 
   const rawAstrolabeY = Math.round((topRuleY + bottomRuleY) / 2);
   const astrolabeCenterY = Math.max(336, Math.min(506, rawAstrolabeY));
@@ -779,7 +826,16 @@ export function renderSingleKeepsakeCardToCanvas(
   ctx.fillStyle = theme.titleInk;
   ctx.textAlign = 'right';
   ctx.font = '500 15px "Noto Sans SC", system-ui, sans-serif';
-  ctx.fillText(formatRecordPageLabel(record), width - 84, 102);
+  let pageLabelRightX = width - 84;
+  if (showStatus && record.resolved) {
+    drawResolvedCheckGlyph(ctx, pageLabelRightX - 13, 90, 13, theme.isLight);
+    pageLabelRightX -= 20;
+  }
+  if (showStatus && record.isFavorite) {
+    drawBookmarkRibbonGlyph(ctx, pageLabelRightX - 9.5, 90, 13, theme.isLight);
+    pageLabelRightX -= 17;
+  }
+  ctx.fillText(formatRecordPageLabel(record), pageLabelRightX, 102);
 
   ctx.save();
   ctx.strokeStyle = theme.frame;
@@ -832,6 +888,25 @@ export function renderSingleKeepsakeCardToCanvas(
     ctx.fillStyle = theme.dateInk;
     ctx.font = '400 12.5px "Noto Sans SC", system-ui, sans-serif';
     ctx.fillText(formatChineseDate(record.createdAt), width / 2, dateY);
+  }
+
+  if (showResolvedLine) {
+    const resolvedLabel =
+      !hideTime && record.resolvedAt
+        ? `已解决 · ${formatChineseDate(record.resolvedAt)}`
+        : '已解决';
+    ctx.save();
+    ctx.font = '400 12px "Noto Sans SC", system-ui, sans-serif';
+    ctx.fillStyle = theme.isLight ? '#2f6d40' : '#82c992';
+    ctx.textAlign = 'left';
+    const textW = ctx.measureText(resolvedLabel).width;
+    const iconSize = 11.5;
+    const iconGap = 5;
+    const groupW = iconSize + iconGap + textW;
+    const startX = width / 2 - groupW / 2;
+    drawResolvedCheckGlyph(ctx, startX, resolvedY - 10, iconSize, theme.isLight);
+    ctx.fillText(resolvedLabel, startX + iconSize + iconGap, resolvedY);
+    ctx.restore();
   }
 
   ctx.save();
@@ -992,6 +1067,7 @@ export function renderTimelineCardToCanvas(
     hideQuestion: boolean;
     hideTime: boolean;
     showNote?: boolean;
+    showStatus?: boolean;
     shareBaseHref?: string;
   },
 ): void {
@@ -1001,6 +1077,7 @@ export function renderTimelineCardToCanvas(
     hideQuestion,
     hideTime,
     showNote = false,
+    showStatus = true,
   } = params;
   if (series.length === 0) return;
   const ctx = canvas.getContext('2d');
@@ -1013,7 +1090,7 @@ export function renderTimelineCardToCanvas(
     return key !== firstKey;
   });
   const questionText = mixedQuestions || first.isSilentQuestion ? '' : first.question.trim();
-  const isResolved = !mixedQuestions && series.some((item) => item.resolved);
+  const isResolved = showStatus && !mixedQuestions && series.some((item) => item.resolved);
 
   const layout = computeTimelineLayout({
     question: questionText,
@@ -1046,11 +1123,11 @@ export function renderTimelineCardToCanvas(
 
   drawArchivalCardShell(ctx, width, height, theme);
 
-  // Subtle centered astrolabe watermark behind the chronicle stage so entries stay crisp
+  // Subtle centered astrolabe watermark always locked to exact horizontal & vertical center
   drawHistoryStyleAstrolabeBackdrop(
     ctx,
     width / 2,
-    Math.min(480, Math.round((headerBottomY + footerTopY) * 0.45)),
+    Math.round(height / 2),
     340,
     getGanzhiDateInfo(series[series.length - 1].createdAt),
     {
@@ -1076,7 +1153,20 @@ export function renderTimelineCardToCanvas(
   const countText = mixedQuestions
     ? `共 ${toChineseUppercaseNumber(series.length)} 则`
     : `共 ${toChineseUppercaseNumber(series.length)} 次回响`;
-  ctx.fillText(isResolved ? `已解决 · ${countText}` : countText, width - 84, 102);
+  if (isResolved) {
+    ctx.fillStyle = theme.titleInk;
+    ctx.fillText(countText, width - 84, 102);
+    const countW = ctx.measureText(countText).width;
+    const prefix = '已解决 · ';
+    const prefixX = width - 84 - countW;
+    ctx.fillStyle = theme.isLight ? '#2f6d40' : '#82c992';
+    ctx.fillText(prefix, prefixX, 102);
+    const prefixW = ctx.measureText(prefix).width;
+    drawResolvedCheckGlyph(ctx, prefixX - prefixW - 16, 90, 12.5, theme.isLight);
+  } else {
+    ctx.fillStyle = theme.titleInk;
+    ctx.fillText(countText, width - 84, 102);
+  }
 
   ctx.save();
   ctx.strokeStyle = theme.frame;
@@ -1157,6 +1247,17 @@ export function renderTimelineCardToCanvas(
     ctx.fillStyle = theme.metaInk;
     ctx.font = '400 13px "Noto Sans SC", system-ui, sans-serif';
     ctx.fillText(metaText, contentX, yTop + 14);
+
+    if (showStatus) {
+      let badgeRightX = width - 84;
+      if (record.resolved) {
+        drawResolvedCheckGlyph(ctx, badgeRightX - 12, yTop + 3, 12, theme.isLight);
+        badgeRightX -= 18;
+      }
+      if (record.isFavorite) {
+        drawBookmarkRibbonGlyph(ctx, badgeRightX - 8.5, yTop + 3, 11.5, theme.isLight);
+      }
+    }
 
     // Optional per-entry question line when multi-selecting mixed questions
     let answerBaseY = yTop + 44;

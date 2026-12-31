@@ -40,6 +40,8 @@ export interface ReadingRecord {
   createdAt: number;
   isFavorite: boolean;
   resolved?: boolean;
+  resolvedAt?: number;
+  resolvedGroupId?: string;
   plateIndex?: number;
 }
 

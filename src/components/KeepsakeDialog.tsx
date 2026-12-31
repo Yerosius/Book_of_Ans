@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookmarkCheck,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -32,6 +33,7 @@ const KEEPSAKE_QR_PREF_KEY = 'book_of_answers_keepsake_qr_v1';
 const KEEPSAKE_HIDE_QUESTION_PREF_KEY = 'book_of_answers_keepsake_hide_question_v1';
 const KEEPSAKE_HIDE_TIME_PREF_KEY = 'book_of_answers_keepsake_hide_time_v1';
 const KEEPSAKE_SHOW_NOTE_PREF_KEY = 'book_of_answers_keepsake_show_note_v1';
+const KEEPSAKE_SHOW_STATUS_PREF_KEY = 'book_of_answers_keepsake_show_status_v1';
 
 type TimelineShareTab = 'compact' | 'individual';
 
@@ -105,6 +107,15 @@ export function KeepsakeDialog({
       return window.localStorage.getItem(KEEPSAKE_SHOW_NOTE_PREF_KEY) === 'true';
     } catch {
       return false;
+    }
+  });
+  const [showStatus, setShowStatus] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      const saved = window.localStorage.getItem(KEEPSAKE_SHOW_STATUS_PREF_KEY);
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
     }
   });
   const [fontsReadyTick, setFontsReadyTick] = useState(0);
@@ -181,6 +192,14 @@ export function KeepsakeDialog({
     }
   }, [showNote]);
 
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(KEEPSAKE_SHOW_STATUS_PREF_KEY, String(showStatus));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [showStatus]);
+
   // Reset theme, tab, and carousel position when dialog opens for a new record/mode
   useEffect(() => {
     if (record) {
@@ -256,6 +275,7 @@ export function KeepsakeDialog({
         hideQuestion,
         hideTime,
         showNote,
+        showStatus,
       });
     } else {
       renderSingleKeepsakeCardToCanvas(canvas, {
@@ -265,6 +285,7 @@ export function KeepsakeDialog({
         hideQuestion,
         hideTime,
         showNote,
+        showStatus,
         loadedPlateImg,
         plateAsset,
       });
@@ -280,6 +301,7 @@ export function KeepsakeDialog({
     hideQuestion,
     hideTime,
     showNote,
+    showStatus,
     fontsReadyTick,
     loadedPlateImg,
     plateAsset,
@@ -326,6 +348,7 @@ export function KeepsakeDialog({
         hideQuestion,
         hideTime,
         showNote,
+        showStatus,
       });
       entries.push({
         filename: isMixedQuestions
@@ -347,6 +370,7 @@ export function KeepsakeDialog({
           hideQuestion,
           hideTime,
           showNote,
+          showStatus,
           loadedPlateImg: plateImg,
           plateAsset: asset,
         });
@@ -380,12 +404,12 @@ export function KeepsakeDialog({
   const activeTheme = BOOK_THEMES.find((t) => t.id === selectedThemeId) ?? BOOK_THEMES[0];
   const dialogTitle = isTimelineEntry
     ? isMixedQuestions
-      ? '分享所选合集'
+      ? '分享合集'
       : '分享时间线'
     : '分享此页';
   const fullscreenModeLabel = isCompactTimeline
     ? isMixedQuestions
-      ? '所选合集预览'
+      ? '合集长图预览'
       : '同问时间线预览'
     : isIndividualSeries
       ? `逐张签卡预览 (${safeSeriesIndex + 1}/${sameQuestionSeries.length})`
@@ -508,11 +532,14 @@ export function KeepsakeDialog({
                 data-hide-question={hideQuestion ? 'true' : 'false'}
                 data-hide-time={hideTime ? 'true' : 'false'}
                 data-show-note={showNote ? 'true' : 'false'}
+                data-show-status={showStatus ? 'true' : 'false'}
                 className={`block h-auto w-full ${effectiveCanvasMode === 'single' ? 'aspect-[3/4]' : ''}`}
                 aria-label={
                   displayedRecord
                     ? isCompactTimeline
-                      ? `同问时间线分享图预览（${activeTheme.label}，共 ${toChineseUppercaseNumber(sameQuestionSeries.length)} 次回响）`
+                      ? isMixedQuestions
+                        ? `合集长图分享预览（${activeTheme.label}，共 ${toChineseUppercaseNumber(sameQuestionSeries.length)} 则）`
+                        : `同问时间线分享图预览（${activeTheme.label}，共 ${toChineseUppercaseNumber(sameQuestionSeries.length)} 次回响）`
                       : `分享签卡预览（${activeTheme.label}${showQr ? '，含直达二维码' : ''}）${
                           hideQuestion
                             ? ''
@@ -600,7 +627,7 @@ export function KeepsakeDialog({
         <div
           role="group"
           aria-label="导出内容选项"
-          className={`mt-2.5 grid gap-1.5 ${isCompactTimeline ? 'grid-cols-3' : 'grid-cols-4'}`}
+          className={`mt-2.5 grid gap-1 sm:gap-1.5 ${isCompactTimeline ? 'grid-cols-4' : 'grid-cols-5'}`}
         >
           {!isCompactTimeline ? (
             <button
@@ -610,13 +637,13 @@ export function KeepsakeDialog({
               aria-label="包含二维码"
               data-testid="qr-toggle"
               onClick={() => setShowQr((prev) => !prev)}
-              className={`inline-flex h-8 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-xl border px-1.5 text-[11px] tracking-wider transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] ${
+              className={`inline-flex h-8 cursor-pointer items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border px-1 text-[10.5px] tracking-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] sm:gap-1 sm:px-1.5 sm:text-[11px] sm:tracking-wider ${
                 showQr
                   ? 'archival-chip-active font-medium'
                   : 'archival-btn-surface opacity-75 hover:opacity-100'
               }`}
             >
-              <QrCode className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <QrCode className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
               <span>二维码</span>
             </button>
           ) : null}
@@ -628,13 +655,13 @@ export function KeepsakeDialog({
             aria-label="包含提问"
             data-testid="show-question-toggle"
             onClick={() => setHideQuestion((prev) => !prev)}
-            className={`inline-flex h-8 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-xl border px-1.5 text-[11px] tracking-wider transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] ${
+            className={`inline-flex h-8 cursor-pointer items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border px-1 text-[10.5px] tracking-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] sm:gap-1 sm:px-1.5 sm:text-[11px] sm:tracking-wider ${
               !hideQuestion
                 ? 'archival-chip-active font-medium'
                 : 'archival-btn-surface opacity-75 hover:opacity-100'
             }`}
           >
-            <HelpCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <HelpCircle className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
             <span>提问</span>
           </button>
 
@@ -645,13 +672,13 @@ export function KeepsakeDialog({
             aria-label="包含时间"
             data-testid="show-time-toggle"
             onClick={() => setHideTime((prev) => !prev)}
-            className={`inline-flex h-8 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-xl border px-1.5 text-[11px] tracking-wider transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] ${
+            className={`inline-flex h-8 cursor-pointer items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border px-1 text-[10.5px] tracking-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] sm:gap-1 sm:px-1.5 sm:text-[11px] sm:tracking-wider ${
               !hideTime
                 ? 'archival-chip-active font-medium'
                 : 'archival-btn-surface opacity-75 hover:opacity-100'
             }`}
           >
-            <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <Clock className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
             <span>时间</span>
           </button>
 
@@ -662,14 +689,32 @@ export function KeepsakeDialog({
             aria-label="包含批注"
             data-testid="show-note-toggle"
             onClick={() => setShowNote((prev) => !prev)}
-            className={`inline-flex h-8 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-xl border px-1.5 text-[11px] tracking-wider transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] ${
+            className={`inline-flex h-8 cursor-pointer items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border px-1 text-[10.5px] tracking-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] sm:gap-1 sm:px-1.5 sm:text-[11px] sm:tracking-wider ${
               showNote
                 ? 'archival-chip-active font-medium'
                 : 'archival-btn-surface opacity-75 hover:opacity-100'
             }`}
           >
-            <PenLine className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <PenLine className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
             <span>批注</span>
+          </button>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={showStatus}
+            aria-label="包含书签与解决状态"
+            data-testid="show-status-toggle"
+            data-tooltip="书签与解决状态"
+            onClick={() => setShowStatus((prev) => !prev)}
+            className={`inline-flex h-8 cursor-pointer items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border px-1 text-[10.5px] tracking-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] sm:gap-1 sm:px-1.5 sm:text-[11px] sm:tracking-wider ${
+              showStatus
+                ? 'archival-chip-active font-medium'
+                : 'archival-btn-surface opacity-75 hover:opacity-100'
+            }`}
+          >
+            <BookmarkCheck className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+            <span>状态</span>
           </button>
         </div>
 
@@ -740,6 +785,8 @@ export function KeepsakeDialog({
         onToggleTime={() => setHideTime((prev) => !prev)}
         showNote={showNote}
         onToggleNote={() => setShowNote((prev) => !prev)}
+        showStatus={showStatus}
+        onToggleStatus={() => setShowStatus((prev) => !prev)}
         seriesCount={isIndividualSeries ? sameQuestionSeries.length : 0}
         activeSeriesIndex={safeSeriesIndex}
         onChangeSeriesIndex={

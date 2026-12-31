@@ -6,6 +6,7 @@ import { CornerAudioButton } from './components/CornerAudioButton';
 import { InteractiveBook } from './components/InteractiveBook';
 import { KeepsakeDialog } from './components/KeepsakeDialog';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { ResetAllConfirmDialog } from './components/ResetAllConfirmDialog';
 import { ORACLE_ANSWERS } from './data/answers';
 import type {
   BookPhase,
@@ -28,6 +29,7 @@ import {
 import {
   computePatinaLevel,
   createReadingRecord,
+  getQuestionThreadKey,
   loadHistoryFromStorage,
   loadUsageCountFromStorage,
   MAX_HISTORY_RECORDS,
@@ -71,6 +73,7 @@ import {
   playPageFlipSound,
   playPaperBurnSound,
 } from './utils/sound';
+import { clearAllSiteLocalData } from './utils/storageReset';
 import { startPianoMusic, stopPianoMusic } from './utils/pianoMusic';
 import {
   BOOK_THEME_MAP,
@@ -98,6 +101,7 @@ const KEEPSAKE_QR_PREF_KEY = 'book_of_answers_keepsake_qr_v1';
 const KEEPSAKE_HIDE_QUESTION_PREF_KEY = 'book_of_answers_keepsake_hide_question_v1';
 const KEEPSAKE_HIDE_TIME_PREF_KEY = 'book_of_answers_keepsake_hide_time_v1';
 const KEEPSAKE_SHOW_NOTE_PREF_KEY = 'book_of_answers_keepsake_show_note_v1';
+const KEEPSAKE_SHOW_STATUS_PREF_KEY = 'book_of_answers_keepsake_show_status_v1';
 
 function loadImageOptional(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
@@ -212,6 +216,10 @@ export default function App() {
       : resolveReducedMotion(reducedMotionPreference, systemReducedMotion);
 
   const deskStageRef = useRef<HTMLDivElement>(null);
+  const suppressPersistRef = useRef(false);
+  const resetRebirthTimerRef = useRef<number | null>(null);
+  const [isResetDialogOpen, setIsResetDialogOpen] = useState(false);
+  const [resetAnimState, setResetAnimState] = useState<'idle' | 'burning' | 'rebirth'>('idle');
   const [deskBackdropSrc, setDeskBackdropSrc] = useState<string>(DESK_BACKDROP_SRC);
   const [isDeskBackdropBaked, setIsDeskBackdropBaked] = useState<boolean>(false);
   const phaseTimerRef = useRef<number | null>(null);
@@ -262,6 +270,9 @@ export default function App() {
   useEffect(() => {
     return () => {
       clearPhaseTimer();
+      if (resetRebirthTimerRef.current !== null) {
+        window.clearTimeout(resetRebirthTimerRef.current);
+      }
     };
   }, [clearPhaseTimer]);
 
@@ -376,6 +387,7 @@ export default function App() {
   }, [reducedMotion]);
 
   useEffect(() => {
+    if (suppressPersistRef.current) return;
     try {
       window.localStorage.setItem(THEME_PREF_KEY, themePreference);
     } catch {
@@ -384,6 +396,7 @@ export default function App() {
   }, [themePreference]);
 
   useEffect(() => {
+    if (suppressPersistRef.current) return;
     try {
       window.localStorage.setItem(LIGHT_THEME_KEY, lightThemeId);
     } catch {
@@ -392,6 +405,7 @@ export default function App() {
   }, [lightThemeId]);
 
   useEffect(() => {
+    if (suppressPersistRef.current) return;
     try {
       window.localStorage.setItem(DARK_THEME_KEY, darkThemeId);
     } catch {
@@ -400,6 +414,7 @@ export default function App() {
   }, [darkThemeId]);
 
   useEffect(() => {
+    if (suppressPersistRef.current) return;
     try {
       window.localStorage.setItem(REDUCED_MOTION_KEY, reducedMotionPreference);
     } catch {
@@ -447,10 +462,12 @@ export default function App() {
   }, [announce, dismissPerfNotice]);
 
   useEffect(() => {
+    if (suppressPersistRef.current) return;
     saveHistoryToStorage(window.localStorage, history);
   }, [history]);
 
   useEffect(() => {
+    if (suppressPersistRef.current) return;
     saveUsageCountToStorage(window.localStorage, usageCount);
   }, [usageCount]);
 
@@ -498,6 +515,7 @@ export default function App() {
   }, [phase, spreadKind, currentRecord]);
 
   useEffect(() => {
+    if (suppressPersistRef.current) return;
     try {
       window.localStorage.setItem(SOUND_PREF_KEY, String(soundEnabled));
     } catch {
@@ -506,6 +524,7 @@ export default function App() {
   }, [soundEnabled]);
 
   useEffect(() => {
+    if (suppressPersistRef.current) return;
     try {
       window.localStorage.setItem(MUSIC_PREF_KEY, String(musicEnabled));
     } catch {
@@ -930,25 +949,194 @@ export default function App() {
     announce('已清除所有书签');
   };
 
+  const handleRequestResetAll = useCallback(() => {
+    setIsResetDialogOpen(true);
+  }, []);
+
+  const handleConfirmResetAll = useCallback(() => {
+    setIsResetDialogOpen(false);
+    if (soundEnabled) {
+      playPaperBurnSound(2950, true);
+    }
+    clearPhaseTimer();
+    setKeepsakeState(null);
+    setResetAnimState('burning');
+  }, [clearPhaseTimer, soundEnabled]);
+
+  const handleResetBurnFinished = useCallback(() => {
+    suppressPersistRef.current = true;
+    clearPhaseTimer();
+
+    // Reset all in-memory state to brand-new initial defaults
+    setHistory([]);
+    setUsageCount(0);
+    setCurrentRecord(null);
+    setQuestion('');
+    setQuestionError(null);
+    setSelectedChapter(null);
+    setKeepsakeState(null);
+    setAfterglow(false);
+    setSoundEnabled(true);
+    setMusicEnabled(true);
+    setThemePreference('auto');
+    setLightThemeId(DEFAULT_LIGHT_THEME_ID);
+    setDarkThemeId(DEFAULT_DARK_THEME_ID);
+    setReducedMotionPreference('auto');
+    setPerfNoticeVisible(false);
+    setSpreadKind('answer');
+    setPhase('closed');
+
+    // Clear ?page URL param cleanly if present
+    try {
+      if (window.history?.replaceState) {
+        const url = new URL(window.location.href);
+        if (url.searchParams.has('page')) {
+          url.searchParams.delete('page');
+          window.history.replaceState(null, '', url.toString());
+        }
+      }
+    } catch {
+      // Ignore URL update errors
+    }
+
+    // Wipe all origin-local browser storage & re-arm persistence after reset effects flush
+    void clearAllSiteLocalData().finally(() => {
+      window.setTimeout(() => {
+        suppressPersistRef.current = false;
+      }, 160);
+    });
+
+    setResetAnimState('rebirth');
+    announce('已清除所有本地内容，全新《答案之書》已呈上');
+    if (resetRebirthTimerRef.current !== null) {
+      window.clearTimeout(resetRebirthTimerRef.current);
+    }
+    resetRebirthTimerRef.current = window.setTimeout(() => {
+      resetRebirthTimerRef.current = null;
+      setResetAnimState('idle');
+    }, 1250);
+  }, [announce, clearPhaseTimer]);
+
   const handleToggleQuestionResolved = useCallback(
-    (questionKey: string) => {
-      const targetKey = questionKey.trim();
-      if (!targetKey) return;
-      const group = history.filter(
-        (item) => !item.isSilentQuestion && item.question.trim() === targetKey,
-      );
-      if (group.length === 0) return;
-      const nextResolved = !group.some((item) => item.resolved);
-      const applyResolved = (item: ReadingRecord): ReadingRecord =>
-        !item.isSilentQuestion && item.question.trim() === targetKey
-          ? { ...item, resolved: nextResolved }
-          : item;
-      setHistory((prev) => prev.map(applyResolved));
-      setCurrentRecord((prev) => (prev ? applyResolved(prev) : prev));
+    (anchorRecord: ReadingRecord) => {
+      const targetThreadKey = getQuestionThreadKey(anchorRecord);
+      const now = Date.now();
+      const applyResolved = targetThreadKey
+        ? (() => {
+            const group = history.filter(
+              (item) => getQuestionThreadKey(item) === targetThreadKey,
+            );
+            const nextResolved = !group.some((item) => item.resolved);
+            const nextGroupId = nextResolved
+              ? `res-${now}-${Math.random().toString(36).slice(2, 7)}`
+              : undefined;
+            return {
+              nextResolved,
+              fn: (item: ReadingRecord): ReadingRecord =>
+                getQuestionThreadKey(item) === targetThreadKey
+                  ? {
+                      ...item,
+                      resolved: nextResolved,
+                      resolvedAt: nextResolved ? now : undefined,
+                      resolvedGroupId: nextGroupId,
+                    }
+                  : item,
+            };
+          })()
+        : (() => {
+            const current =
+              history.find((item) => item.id === anchorRecord.id) ?? anchorRecord;
+            const nextResolved = !current.resolved;
+            return {
+              nextResolved,
+              fn: (item: ReadingRecord): ReadingRecord =>
+                item.id === anchorRecord.id
+                  ? {
+                      ...item,
+                      resolved: nextResolved,
+                      resolvedAt: nextResolved ? now : undefined,
+                      resolvedGroupId: undefined,
+                    }
+                  : item,
+            };
+          })();
+
+      setHistory((prev) => prev.map(applyResolved.fn));
+      setCurrentRecord((prev) => (prev ? applyResolved.fn(prev) : prev));
       setKeepsakeState((prev) =>
-        prev ? { ...prev, record: applyResolved(prev.record) } : prev,
+        prev
+          ? {
+              ...prev,
+              record: applyResolved.fn(prev.record),
+              customSeries: prev.customSeries
+                ? prev.customSeries.map(applyResolved.fn)
+                : undefined,
+            }
+          : prev,
       );
-      announce(nextResolved ? '已标记该问题为已解决' : '已取消已解决标记');
+      announce(applyResolved.nextResolved ? '已标记该问题为已解决' : '已取消已解决标记');
+    },
+    [announce, history],
+  );
+
+  const handleToggleBatchResolved = useCallback(
+    (ids: string[]) => {
+      if (ids.length === 0) return;
+      const idSet = new Set(ids);
+      const matched = history.filter((item) => idSet.has(item.id));
+      if (matched.length === 0) return;
+      const nextResolved = !matched.every((item) => Boolean(item.resolved));
+      const now = Date.now();
+      const groupIdByThread = new Map<string, string>();
+      const suffix = Math.random().toString(36).slice(2, 7);
+
+      const applyItem = (item: ReadingRecord): ReadingRecord => {
+        if (!idSet.has(item.id)) return item;
+        if (!nextResolved) {
+          return {
+            ...item,
+            resolved: false,
+            resolvedAt: undefined,
+            resolvedGroupId: undefined,
+          };
+        }
+        // Keep already-resolved items untouched if mixed selection is being marked resolved
+        if (item.resolved) return item;
+        const threadKey = getQuestionThreadKey(item);
+        let groupId: string | undefined;
+        if (threadKey) {
+          groupId = groupIdByThread.get(threadKey);
+          if (!groupId) {
+            groupId = `res-${now}-${groupIdByThread.size + 1}-${suffix}`;
+            groupIdByThread.set(threadKey, groupId);
+          }
+        }
+        return {
+          ...item,
+          resolved: true,
+          resolvedAt: now,
+          resolvedGroupId: groupId,
+        };
+      };
+
+      setHistory((prev) => prev.map(applyItem));
+      setCurrentRecord((prev) => (prev ? applyItem(prev) : prev));
+      setKeepsakeState((prev) =>
+        prev
+          ? {
+              ...prev,
+              record: applyItem(prev.record),
+              customSeries: prev.customSeries
+                ? prev.customSeries.map(applyItem)
+                : undefined,
+            }
+          : prev,
+      );
+      announce(
+        nextResolved
+          ? `已将 ${matched.length} 则记录标记为已解决`
+          : `已取消 ${matched.length} 则记录的已解决标记`,
+      );
     },
     [announce, history],
   );
@@ -974,6 +1162,7 @@ export default function App() {
       const hideQuestion = readBool(KEEPSAKE_HIDE_QUESTION_PREF_KEY, false);
       const hideTime = readBool(KEEPSAKE_HIDE_TIME_PREF_KEY, false);
       const showNote = readBool(KEEPSAKE_SHOW_NOTE_PREF_KEY, false);
+      const showStatus = readBool(KEEPSAKE_SHOW_STATUS_PREF_KEY, true);
       const theme = BOOK_THEME_MAP[activeThemeId];
       const offCanvas = document.createElement('canvas');
       const entries: ZipArchiveEntry[] = [];
@@ -989,6 +1178,7 @@ export default function App() {
           hideQuestion,
           hideTime,
           showNote,
+          showStatus,
           loadedPlateImg: plateImg,
           plateAsset: asset,
         });
@@ -1240,6 +1430,7 @@ export default function App() {
           onClearAllHistory={handleClearAllHistory}
           onClearBookmarks={handleClearBookmarks}
           onToggleQuestionResolved={handleToggleQuestionResolved}
+          onToggleBatchResolved={handleToggleBatchResolved}
           onBatchExportKeepsakes={handleBatchExportKeepsakes}
           onToggleSound={() => setSoundEnabled((prev) => !prev)}
           onToggleMusic={() => setMusicEnabled((prev) => !prev)}
@@ -1248,6 +1439,9 @@ export default function App() {
           onToggleReducedMotion={handleToggleReducedMotion}
           onExportBackup={handleExportBackup}
           onImportBackup={handleImportBackup}
+          resetAnimState={resetAnimState}
+          onRequestResetAll={handleRequestResetAll}
+          onResetBurnFinished={handleResetBurnFinished}
         />
       </main>
 
@@ -1288,6 +1482,12 @@ export default function App() {
         initialMode={keepsakeState?.mode ?? 'single'}
         defaultThemeId={activeThemeId}
         onClose={() => setKeepsakeState(null)}
+      />
+
+      <ResetAllConfirmDialog
+        isOpen={isResetDialogOpen}
+        onCancel={() => setIsResetDialogOpen(false)}
+        onConfirm={handleConfirmResetAll}
       />
 
       <ArchivalTooltipHost />

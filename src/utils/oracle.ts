@@ -257,10 +257,14 @@ export function filterHistoryRecords(
   records: ReadingRecord[],
   query: string,
   favoritesOnly: boolean,
+  resolvedOnly: boolean = false,
 ): ReadingRecord[] {
   const normalized = query.trim().toLowerCase();
   return records.filter((record) => {
     if (favoritesOnly && !record.isFavorite) {
+      return false;
+    }
+    if (resolvedOnly && !record.resolved) {
       return false;
     }
     if (!normalized) {
@@ -431,9 +435,9 @@ export function buildPageShareUrl(baseHref: string, page: number): string {
 
 export function buildShareText(
   record: ReadingRecord,
-  options: { hideQuestion?: boolean; hideTime?: boolean; showNote?: boolean } = {},
+  options: { hideQuestion?: boolean; hideTime?: boolean; showNote?: boolean; showStatus?: boolean } = {},
 ): string {
-  const { hideQuestion = false, hideTime = false, showNote = true } = options;
+  const { hideQuestion = false, hideTime = false, showNote = true, showStatus = false } = options;
   const lines = ['《答案之書》'];
   if (!hideQuestion) {
     lines.push(
@@ -448,27 +452,59 @@ export function buildShareText(
         : '';
     lines.push(`注：${record.note}${timeSuffix}`);
   }
+  const statusParts: string[] = [];
+  if (showStatus) {
+    if (record.isFavorite) statusParts.push('已加书签');
+    if (record.resolved) {
+      statusParts.push(
+        !hideTime && record.resolvedAt
+          ? `已解决（${formatChineseDate(record.resolvedAt)}）`
+          : '已解决',
+      );
+    }
+  }
   lines.push(
     '',
-    `— ${formatRecordPageLabel(record)} · ${record.keyword} · ${record.omen}`,
+    `— ${formatRecordPageLabel(record)} · ${record.keyword} · ${record.omen}${
+      statusParts.length > 0 ? ` · ${statusParts.join(' · ')}` : ''
+    }`,
   );
   return lines.join('\n');
 }
 
 /**
- * Returns all records sharing the exact same explicit question as `anchor`,
+ * Returns a stable thread key for grouping echoes of the same explicit question.
+ * Resolved threads are isolated by their `resolvedGroupId` (falling back to a
+ * legacy key for older saved records) so new asks or later resolved threads for
+ * the exact same question never merge together.
+ */
+export function getQuestionThreadKey(record: ReadingRecord): string {
+  const questionKey = record.isSilentQuestion ? '' : record.question.trim();
+  if (!questionKey || questionKey === '同阅此页') {
+    return '';
+  }
+  if (record.resolved) {
+    return record.resolvedGroupId
+      ? `resolved:${record.resolvedGroupId}`
+      : `resolved-legacy:${questionKey}`;
+  }
+  return `open:${questionKey}`;
+}
+
+/**
+ * Returns all records sharing the exact same question thread as `anchor`,
  * ordered chronologically from earliest to latest.
  */
 export function getSameQuestionSeries(
   records: ReadingRecord[],
   anchor: ReadingRecord,
 ): ReadingRecord[] {
-  const questionKey = anchor.isSilentQuestion ? '' : anchor.question.trim();
-  if (!questionKey || questionKey === '同阅此页') {
+  const threadKey = getQuestionThreadKey(anchor);
+  if (!threadKey) {
     return [anchor];
   }
   const matched = records.filter(
-    (item) => !item.isSilentQuestion && item.question.trim() === questionKey,
+    (item) => getQuestionThreadKey(item) === threadKey,
   );
   if (!matched.some((item) => item.id === anchor.id)) {
     matched.push(anchor);
@@ -478,10 +514,10 @@ export function getSameQuestionSeries(
 
 export function buildTimelineShareText(
   series: ReadingRecord[],
-  options: { hideQuestion?: boolean; hideTime?: boolean; showNote?: boolean } = {},
+  options: { hideQuestion?: boolean; hideTime?: boolean; showNote?: boolean; showStatus?: boolean } = {},
 ): string {
   if (series.length === 0) return '';
-  const { hideQuestion = false, hideTime = false, showNote = true } = options;
+  const { hideQuestion = false, hideTime = false, showNote = true, showStatus = false } = options;
   const first = series[0];
   const lines = ['《答案之書 · 同问时间线》'];
   if (!hideQuestion && !first.isSilentQuestion && first.question.trim()) {
@@ -493,6 +529,10 @@ export function buildTimelineShareText(
     const metaParts = [formatRecordPageLabel(rec), rec.keyword];
     if (!hideTime) {
       metaParts.push(formatChineseDate(rec.createdAt));
+    }
+    if (showStatus) {
+      if (rec.isFavorite) metaParts.push('书签');
+      if (rec.resolved) metaParts.push('已解决');
     }
     lines.push(`${idx + 1}. 「${rec.answer}」（${metaParts.join(' · ')}）`);
     if (showNote && rec.note) {
