@@ -429,20 +429,23 @@ export function buildPageShareUrl(baseHref: string, page: number): string {
   }
 }
 
-export function buildShareText(record: ReadingRecord): string {
-  const qLine = record.isSilentQuestion
-    ? '所问：静默之问'
-    : `所问：${record.question}`;
-  const lines = [
-    '《答案之書》',
-    qLine,
-    '',
-    `「${record.answer}」`,
-  ];
-  if (record.note) {
-    const timeSuffix = record.noteUpdatedAt
-      ? `（${formatNoteTimestamp(record.noteUpdatedAt, record.createdAt)} 记）`
-      : '';
+export function buildShareText(
+  record: ReadingRecord,
+  options: { hideQuestion?: boolean; hideTime?: boolean; showNote?: boolean } = {},
+): string {
+  const { hideQuestion = false, hideTime = false, showNote = true } = options;
+  const lines = ['《答案之書》'];
+  if (!hideQuestion) {
+    lines.push(
+      record.isSilentQuestion ? '所问：静默之问' : `所问：${record.question}`,
+    );
+  }
+  lines.push('', `「${record.answer}」`);
+  if (showNote && record.note) {
+    const timeSuffix =
+      !hideTime && record.noteUpdatedAt
+        ? `（${formatNoteTimestamp(record.noteUpdatedAt, record.createdAt)} 记）`
+        : '';
     lines.push(`注：${record.note}${timeSuffix}`);
   }
   lines.push(
@@ -475,10 +478,10 @@ export function getSameQuestionSeries(
 
 export function buildTimelineShareText(
   series: ReadingRecord[],
-  options: { hideQuestion?: boolean; hideTime?: boolean } = {},
+  options: { hideQuestion?: boolean; hideTime?: boolean; showNote?: boolean } = {},
 ): string {
   if (series.length === 0) return '';
-  const { hideQuestion = false, hideTime = false } = options;
+  const { hideQuestion = false, hideTime = false, showNote = true } = options;
   const first = series[0];
   const lines = ['《答案之書 · 同问时间线》'];
   if (!hideQuestion && !first.isSilentQuestion && first.question.trim()) {
@@ -492,7 +495,7 @@ export function buildTimelineShareText(
       metaParts.push(formatChineseDate(rec.createdAt));
     }
     lines.push(`${idx + 1}. 「${rec.answer}」（${metaParts.join(' · ')}）`);
-    if (rec.note) {
+    if (showNote && rec.note) {
       lines.push(`   注：${rec.note}`);
     }
   });

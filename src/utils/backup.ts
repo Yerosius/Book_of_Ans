@@ -38,9 +38,12 @@ export interface BackupPreferences {
   reducedMotionPreference?: ReducedMotionPreference;
 }
 
+export type BackupScope = 'all' | 'bookmarks';
+
 export interface BackupPayload {
   format: typeof BACKUP_FORMAT;
   version: typeof BACKUP_VERSION;
+  scope?: BackupScope;
   exportedAt: number;
   usageCount: number;
   history: ReadingRecord[];
@@ -48,6 +51,7 @@ export interface BackupPayload {
 }
 
 export interface ValidatedBackupData {
+  scope: BackupScope;
   exportedAt: number;
   usageCount: number;
   history: ReadingRecord[];
@@ -164,10 +168,16 @@ function sanitizePreferences(raw: unknown): BackupPreferences {
 export function buildBackupPayload(input: {
   history: ReadingRecord[];
   usageCount: number;
+  scope?: BackupScope;
   preferences?: BackupPreferences;
   nowMs?: number;
 }): BackupPayload {
-  const safeHistory = input.history.slice(0, MAX_HISTORY_RECORDS);
+  const scope: BackupScope = input.scope === 'bookmarks' ? 'bookmarks' : 'all';
+  const filtered =
+    scope === 'bookmarks'
+      ? input.history.filter((rec) => rec.isFavorite)
+      : input.history;
+  const safeHistory = filtered.slice(0, MAX_HISTORY_RECORDS);
   const safeUsage = Math.max(
     0,
     Math.floor(Number.isFinite(input.usageCount) ? input.usageCount : safeHistory.length),
@@ -175,11 +185,12 @@ export function buildBackupPayload(input: {
   const payload: BackupPayload = {
     format: BACKUP_FORMAT,
     version: BACKUP_VERSION,
+    scope,
     exportedAt: input.nowMs ?? Date.now(),
     usageCount: Math.max(safeUsage, safeHistory.length),
     history: safeHistory,
   };
-  if (input.preferences) {
+  if (input.preferences && scope === 'all') {
     payload.preferences = input.preferences;
   }
   return payload;
@@ -188,18 +199,30 @@ export function buildBackupPayload(input: {
 export function serializeBackup(input: {
   history: ReadingRecord[];
   usageCount: number;
+  scope?: BackupScope;
   preferences?: BackupPreferences;
   nowMs?: number;
 }): string {
   return JSON.stringify(buildBackupPayload(input), null, 2);
 }
 
-export function buildBackupFilename(nowMs: number = Date.now()): string {
+export function buildBackupFilename(
+  nowMs: number = Date.now(),
+  scope: BackupScope = 'all',
+): string {
   const date = new Date(nowMs);
   const yyyy = date.getFullYear();
   const mm = String(date.getMonth() + 1).padStart(2, '0');
   const dd = String(date.getDate()).padStart(2, '0');
-  return `答案之書-备份-${yyyy}-${mm}-${dd}.json`;
+  const prefix = scope === 'bookmarks' ? '答案之書-书签备份' : '答案之書-备份';
+  return `${prefix}-${yyyy}-${mm}-${dd}.json`;
+}
+
+export function filterRecordsForImportScope(
+  records: ReadingRecord[],
+  scope: BackupScope,
+): ReadingRecord[] {
+  return scope === 'bookmarks' ? records.filter((rec) => rec.isFavorite) : records;
 }
 
 export function parseAndValidateBackup(rawText: string): ParseBackupResult {
@@ -227,6 +250,7 @@ export function parseAndValidateBackup(rawText: string): ParseBackupResult {
     return { ok: false, error: '备份中缺少记录列表。' };
   }
 
+  const scope: BackupScope = obj.scope === 'bookmarks' ? 'bookmarks' : 'all';
   const validRecords: ReadingRecord[] = [];
   let skippedCount = 0;
   for (const item of obj.history) {
@@ -259,6 +283,7 @@ export function parseAndValidateBackup(rawText: string): ParseBackupResult {
   return {
     ok: true,
     data: {
+      scope,
       exportedAt,
       usageCount: Math.max(usageCount, validRecords.length),
       history: validRecords,

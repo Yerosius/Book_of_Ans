@@ -524,7 +524,7 @@ export function BrandedQuestionInput({
               disabled={disabled || value.length === 0}
               onClick={handleClearInput}
               aria-label="清空输入"
-              title="清空输入"
+              data-tooltip="清空输入"
               className={`inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[#e2c48a]/90 drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)] transition-all duration-200 hover:bg-[#d7b982]/14 hover:text-[#faebc5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0cf8b] focus-visible:ring-offset-1 focus-visible:ring-offset-[#162336] active:scale-90 disabled:cursor-default ${
                 value.length > 0 ? 'opacity-95' : 'pointer-events-none opacity-25'
               }`}
@@ -537,7 +537,7 @@ export function BrandedQuestionInput({
               disabled={disabled}
               onClick={handleRollQuestion}
               aria-label="清空并随机填入问题"
-              title="清空并随机填入问题"
+              data-tooltip="随机一问"
               className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full drop-shadow-[0_2px_7px_rgba(0,0,0,0.82)] transition-all duration-200 hover:scale-105 hover:drop-shadow-[0_0_9px_rgba(244,204,122,0.6)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0cf8b] focus-visible:ring-offset-1 focus-visible:ring-offset-[#162336] active:scale-90 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <GoldenDie3D turns={diceTurns} />

@@ -397,7 +397,7 @@ export function BookAboutSpread({
               target="_blank"
               rel="noopener noreferrer"
               aria-label="访问 GitHub 仓库"
-              title="访问 GitHub 仓库"
+              data-tooltip="GitHub"
               className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[#8d6833]/25 bg-[#fbf7ee]/70 text-[#5a4b38] transition-colors hover:border-[#8d6833]/60 hover:bg-[#efe0be] hover:text-[#3b270e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:border-[#d7b982]/22 dark:bg-transparent dark:text-[#c5cddb] dark:hover:border-[#d7b982]/60 dark:hover:bg-[#d7b982]/15 dark:hover:text-[#f2ede2]"
             >
               <svg

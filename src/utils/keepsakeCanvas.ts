@@ -652,6 +652,7 @@ export function renderSingleKeepsakeCardToCanvas(
     showQr: boolean;
     hideQuestion: boolean;
     hideTime: boolean;
+    showNote?: boolean;
     loadedPlateImg: HTMLImageElement | null;
     plateAsset: BookPlateAsset | null;
     shareBaseHref?: string;
@@ -664,6 +665,7 @@ export function renderSingleKeepsakeCardToCanvas(
     showQr,
     hideQuestion,
     hideTime,
+    showNote = false,
     loadedPlateImg,
     plateAsset,
     shareBaseHref,
@@ -691,9 +693,10 @@ export function renderSingleKeepsakeCardToCanvas(
   const aLines = wrapCanvasText(ctx, record.answer, 512);
 
   ctx.font = '400 18.5px "Noto Sans SC", system-ui, sans-serif';
-  const nLines = record.note
-    ? wrapCanvasText(ctx, `注：${record.note}`, 472).slice(0, 2)
-    : [];
+  const nLines =
+    showNote && record.note
+      ? wrapCanvasText(ctx, `注：${record.note}`, 472).slice(0, 2)
+      : [];
 
   const stageCenterY = 446;
   const qLabelHeight = qLines.length > 0 ? 34 : 0;
@@ -897,11 +900,13 @@ export function computeTimelineLayout(params: {
   question: string;
   series: ReadingRecord[];
   hideQuestion: boolean;
+  showNote?: boolean;
   measureQuestion: (text: string, maxWidth: number) => string[];
   measureAnswer: (text: string, maxWidth: number) => string[];
   measureNote: (text: string, maxWidth: number) => string[];
 }): TimelineLayoutPlan {
   const width = KEEPSAKE_WIDTH;
+  const showNote = params.showNote ?? false;
   const qLines =
     params.hideQuestion || !params.question.trim()
       ? []
@@ -912,9 +917,10 @@ export function computeTimelineLayout(params: {
 
   const entries: TimelineRenderEntry[] = params.series.map((record, idx) => {
     const answerLines = params.measureAnswer(record.answer, 468);
-    const noteLines = record.note
-      ? params.measureNote(`注：${record.note}`, 458).slice(0, 2)
-      : [];
+    const noteLines =
+      showNote && record.note
+        ? params.measureNote(`注：${record.note}`, 458).slice(0, 2)
+        : [];
     const entryHeight =
       26 + // metadata row (ganzhi / page)
       answerLines.length * 32 +
@@ -957,10 +963,19 @@ export function renderTimelineCardToCanvas(
     showQr: boolean;
     hideQuestion: boolean;
     hideTime: boolean;
+    showNote?: boolean;
     shareBaseHref?: string;
   },
 ): void {
-  const { series, theme, showQr, hideQuestion, hideTime, shareBaseHref } = params;
+  const {
+    series,
+    theme,
+    showQr,
+    hideQuestion,
+    hideTime,
+    showNote = false,
+    shareBaseHref,
+  } = params;
   if (series.length === 0) return;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
@@ -972,6 +987,7 @@ export function renderTimelineCardToCanvas(
     question: questionText,
     series,
     hideQuestion,
+    showNote,
     measureQuestion: (text, maxW) => {
       ctx.font = '600 22px "Noto Serif SC", Georgia, serif';
       return wrapCanvasText(ctx, text, maxW);

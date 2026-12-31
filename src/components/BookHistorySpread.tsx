@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
   BookOpen,
@@ -83,6 +83,10 @@ export function BookHistorySpread({
   const leftPageRef = useRef<HTMLElement>(null);
   const rightPageRef = useRef<HTMLElement>(null);
   const rightScrollRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const wheelAccumRef = useRef<number>(0);
+  const wheelResetTimerRef = useRef<number | null>(null);
+  const wheelLockUntilRef = useRef<number>(0);
   const verticalTouchRef = useRef<{
     x: number;
     y: number;
@@ -157,13 +161,132 @@ export function BookHistorySpread({
     setEditingNoteId(null);
   };
 
-  const handleSelectRelative = (delta: -1 | 1) => {
-    if (activeIndex < 0) return;
-    const nextIdx = activeIndex + delta;
-    if (nextIdx < 0 || nextIdx >= visibleRecords.length) return;
-    setSelectedId(visibleRecords[nextIdx].id);
-    setEditingNoteId(null);
-  };
+  const handleSelectRelative = useCallback(
+    (delta: -1 | 1) => {
+      if (activeIndex < 0) return;
+      const nextIdx = activeIndex + delta;
+      if (nextIdx < 0 || nextIdx >= visibleRecords.length) return;
+      setSelectedId(visibleRecords[nextIdx].id);
+      setEditingNoteId(null);
+    },
+    [activeIndex, visibleRecords],
+  );
+
+  // Keep the highlighted list item visible when stepping via arrows, wheel, touch, or pager
+  useEffect(() => {
+    const activeItem = listRef.current?.querySelector<HTMLElement>('[aria-current="true"]');
+    activeItem?.scrollIntoView({ block: 'nearest' });
+  }, [activeRecord?.id]);
+
+  // Keyboard ArrowUp / ArrowDown navigation through visible history records
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+      if (visibleRecords.length <= 1) return;
+      if (typeof document !== 'undefined' && document.querySelector('dialog[open]')) return;
+      const spread = spreadRef.current;
+      if (!spread || spread.closest('[aria-hidden="true"], [inert]')) return;
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+      const delta: -1 | 1 = event.key === 'ArrowUp' ? -1 : 1;
+      const nextIdx = activeIndex + delta;
+      if (nextIdx < 0 || nextIdx >= visibleRecords.length) return;
+      event.preventDefault();
+      handleSelectRelative(delta);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeIndex, handleSelectRelative, visibleRecords.length]);
+
+  // Native non-passive mouse wheel navigation on the right detail page
+  useEffect(() => {
+    const rightPage = rightPageRef.current;
+    if (!rightPage) return;
+
+    const resetWheelAccum = () => {
+      wheelAccumRef.current = 0;
+      if (wheelResetTimerRef.current !== null) {
+        window.clearTimeout(wheelResetTimerRef.current);
+        wheelResetTimerRef.current = null;
+      }
+    };
+
+    const onWheel = (event: WheelEvent) => {
+      if (visibleRecords.length <= 1) return;
+      if (event.ctrlKey || event.metaKey) return;
+      if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+      const dy = event.deltaY;
+      if (Math.abs(dy) < 4) return;
+
+      const target = event.target as HTMLElement | null;
+      if (target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA') return;
+
+      // Respect inner vertical scrolling when detail text overflows
+      const scroller = rightScrollRef.current;
+      if (scroller) {
+        const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+        if (maxScroll > 4) {
+          if (dy > 0 && scroller.scrollTop < maxScroll - 4) {
+            resetWheelAccum();
+            return;
+          }
+          if (dy < 0 && scroller.scrollTop > 4) {
+            resetWheelAccum();
+            return;
+          }
+        }
+      }
+
+      const direction: -1 | 1 = dy > 0 ? 1 : -1;
+      const nextIdx = activeIndex + direction;
+      if (nextIdx < 0 || nextIdx >= visibleRecords.length) {
+        resetWheelAccum();
+        return;
+      }
+
+      event.preventDefault();
+      const now = performance.now();
+      if (now < wheelLockUntilRef.current) return;
+
+      if (
+        (wheelAccumRef.current > 0 && dy < 0) ||
+        (wheelAccumRef.current < 0 && dy > 0)
+      ) {
+        wheelAccumRef.current = 0;
+      }
+      wheelAccumRef.current += dy;
+
+      if (wheelResetTimerRef.current !== null) {
+        window.clearTimeout(wheelResetTimerRef.current);
+      }
+      wheelResetTimerRef.current = window.setTimeout(() => {
+        wheelAccumRef.current = 0;
+        wheelResetTimerRef.current = null;
+      }, 180);
+
+      if (Math.abs(wheelAccumRef.current) >= 24) {
+        wheelAccumRef.current = 0;
+        wheelLockUntilRef.current = now + 220;
+        handleSelectRelative(direction);
+      }
+    };
+
+    rightPage.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      rightPage.removeEventListener('wheel', onWheel);
+      resetWheelAccum();
+    };
+  }, [activeIndex, handleSelectRelative, visibleRecords.length]);
 
   const rightAstrolabeGanzhi = useMemo(
     () => getGanzhiDateInfo(activeRecord ? activeRecord.createdAt : Date.now()),
@@ -278,6 +401,7 @@ export function BookHistorySpread({
           <button
             type="submit"
             aria-label="保存批注"
+            data-tooltip="保存"
             className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#785624] hover:bg-[#8d6833]/12 dark:text-[#d7b982] dark:hover:bg-[#d7b982]/14"
           >
             <Check className="h-3.5 w-3.5" aria-hidden="true" />
@@ -286,6 +410,7 @@ export function BookHistorySpread({
             type="button"
             onClick={cancelNoteDraft}
             aria-label="取消批注"
+            data-tooltip="取消"
             className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#7d6f5f] hover:bg-[#231d17]/8 dark:text-[#94a0b5] dark:hover:bg-[#d7b982]/12"
           >
             <X className="h-3 w-3" aria-hidden="true" />
@@ -295,7 +420,7 @@ export function BookHistorySpread({
         <button
           type="button"
           onClick={() => onUpdateNote && openNoteEditor(record)}
-          title={onUpdateNote ? '点击修改批注' : undefined}
+          data-tooltip={onUpdateNote ? '修改批注' : undefined}
           className={`mt-2.5 flex max-w-[16rem] flex-col items-center gap-0.5 text-[#725b3e]/90 transition-colors dark:text-[#d7b982]/80 ${
             onUpdateNote ? 'cursor-pointer hover:text-[#4e3b24] dark:hover:text-[#ebd4a6]' : 'cursor-default'
           }`}
@@ -397,7 +522,7 @@ export function BookHistorySpread({
                 type="button"
                 onClick={() => setSameQuestionFilter(null)}
                 aria-label="清除同问筛选"
-                title="清除同问筛选"
+                data-tooltip="清除同问筛选"
                 className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#735222] transition-colors hover:bg-[#8d6833]/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#d7b982] dark:hover:bg-[#d7b982]/20"
               >
                 <X className="h-3 w-3" aria-hidden="true" />
@@ -456,7 +581,7 @@ export function BookHistorySpread({
               </div>
             </div>
           ) : (
-            <ul aria-label="历史记录列表" className="paper-scroll min-h-0 flex-1 space-y-0.5 overflow-y-auto pr-1">
+            <ul ref={listRef} aria-label="历史记录列表" className="paper-scroll min-h-0 flex-1 space-y-0.5 overflow-y-auto pr-1">
               {visibleRecords.map((rec) => {
                 const isSelected = activeRecord?.id === rec.id;
                 return (
@@ -683,7 +808,7 @@ export function BookHistorySpread({
               disabled={!hasPrevRecord}
               onClick={() => handleSelectRelative(-1)}
               aria-label="上一则记录"
-              title="上一则记录"
+              data-tooltip="上一则"
               className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-[#8d6833]/24 bg-[#fbf7ee]/70 text-[#6e5635] transition-colors hover:border-[#8d6833]/55 hover:bg-[#c29b5f]/14 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:cursor-not-allowed disabled:opacity-35 dark:border-[#d7b982]/22 dark:bg-[#1a2232]/65 dark:text-[#d7b982]/90 dark:hover:border-[#d7b982]/50 dark:hover:bg-[#d7b982]/14 [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
             >
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
@@ -696,7 +821,7 @@ export function BookHistorySpread({
               disabled={!hasNextRecord}
               onClick={() => handleSelectRelative(1)}
               aria-label="下一则记录"
-              title="下一则记录"
+              data-tooltip="下一则"
               className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-[#8d6833]/24 bg-[#fbf7ee]/70 text-[#6e5635] transition-colors hover:border-[#8d6833]/55 hover:bg-[#c29b5f]/14 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:cursor-not-allowed disabled:opacity-35 dark:border-[#d7b982]/22 dark:bg-[#1a2232]/65 dark:text-[#d7b982]/90 dark:hover:border-[#d7b982]/50 dark:hover:bg-[#d7b982]/14 [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
             >
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
@@ -720,7 +845,7 @@ export function BookHistorySpread({
                 type="button"
                 onClick={() => onReopen(activeRecord)}
                 aria-label="翻到这页"
-                title="翻到这页"
+                data-tooltip="翻到这页"
                 className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[#785624] transition-colors hover:bg-[#8d6833]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#d7b982] dark:hover:bg-[#d7b982]/14 [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
               >
                 <BookOpen className="h-[16px] w-[16px] [@media(max-height:540px)]:h-[14px] [@media(max-height:540px)]:w-[14px]" aria-hidden="true" />
@@ -730,7 +855,7 @@ export function BookHistorySpread({
                 onClick={() => onToggleFavorite(activeRecord.id)}
                 aria-pressed={activeRecord.isFavorite}
                 aria-label={activeRecord.isFavorite ? '移出书签' : '加上书签'}
-                title={activeRecord.isFavorite ? '移出书签' : '加上书签'}
+                data-tooltip={activeRecord.isFavorite ? '移出书签' : '加上书签'}
                 className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7 ${
                   activeRecord.isFavorite
                     ? 'bg-[#9d3a36]/14 text-[#8c2f2c] dark:bg-[#d2655d]/20 dark:text-[#f2a89f]'
@@ -751,7 +876,7 @@ export function BookHistorySpread({
                   }
                   aria-pressed={isEditingNote}
                   aria-label={activeRecord.note ? '修改批注' : '题写批注'}
-                  title={activeRecord.note ? '修改批注' : '题写批注'}
+                  data-tooltip={activeRecord.note ? '修改批注' : '题写批注'}
                   className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7 ${
                     isEditingNote || activeRecord.note
                       ? 'text-[#8d6833] hover:bg-[#8d6833]/10 dark:text-[#d7b982] dark:hover:bg-[#d7b982]/14'
@@ -767,7 +892,7 @@ export function BookHistorySpread({
                   data-testid="history-share-btn"
                   onClick={() => onOpenKeepsake(activeRecord)}
                   aria-label={sameQuestionTotalCount > 1 ? '分享此页或同问时间线' : '分享此页'}
-                  title={sameQuestionTotalCount > 1 ? '分享此页 / 同问时间线' : '分享此页'}
+                  data-tooltip={sameQuestionTotalCount > 1 ? '分享 / 时间线' : '分享此页'}
                   className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[#615547] transition-colors hover:bg-[#231d17]/8 hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#9ea7b8] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
                 >
                   <Share2 className="h-[15.5px] w-[15.5px] [@media(max-height:540px)]:h-[13.5px] [@media(max-height:540px)]:w-[13.5px]" aria-hidden="true" />
@@ -777,7 +902,7 @@ export function BookHistorySpread({
                 type="button"
                 onClick={() => handleBurnDelete(activeRecord)}
                 aria-label="删除此条记录"
-                title="删除此条记录"
+                data-tooltip="删除记录"
                 className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[#7d5245] transition-colors hover:bg-[#8b3827]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#d9a093] dark:hover:bg-[#8b3827]/25 [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
               >
                 <Trash2 className="h-[15.5px] w-[15.5px] [@media(max-height:540px)]:h-[14px] [@media(max-height:540px)]:w-[14px]" aria-hidden="true" />
@@ -789,7 +914,7 @@ export function BookHistorySpread({
                   onClick={handleToggleSameQuestionFilter}
                   aria-pressed={isFilteredToActiveQuestion}
                   aria-label={isFilteredToActiveQuestion ? '取消同问筛选' : `筛选同问（共${sameQuestionTotalCount}次）`}
-                  title={isFilteredToActiveQuestion ? '取消同问筛选' : `筛选同问（共${sameQuestionTotalCount}次）`}
+                  data-tooltip={isFilteredToActiveQuestion ? '取消筛选' : `同问 ${sameQuestionTotalCount} 次`}
                   className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7 ${
                     isFilteredToActiveQuestion
                       ? 'bg-[#c29b5f]/22 text-[#6e4a18] dark:bg-[#d7b982]/22 dark:text-[#f2e2c2]'

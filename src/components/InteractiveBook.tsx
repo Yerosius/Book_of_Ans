@@ -1013,7 +1013,7 @@ export function InteractiveBook({
                     type="button"
                     disabled={isTurning}
                     onClick={onFlipAgain}
-                    title="用当前问题随机再翻一页"
+                    data-tooltip="再翻一页"
                     className="inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-[#8d6833]/28 px-3.5 text-xs tracking-wider text-[#785624] transition-colors hover:border-[#8d6833]/60 hover:bg-[#8d6833]/8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:cursor-not-allowed disabled:opacity-45 dark:border-[#d7b982]/28 dark:text-[#d7b982] dark:hover:border-[#d7b982]/60 dark:hover:bg-[#d7b982]/10 [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:px-3 [@media(max-height:540px)]:text-[11px]"
                   >
                     <Shuffle className="h-3.5 w-3.5 [@media(max-height:540px)]:h-3 [@media(max-height:540px)]:w-3" aria-hidden="true" />
@@ -1047,6 +1047,7 @@ export function InteractiveBook({
                       <button
                         type="submit"
                         aria-label="保存批注"
+                        data-tooltip="保存"
                         className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#785624] hover:bg-[#8d6833]/12 dark:text-[#d7b982] dark:hover:bg-[#d7b982]/14"
                       >
                         <Check className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1055,6 +1056,7 @@ export function InteractiveBook({
                         type="button"
                         onClick={cancelNoteDraft}
                         aria-label="取消批注"
+                        data-tooltip="取消"
                         className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#7d6f5f] hover:bg-[#231d17]/8 dark:text-[#94a0b5] dark:hover:bg-[#d7b982]/12"
                       >
                         <X className="h-3 w-3" aria-hidden="true" />
@@ -1064,7 +1066,7 @@ export function InteractiveBook({
                     <button
                       type="button"
                       onClick={() => openNoteEditor(currentRecord)}
-                      title="点击修改批注"
+                      data-tooltip="修改批注"
                       className="mt-1 flex max-w-[16rem] cursor-pointer flex-col items-center gap-0.5 text-[#725b3e]/90 transition-colors hover:text-[#4e3b24] dark:text-[#d7b982]/78 dark:hover:text-[#ebd4a6]"
                     >
                       <span className="font-oracle text-balance text-[12px] italic leading-relaxed">
@@ -1120,7 +1122,7 @@ export function InteractiveBook({
                   onClick={() => handleBookmarkClick(currentRecord.id)}
                   aria-pressed={currentRecord.isFavorite}
                   aria-label={currentRecord.isFavorite ? '移出书签' : '加上书签'}
-                  title={currentRecord.isFavorite ? '移出书签' : '加上书签'}
+                  data-tooltip={currentRecord.isFavorite ? '移出书签' : '加上书签'}
                   className={`inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7 ${
                     currentRecord.isFavorite
                       ? 'bg-[#9d3a36]/14 text-[#8c2f2c] dark:bg-[#d2655d]/20 dark:text-[#f2a89f]'
@@ -1143,7 +1145,7 @@ export function InteractiveBook({
                     }
                     aria-pressed={isEditingNote}
                     aria-label={currentRecord.note ? '修改批注' : '题写批注'}
-                    title={currentRecord.note ? '修改批注' : '题写批注'}
+                    data-tooltip={currentRecord.note ? '修改批注' : '题写批注'}
                     className={`inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7 ${
                       isEditingNote || currentRecord.note
                         ? 'text-[#8d6833] hover:bg-[#8d6833]/10 dark:text-[#d7b982] dark:hover:bg-[#d7b982]/14'
@@ -1160,7 +1162,7 @@ export function InteractiveBook({
                   type="button"
                   onClick={() => onOpenKeepsake(currentRecord)}
                   aria-label="分享此页"
-                  title="分享此页"
+                  data-tooltip="分享此页"
                   className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[#615547] transition-colors hover:bg-[#231d17]/8 hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#9ea7b8] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
                 >
                   <Share2 className="h-[16.5px] w-[16.5px] [@media(max-height:540px)]:h-[14.5px] [@media(max-height:540px)]:w-[14.5px]" aria-hidden="true" />

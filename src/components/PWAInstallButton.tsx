@@ -90,7 +90,7 @@ export function PWAInstallButton({ variant = 'settings' }: PWAInstallButtonProps
           data-teaser-expanded={teaserExpanded ? 'true' : 'false'}
           onClick={handleInstallClick}
           aria-label="安装离线版《答案之書》到主屏幕"
-          title="安装离线版"
+          data-tooltip="安装离线版"
           className={`fixed top-3 left-3 z-30 inline-flex h-8 min-w-[32px] cursor-pointer items-center justify-center overflow-hidden rounded-full border border-[#cfa86a]/30 bg-[#141d2c]/95 text-[11px] font-medium tracking-[0.1em] text-[#ecd8b1] shadow-[0_6px_18px_rgba(0,0,0,0.45)] transition-[padding,max-width,border-color,background-color,color] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-[#cfa86a]/65 hover:bg-[#1a263a] hover:text-[#faf1dd] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0cf8b] sm:top-4 sm:left-5 [@media(max-height:540px)]:top-2 [@media(max-height:540px)]:left-2.5 [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:min-w-[28px] ${
             teaserExpanded
               ? 'max-w-[140px] gap-1.5 px-3 [@media(max-height:540px)]:max-w-[100px] [@media(max-height:540px)]:px-2.5'
@@ -155,6 +155,7 @@ export function PWAInstallButton({ variant = 'settings' }: PWAInstallButtonProps
                 ref={closeBtnRef}
                 type="button"
                 aria-label="关闭添加到主屏幕指引"
+                data-tooltip="关闭指引"
                 onClick={() => {
                   setShowIOSGuide(false);
                   triggerRef.current?.focus();

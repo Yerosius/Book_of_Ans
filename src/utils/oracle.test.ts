@@ -258,6 +258,12 @@ test('getSameQuestionSeries returns chronologically sorted matches and buildTime
   const maskedText = buildTimelineShareText(series, { hideQuestion: true, hideTime: true });
   assert.doesNotMatch(maskedText, /这次转身是对的吗？/);
   assert.doesNotMatch(maskedText, /丙午年/);
+
+  const noNoteTimeline = buildTimelineShareText(series, { showNote: false });
+  assert.doesNotMatch(noNoteTimeline, /注：当时还有些犹豫/);
+
+  const noNoteSingle = buildShareText(rEarly, { showNote: false });
+  assert.doesNotMatch(noNoteSingle, /注：当时还有些犹豫/);
+  const withNoteSingle = buildShareText(rEarly, { showNote: true });
+  assert.match(withNoteSingle, /注：当时还有些犹豫/);
 });
-
-

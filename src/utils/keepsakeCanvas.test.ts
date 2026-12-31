@@ -59,9 +59,22 @@ test('computeTimelineLayout computes non-overlapping chronological entries and a
   assert.equal(layout.width, 720);
   assert.equal(layout.scale, 3);
   assert.equal(layout.entries.length, 2);
+  assert.equal(layout.entries[0].noteLines.length, 0);
   assert.ok(layout.entries[1].yTop >= layout.entries[0].yTop + layout.entries[0].height);
   assert.ok(layout.footerTopY > layout.entries[1].yTop);
   assert.equal(layout.qLines.length, 1);
+
+  const withNoteLayout = computeTimelineLayout({
+    question: '我该出发了吗？',
+    series: [r1, r2],
+    hideQuestion: false,
+    showNote: true,
+    measureQuestion: (t) => [t],
+    measureAnswer: (t) => [t],
+    measureNote: (t) => [t],
+  });
+  assert.equal(withNoteLayout.entries[0].noteLines.length, 1);
+  assert.ok(withNoteLayout.entries[0].height > layout.entries[0].height);
 
   const hiddenQ = computeTimelineLayout({
     question: '我该出发了吗？',
@@ -93,4 +106,3 @@ test('computeTimelineLayout computes non-overlapping chronological entries and a
   assert.ok(tall.height * 3 > 7600);
   assert.equal(tall.scale, 2);
 });
-

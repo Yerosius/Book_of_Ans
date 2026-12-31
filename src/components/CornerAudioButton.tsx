@@ -18,7 +18,7 @@ export function CornerAudioButton({
       data-audio-state={isAudioOn ? 'playing' : 'muted'}
       aria-pressed={isAudioOn}
       aria-label={isAudioOn ? '静音背景音乐与翻页音效' : '开启背景音乐与翻页音效'}
-      title={isAudioOn ? '音乐与音效：开启（点击静音）' : '音乐与音效：已静音（点击开启）'}
+      data-tooltip={isAudioOn ? '点击静音' : '开启音效'}
       onClick={onToggleAllAudio}
       className={`fixed top-3 right-3 z-30 inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border shadow-[0_6px_18px_rgba(0,0,0,0.45)] transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0cf8b] sm:top-4 sm:right-5 [@media(max-height:540px)]:top-2 [@media(max-height:540px)]:right-2.5 [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7 ${
         isAudioOn

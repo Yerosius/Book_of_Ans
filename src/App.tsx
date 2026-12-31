@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
+import { ArchivalTooltipHost } from './components/ArchivalTooltipHost';
 import { CandleLighting } from './components/CandleLighting';
 import { CornerAudioButton } from './components/CornerAudioButton';
 import { InteractiveBook } from './components/InteractiveBook';
@@ -954,11 +955,15 @@ export default function App() {
     }
   };
 
-  const handleCopyRecord = async (record: ReadingRecord, timelineSeries?: ReadingRecord[]) => {
+  const handleCopyRecord = async (
+    record: ReadingRecord,
+    timelineSeries?: ReadingRecord[],
+    options?: { hideQuestion?: boolean; hideTime?: boolean; showNote?: boolean },
+  ) => {
     const text =
       timelineSeries && timelineSeries.length >= 2
-        ? buildTimelineShareText(timelineSeries)
-        : buildShareText(record);
+        ? buildTimelineShareText(timelineSeries, options)
+        : buildShareText(record, options);
     await writeClipboardText(text);
     setCopiedId(record.id);
     announce(timelineSeries && timelineSeries.length >= 2 ? '同问时间线已复制' : '答复文字已复制');
@@ -1106,6 +1111,7 @@ export default function App() {
             <button
               type="button"
               aria-label="知道了"
+              data-tooltip="知道了"
               onClick={dismissPerfNotice}
               className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg opacity-70 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982]"
             >
@@ -1126,6 +1132,8 @@ export default function App() {
         onCopyLink={handleCopyShareLink}
         onClose={() => setKeepsakeState(null)}
       />
+
+      <ArchivalTooltipHost />
     </div>
   );
 }

@@ -128,4 +128,28 @@ test('mergeReadingRecords deduplicates by id, prefers newer note edits, and sort
 test('buildBackupFilename produces dated JSON filename', () => {
   const ms = new Date(2026, 11, 30, 12, 0, 0).getTime();
   assert.equal(buildBackupFilename(ms), '答案之書-备份-2026-12-30.json');
+  assert.equal(buildBackupFilename(ms, 'bookmarks'), '答案之書-书签备份-2026-12-30.json');
+});
+
+test('bookmarks-only backup exports only favorites and omits preferences', async () => {
+  const { filterRecordsForImportScope } = await import('./backup');
+  const regular: ReadingRecord = { ...SAMPLE_RECORD, id: 'rec-reg', isFavorite: false };
+  const json = serializeBackup({
+    history: [SAMPLE_RECORD, regular],
+    usageCount: 10,
+    scope: 'bookmarks',
+    preferences: { soundEnabled: false },
+  });
+  const parsed = parseAndValidateBackup(json);
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+  assert.equal(parsed.data.scope, 'bookmarks');
+  assert.equal(parsed.data.history.length, 1);
+  assert.equal(parsed.data.history[0]?.id, 'rec-1');
+  assert.deepEqual(parsed.data.preferences, {});
+  assert.deepEqual(
+    filterRecordsForImportScope([SAMPLE_RECORD, regular], 'bookmarks').map((r) => r.id),
+    ['rec-1'],
+  );
+  assert.equal(filterRecordsForImportScope([SAMPLE_RECORD, regular], 'all').length, 2);
 });
