@@ -488,20 +488,20 @@ export function BookAboutSpread({
             </div>
           </div>
 
-          {/* Performance options */}
+          {/* Eco & motion options */}
           <div className="space-y-2.5 [@media(max-height:540px)]:space-y-1.5">
             <p className="text-sm font-medium text-[#231d17] dark:text-[#f2ede2] [@media(max-height:540px)]:text-xs">
-              性能选项
+              动效与节能
             </p>
             <div className="flex items-center justify-between gap-3 rounded-xl border border-[#8d6833]/20 bg-[#fbf7ee]/55 px-3 py-2 dark:border-[#d7b982]/18 dark:bg-transparent [@media(max-height:540px)]:py-1.5">
               <p className="text-xs font-medium text-[#231d17] dark:text-[#f2ede2] [@media(max-height:540px)]:text-[11px]">
-                性能模式
+                精简动效
               </p>
               <button
                 type="button"
                 role="switch"
                 aria-checked={reducedMotion}
-                aria-label="性能模式"
+                aria-label="精简动效"
                 data-testid="performance-mode-toggle"
                 onClick={onToggleReducedMotion}
                 className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] tracking-wider transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982] ${

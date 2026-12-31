@@ -40,6 +40,8 @@ import {
   getPerformanceAutoNoticeMessage,
   readStaticDeviceSignals,
   startFrameRateProbe,
+  subscribeBatteryLowPower,
+  subscribePowerSaveSignal,
   type PerformanceAutoReason,
 } from './utils/performance';
 import { pickMatchingPlateIndex } from './utils/plates';
@@ -210,8 +212,8 @@ export default function App() {
     return () => mq.removeEventListener('change', handler);
   }, []);
 
-  // Auto-detect reduced-motion preference, low hardware specs, or sluggish runtime FPS
-  // when the user has not explicitly saved a manual Performance Mode preference.
+  // Auto-detect reduced-motion preference, power/data-save signals, low battery (<=20% unplugged),
+  // low hardware specs, or sluggish runtime FPS when the user has not saved a manual preference.
   useEffect(() => {
     if (reducedMotionPreference !== 'auto') {
       setAutoPerfReason(null);
@@ -234,16 +236,63 @@ export default function App() {
     };
 
     const staticReason = detectStaticPerformanceReason(readStaticDeviceSignals());
+    let batteryReason: PerformanceAutoReason | null = null;
+    let powerSaveActive = staticReason === 'power-save';
+    let fpsLowDetected = false;
+
+    const syncDynamicReason = () => {
+      const nextStatic = detectStaticPerformanceReason(readStaticDeviceSignals());
+      const nextReason =
+        (nextStatic && nextStatic !== 'power-save' ? nextStatic : null) ??
+        batteryReason ??
+        (powerSaveActive ? 'power-save' : null) ??
+        (fpsLowDetected ? 'low-fps' : null);
+
+      if (nextReason) {
+        showAutoNotice(nextReason);
+      } else {
+        setAutoPerfReason(null);
+        setPerfNoticeVisible(false);
+      }
+    };
+
     if (staticReason) {
       showAutoNotice(staticReason);
-      return;
+      if (staticReason !== 'power-save') {
+        return;
+      }
     }
 
-    return startFrameRateProbe({
-      onSlowDetected: () => {
-        showAutoNotice('low-fps');
+    const cleanupPowerSave = subscribePowerSaveSignal({
+      onChange: (enabled) => {
+        if (enabled === powerSaveActive) return;
+        powerSaveActive = enabled;
+        syncDynamicReason();
       },
     });
+
+    const cleanupBattery = subscribeBatteryLowPower({
+      onChange: (reason) => {
+        if (reason === batteryReason) return;
+        batteryReason = reason;
+        syncDynamicReason();
+      },
+    });
+
+    const cleanupFps = staticReason
+      ? () => {}
+      : startFrameRateProbe({
+          onSlowDetected: () => {
+            fpsLowDetected = true;
+            syncDynamicReason();
+          },
+        });
+
+    return () => {
+      cleanupPowerSave();
+      cleanupBattery();
+      cleanupFps();
+    };
   }, [announce, reducedMotionPreference]);
 
   useEffect(() => {
@@ -319,13 +368,13 @@ export default function App() {
     const nextPref: ReducedMotionPreference = reducedMotion ? 'no-preference' : 'reduce';
     setReducedMotionPreference(nextPref);
     dismissPerfNotice();
-    announce(nextPref === 'reduce' ? '已开启性能模式' : '已关闭性能模式');
+    announce(nextPref === 'reduce' ? '已开启精简动效' : '已关闭精简动效');
   }, [announce, dismissPerfNotice, reducedMotion]);
 
   const handleDisablePerfModeFromNotice = useCallback(() => {
     setReducedMotionPreference('no-preference');
     dismissPerfNotice();
-    announce('已关闭性能模式');
+    announce('已关闭精简动效');
   }, [announce, dismissPerfNotice]);
 
   useEffect(() => {

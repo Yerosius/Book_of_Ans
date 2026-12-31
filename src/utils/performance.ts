@@ -1,4 +1,9 @@
-export type PerformanceAutoReason = 'reduced-motion' | 'low-hardware' | 'low-fps';
+export type PerformanceAutoReason =
+  | 'reduced-motion'
+  | 'low-battery'
+  | 'power-save'
+  | 'low-hardware'
+  | 'low-fps';
 
 export interface StaticDeviceSignals {
   prefersReducedMotion: boolean;
@@ -6,6 +11,13 @@ export interface StaticDeviceSignals {
   deviceMemory?: number;
   saveData?: boolean;
 }
+
+export interface BatterySignals {
+  level?: number;
+  charging?: boolean;
+}
+
+export const LOW_BATTERY_THRESHOLD = 0.2;
 
 export interface FrameProbeResult {
   slow: boolean;
@@ -19,9 +31,24 @@ const SLOW_MEDIAN_MS = 40; // < 25 FPS (avoids false-positives on 30Hz power-sav
 const SLOW_FRAME_MS = 34;
 const SLOW_FRAME_RATIO = 0.6;
 
+export function detectBatteryPerformanceReason(
+  battery: BatterySignals | null | undefined,
+): PerformanceAutoReason | null {
+  if (!battery || typeof battery.level !== 'number' || !Number.isFinite(battery.level)) {
+    return null;
+  }
+  if (battery.charging === true) {
+    return null;
+  }
+  if (battery.level >= 0 && battery.level <= LOW_BATTERY_THRESHOLD) {
+    return 'low-battery';
+  }
+  return null;
+}
+
 /**
  * Evaluates zero-cost static browser signals to decide whether to auto-enable
- * performance mode when the user has not explicitly saved a manual preference.
+ * eco mode (节能模式) when the user has not explicitly saved a manual preference.
  * Undefined hardware hints (e.g., Firefox/Safari omitting `deviceMemory`) are ignored.
  */
 export function detectStaticPerformanceReason(
@@ -29,6 +56,10 @@ export function detectStaticPerformanceReason(
 ): PerformanceAutoReason | null {
   if (signals.prefersReducedMotion) {
     return 'reduced-motion';
+  }
+
+  if (signals.saveData === true) {
+    return 'power-save';
   }
 
   if (
@@ -44,10 +75,6 @@ export function detectStaticPerformanceReason(
     signals.deviceMemory > 0 &&
     signals.deviceMemory <= 2
   ) {
-    return 'low-hardware';
-  }
-
-  if (signals.saveData === true) {
     return 'low-hardware';
   }
 
@@ -179,9 +206,105 @@ export function startFrameRateProbe(params: {
   return cleanup;
 }
 
+interface BatteryManagerLike extends EventTarget {
+  level: number;
+  charging: boolean;
+}
+
+interface NetworkConnectionLike extends EventTarget {
+  saveData?: boolean;
+}
+
+/**
+ * Subscribes to the Battery Status API (where supported, e.g., Chromium/Android)
+ * to auto-enable eco mode when unplugged and battery level is at or below 20%.
+ */
+export function subscribeBatteryLowPower(params: {
+  onChange: (reason: PerformanceAutoReason | null) => void;
+  win?: Window;
+}): () => void {
+  const win = params.win ?? (typeof window !== 'undefined' ? window : undefined);
+  if (!win) return () => {};
+  const nav = win.navigator as Navigator & {
+    getBattery?: () => Promise<BatteryManagerLike>;
+  };
+  if (typeof nav?.getBattery !== 'function') {
+    return () => {};
+  }
+
+  let disposed = false;
+  let batteryRef: BatteryManagerLike | null = null;
+
+  const emit = () => {
+    if (disposed || !batteryRef) return;
+    params.onChange(
+      detectBatteryPerformanceReason({
+        level: batteryRef.level,
+        charging: batteryRef.charging,
+      }),
+    );
+  };
+
+  nav
+    .getBattery()
+    .then((battery) => {
+      if (disposed || !battery) return;
+      batteryRef = battery;
+      emit();
+      battery.addEventListener?.('levelchange', emit);
+      battery.addEventListener?.('chargingchange', emit);
+    })
+    .catch(() => {
+      // Silently ignore when Battery Status API is unavailable or blocked
+    });
+
+  return () => {
+    disposed = true;
+    if (batteryRef) {
+      batteryRef.removeEventListener?.('levelchange', emit);
+      batteryRef.removeEventListener?.('chargingchange', emit);
+      batteryRef = null;
+    }
+  };
+}
+
+/**
+ * Subscribes to Network Information `saveData` changes (often toggled alongside
+ * Android/browser power- and data-saving modes).
+ */
+export function subscribePowerSaveSignal(params: {
+  onChange: (enabled: boolean) => void;
+  win?: Window;
+}): () => void {
+  const win = params.win ?? (typeof window !== 'undefined' ? window : undefined);
+  if (!win) return () => {};
+  const nav = win.navigator as Navigator & {
+    connection?: NetworkConnectionLike;
+  };
+  const conn = nav?.connection;
+  if (!conn || typeof conn.addEventListener !== 'function') {
+    return () => {};
+  }
+
+  const handleChange = () => {
+    params.onChange(conn.saveData === true);
+  };
+
+  conn.addEventListener('change', handleChange);
+  return () => {
+    conn.removeEventListener?.('change', handleChange);
+  };
+}
+
 export function getPerformanceAutoNoticeMessage(reason: PerformanceAutoReason): string {
   if (reason === 'reduced-motion') {
-    return '检测到系统已开启减弱动态效果，已自动开启性能模式';
+    return '检测到系统已开启减弱动态效果，已自动开启精简动效';
   }
-  return '检测到设备性能较弱，已自动开启性能模式';
+  if (reason === 'low-battery') {
+    return '检测到设备电量偏低（≤20%），已自动开启精简动效';
+  }
+  if (reason === 'power-save') {
+    return '检测到省电或省流量状态，已自动开启精简动效';
+  }
+  return '检测到设备负载较高，已自动开启精简动效';
 }

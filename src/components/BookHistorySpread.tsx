@@ -1,5 +1,17 @@
-import { useId, useMemo, useRef, useState } from 'react';
-import { Bookmark, BookOpen, Check, PenLine, Search, Share2, Trash2, X } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  Bookmark,
+  BookOpen,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Filter,
+  PenLine,
+  Search,
+  Share2,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { CHAPTER_MAP } from '../data/answers';
 import type { ReadingRecord } from '../types/oracle';
 import {
@@ -58,6 +70,7 @@ export function BookHistorySpread({
   const searchInputId = useId();
   const [query, setQuery] = useState('');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [sameQuestionFilter, setSameQuestionFilter] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(records[0]?.id ?? null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
@@ -69,14 +82,32 @@ export function BookHistorySpread({
   const spreadRef = useRef<HTMLDivElement>(null);
   const leftPageRef = useRef<HTMLElement>(null);
   const rightPageRef = useRef<HTMLElement>(null);
+  const rightScrollRef = useRef<HTMLDivElement>(null);
+  const verticalTouchRef = useRef<{
+    x: number;
+    y: number;
+    scrollTop: number;
+    maxScroll: number;
+  } | null>(null);
 
-  const visibleRecords = useMemo(
-    () => filterHistoryRecords(records, query, favoritesOnly),
-    [records, query, favoritesOnly],
-  );
+  const visibleRecords = useMemo(() => {
+    const base = sameQuestionFilter
+      ? records.filter(
+          (r) => !r.isSilentQuestion && r.question.trim() === sameQuestionFilter,
+        )
+      : records;
+    return filterHistoryRecords(base, query, favoritesOnly);
+  }, [records, sameQuestionFilter, query, favoritesOnly]);
 
-  const activeRecord =
-    visibleRecords.find((r) => r.id === selectedId) ?? visibleRecords[0] ?? null;
+  const activeIndex = useMemo(() => {
+    if (visibleRecords.length === 0) return -1;
+    const idx = visibleRecords.findIndex((r) => r.id === selectedId);
+    return idx >= 0 ? idx : 0;
+  }, [visibleRecords, selectedId]);
+
+  const activeRecord = activeIndex >= 0 ? visibleRecords[activeIndex] : null;
+  const hasPrevRecord = activeIndex > 0;
+  const hasNextRecord = activeIndex >= 0 && activeIndex < visibleRecords.length - 1;
 
   const activePlateAsset = useMemo(
     () =>
@@ -86,14 +117,53 @@ export function BookHistorySpread({
     [activeRecord],
   );
 
-  const sameQuestionMatches = useMemo(() => {
-    if (!activeRecord || activeRecord.isSilentQuestion) return [];
-    const targetQ = activeRecord.question.trim();
-    if (!targetQ || targetQ === '同阅此页') return [];
+  const activeQuestionKey =
+    activeRecord && !activeRecord.isSilentQuestion
+      ? activeRecord.question.trim()
+      : '';
+
+  const sameQuestionTotalCount = useMemo(() => {
+    if (!activeQuestionKey || activeQuestionKey === '同阅此页') return 0;
     return records.filter(
-      (r) => !r.isSilentQuestion && r.id !== activeRecord.id && r.question.trim() === targetQ,
+      (r) => !r.isSilentQuestion && r.question.trim() === activeQuestionKey,
+    ).length;
+  }, [activeQuestionKey, records]);
+
+  const isFilteredToActiveQuestion =
+    Boolean(activeQuestionKey) && sameQuestionFilter === activeQuestionKey;
+
+  // Clear exact-question filter if all matching records have been deleted/cleared
+  useEffect(() => {
+    if (!sameQuestionFilter) return;
+    const stillExists = records.some(
+      (r) => !r.isSilentQuestion && r.question.trim() === sameQuestionFilter,
     );
-  }, [activeRecord, records]);
+    if (!stillExists) {
+      setSameQuestionFilter(null);
+    }
+  }, [records, sameQuestionFilter]);
+
+  const handleToggleSameQuestionFilter = () => {
+    if (!activeRecord || !activeQuestionKey || activeQuestionKey === '同阅此页') return;
+    if (isFilteredToActiveQuestion) {
+      setSameQuestionFilter(null);
+      setSelectedId(activeRecord.id);
+      return;
+    }
+    setSameQuestionFilter(activeQuestionKey);
+    setFavoritesOnly(false);
+    setQuery('');
+    setSelectedId(activeRecord.id);
+    setEditingNoteId(null);
+  };
+
+  const handleSelectRelative = (delta: -1 | 1) => {
+    if (activeIndex < 0) return;
+    const nextIdx = activeIndex + delta;
+    if (nextIdx < 0 || nextIdx >= visibleRecords.length) return;
+    setSelectedId(visibleRecords[nextIdx].id);
+    setEditingNoteId(null);
+  };
 
   const rightAstrolabeGanzhi = useMemo(
     () => getGanzhiDateInfo(activeRecord ? activeRecord.createdAt : Date.now()),
@@ -309,6 +379,32 @@ export function BookHistorySpread({
             </div>
           </div>
 
+          {sameQuestionFilter ? (
+            <div
+              data-testid="same-question-filter-bar"
+              className="mb-2 flex shrink-0 items-center justify-between gap-2 rounded-xl border border-[#8d6833]/25 bg-[#c29b5f]/12 px-2.5 py-1 text-[11px] text-[#5e4420] dark:border-[#d7b982]/26 dark:bg-[#d7b982]/12 dark:text-[#eadbc0] [@media(max-height:540px)]:mb-1.5 [@media(max-height:540px)]:py-0.5"
+            >
+              <span className="flex min-w-0 items-center gap-1.5">
+                <Filter className="h-3 w-3 shrink-0 opacity-80" aria-hidden="true" />
+                <span className="truncate">
+                  同问：{sameQuestionFilter}
+                </span>
+                <span className="shrink-0 opacity-75">
+                  ({toChineseUppercaseNumber(visibleRecords.length)})
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setSameQuestionFilter(null)}
+                aria-label="清除同问筛选"
+                title="清除同问筛选"
+                className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#735222] transition-colors hover:bg-[#8d6833]/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#d7b982] dark:hover:bg-[#d7b982]/20"
+              >
+                <X className="h-3 w-3" aria-hidden="true" />
+              </button>
+            </div>
+          ) : null}
+
           <p className="sr-only" aria-live="polite">
             当前显示 {visibleRecords.length} 条记录
           </p>
@@ -340,10 +436,23 @@ export function BookHistorySpread({
                 <p className="text-xs tracking-wider text-[#5c5043] dark:text-[#98a2b4]">
                   {records.length === 0
                     ? '还没有翻过书页。'
-                    : favoritesOnly && !query.trim()
+                    : favoritesOnly && !query.trim() && !sameQuestionFilter
                       ? '还没有加过书签。'
                       : '没有找到匹配的记录。'}
                 </p>
+                {sameQuestionFilter ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSameQuestionFilter(null);
+                      setFavoritesOnly(false);
+                      setQuery('');
+                    }}
+                    className="mt-2 cursor-pointer text-[11px] text-[#735222] underline-offset-4 hover:underline dark:text-[#d7b982]"
+                  >
+                    清除筛选
+                  </button>
+                ) : null}
               </div>
             </div>
           ) : (
@@ -432,7 +541,47 @@ export function BookHistorySpread({
       <section
         ref={rightPageRef}
         aria-label="记录右页"
-        className="paper-page-right book-page-pad relative flex h-full min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-r-[12px] text-[#231d17] dark:text-[#ece6d9]"
+        onTouchStart={(e) => {
+          if (visibleRecords.length <= 1) return;
+          const target = e.target as HTMLElement | null;
+          if (target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA') return;
+          const touch = e.touches[0];
+          if (!touch) return;
+          const scroller = rightScrollRef.current;
+          const maxScroll = scroller
+            ? Math.max(0, scroller.scrollHeight - scroller.clientHeight)
+            : 0;
+          verticalTouchRef.current = {
+            x: touch.clientX,
+            y: touch.clientY,
+            scrollTop: scroller ? scroller.scrollTop : 0,
+            maxScroll,
+          };
+        }}
+        onTouchCancel={() => {
+          verticalTouchRef.current = null;
+        }}
+        onTouchEnd={(e) => {
+          const start = verticalTouchRef.current;
+          verticalTouchRef.current = null;
+          if (!start || visibleRecords.length <= 1) return;
+          const touch = e.changedTouches[0];
+          if (!touch) return;
+          const dx = touch.clientX - start.x;
+          const dy = touch.clientY - start.y;
+          // Require clear vertical dominance so horizontal camera-pan swipes never conflict
+          if (Math.abs(dy) < 56 || Math.abs(dx) >= 40 || Math.abs(dy) <= Math.abs(dx) * 1.4) {
+            return;
+          }
+          // When detail content overflows, only switch once scrolled to the corresponding edge
+          if (start.maxScroll > 4) {
+            if (dy < 0 && start.scrollTop < start.maxScroll - 4) return;
+            if (dy > 0 && start.scrollTop > 4) return;
+          }
+          // Swipe up -> next (older) record; swipe down -> previous (newer) record
+          handleSelectRelative(dy < 0 ? 1 : -1);
+        }}
+        className="paper-page-right book-page-pad relative flex h-full min-h-0 flex-1 flex-col justify-between overflow-hidden overscroll-y-contain rounded-r-[12px] text-[#231d17] dark:text-[#ece6d9]"
       >
         {/* Restrained concentric astrolabe + faint copperplate watermark when viewing an active record */}
         {activeRecord ? (
@@ -476,33 +625,22 @@ export function BookHistorySpread({
           ) : null}
         </div>
 
-        <div className="paper-scroll relative z-10 my-3 flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto text-center [@media(max-height:540px)]:my-1.5">
+        <div
+          ref={rightScrollRef}
+          className="paper-scroll relative z-10 my-3 flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-y-contain text-center [@media(max-height:540px)]:my-1.5"
+        >
           <div className="my-auto flex w-full flex-col items-center">
           {activeRecord ? (
-            <div className="reveal-ink flex w-full max-w-sm flex-col items-center">
+            <div key={activeRecord.id} className="reveal-ink flex w-full max-w-sm flex-col items-center">
               {renderRecordDetailBody(activeRecord)}
 
-              {sameQuestionMatches.length > 0 ? (() => {
-                const prev = sameQuestionMatches[0];
-                const prevGanzhi = getGanzhiDateInfo(prev.createdAt);
-                return (
-                  <button
-                    type="button"
-                    data-testid="same-question-compare"
-                    onClick={() => {
-                      setSelectedId(prev.id);
-                      setEditingNoteId(null);
-                    }}
-                    className="mt-4 max-w-[19rem] cursor-pointer rounded-xl border border-[#8d6833]/22 bg-[#fbf7ee]/65 px-3 py-1.5 text-[11px] leading-snug text-[#6e5635] transition-colors hover:border-[#8d6833]/50 hover:bg-[#c29b5f]/12 dark:border-[#d7b982]/22 dark:bg-[#1a2232]/70 dark:text-[#d7b982]/88 dark:hover:border-[#d7b982]/48 dark:hover:bg-[#d7b982]/12 [@media(max-height:540px)]:mt-2.5"
-                  >
-                    同问 {toChineseUppercaseNumber(sameQuestionMatches.length + 1)} 次 · 上次：
-                    <span className="font-oracle font-medium">「{prev.answer}」</span>
-                    <span className="ml-1 opacity-75">
-                      ({prevGanzhi.monthStr}{prevGanzhi.dayStr})
-                    </span>
-                  </button>
-                );
-              })() : null}
+              {sameQuestionTotalCount > 1 ? (
+                <p className="mt-3 text-[11px] tracking-wider text-[#7c7060] dark:text-[#98a2b4] [@media(max-height:540px)]:mt-2">
+                  {isFilteredToActiveQuestion
+                    ? `已筛选 · 同问 ${toChineseUppercaseNumber(sameQuestionTotalCount)} 次`
+                    : `同问 ${toChineseUppercaseNumber(sameQuestionTotalCount)} 次`}
+                </p>
+              ) : null}
             </div>
           ) : (
             <div className="flex flex-col items-center gap-2 [@media(max-height:540px)]:gap-1">
@@ -534,6 +672,37 @@ export function BookHistorySpread({
           )}
           </div>
         </div>
+
+        {activeRecord && visibleRecords.length > 1 ? (
+          <div
+            data-testid="history-record-pager"
+            className="relative z-10 mb-2 flex shrink-0 items-center justify-center gap-3 [@media(max-height:540px)]:mb-1 [@media(max-height:540px)]:gap-2"
+          >
+            <button
+              type="button"
+              disabled={!hasPrevRecord}
+              onClick={() => handleSelectRelative(-1)}
+              aria-label="上一则记录"
+              title="上一则记录"
+              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-[#8d6833]/24 bg-[#fbf7ee]/70 text-[#6e5635] transition-colors hover:border-[#8d6833]/55 hover:bg-[#c29b5f]/14 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:cursor-not-allowed disabled:opacity-35 dark:border-[#d7b982]/22 dark:bg-[#1a2232]/65 dark:text-[#d7b982]/90 dark:hover:border-[#d7b982]/50 dark:hover:bg-[#d7b982]/14 [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
+            >
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <span className="min-w-[3.5rem] text-center text-[11px] tabular-nums tracking-wider text-[#7c7060] dark:text-[#98a2b4]">
+              {toChineseUppercaseNumber(activeIndex + 1)} / {toChineseUppercaseNumber(visibleRecords.length)}
+            </span>
+            <button
+              type="button"
+              disabled={!hasNextRecord}
+              onClick={() => handleSelectRelative(1)}
+              aria-label="下一则记录"
+              title="下一则记录"
+              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-[#8d6833]/24 bg-[#fbf7ee]/70 text-[#6e5635] transition-colors hover:border-[#8d6833]/55 hover:bg-[#c29b5f]/14 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:cursor-not-allowed disabled:opacity-35 dark:border-[#d7b982]/22 dark:bg-[#1a2232]/65 dark:text-[#d7b982]/90 dark:hover:border-[#d7b982]/50 dark:hover:bg-[#d7b982]/14 [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
+            >
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        ) : null}
 
         <div className="book-bar-bottom relative z-10 flex shrink-0 items-center justify-between gap-2 border-t border-[#231d17]/10 text-xs text-[#7b7164] dark:border-[#d7b982]/14 dark:text-[#8993a6]">
           {activeRecord ? (
@@ -603,6 +772,27 @@ export function BookHistorySpread({
               >
                 <Trash2 className="h-[15.5px] w-[15.5px] [@media(max-height:540px)]:h-[14px] [@media(max-height:540px)]:w-[14px]" aria-hidden="true" />
               </button>
+              {sameQuestionTotalCount > 1 ? (
+                <button
+                  type="button"
+                  data-testid="same-question-compare"
+                  onClick={handleToggleSameQuestionFilter}
+                  aria-pressed={isFilteredToActiveQuestion}
+                  aria-label={isFilteredToActiveQuestion ? '取消同问筛选' : `筛选同问（共${sameQuestionTotalCount}次）`}
+                  title={isFilteredToActiveQuestion ? '取消同问筛选' : `筛选同问（共${sameQuestionTotalCount}次）`}
+                  className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7 ${
+                    isFilteredToActiveQuestion
+                      ? 'bg-[#c29b5f]/22 text-[#6e4a18] dark:bg-[#d7b982]/22 dark:text-[#f2e2c2]'
+                      : 'text-[#615547] hover:bg-[#231d17]/8 hover:text-[#231d17] dark:text-[#9ea7b8] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2]'
+                  }`}
+                >
+                  <Filter
+                    className="h-[15px] w-[15px] [@media(max-height:540px)]:h-[13.5px] [@media(max-height:540px)]:w-[13.5px]"
+                    fill={isFilteredToActiveQuestion ? 'currentColor' : 'none'}
+                    aria-hidden="true"
+                  />
+                </button>
+              ) : null}
             </div>
           ) : (
             <span aria-hidden="true" />

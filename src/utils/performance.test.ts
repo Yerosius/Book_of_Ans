@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  detectBatteryPerformanceReason,
   detectStaticPerformanceReason,
   evaluateFrameTimings,
   getPerformanceAutoNoticeMessage,
@@ -39,7 +40,7 @@ test('detectStaticPerformanceReason prioritizes reduced-motion and catches low h
       prefersReducedMotion: false,
       saveData: true,
     }),
-    'low-hardware',
+    'power-save',
   );
 
   // Undefined hints (e.g., Firefox/Safari omitting deviceMemory) must not false-positive
@@ -83,17 +84,34 @@ test('evaluateFrameTimings ignores GC spikes and 30Hz screens while catching sus
   assert.equal(evaluateFrameTimings([80, 90, 85]).slow, false);
 });
 
-test('getPerformanceAutoNoticeMessage distinguishes reduced-motion and weak hardware', () => {
+test('detectBatteryPerformanceReason triggers only when unplugged and at or below 20%', () => {
+  assert.equal(detectBatteryPerformanceReason({ level: 0.2, charging: false }), 'low-battery');
+  assert.equal(detectBatteryPerformanceReason({ level: 0.12, charging: false }), 'low-battery');
+  assert.equal(detectBatteryPerformanceReason({ level: 0.21, charging: false }), null);
+  assert.equal(detectBatteryPerformanceReason({ level: 0.15, charging: true }), null);
+  assert.equal(detectBatteryPerformanceReason({ level: undefined, charging: false }), null);
+  assert.equal(detectBatteryPerformanceReason(null), null);
+});
+
+test('getPerformanceAutoNoticeMessage distinguishes all reduced-motion triggers', () => {
   assert.equal(
     getPerformanceAutoNoticeMessage('reduced-motion'),
-    '检测到系统已开启减弱动态效果，已自动开启性能模式',
+    '检测到系统已开启减弱动态效果，已自动开启精简动效',
+  );
+  assert.equal(
+    getPerformanceAutoNoticeMessage('low-battery'),
+    '检测到设备电量偏低（≤20%），已自动开启精简动效',
+  );
+  assert.equal(
+    getPerformanceAutoNoticeMessage('power-save'),
+    '检测到省电或省流量状态，已自动开启精简动效',
   );
   assert.equal(
     getPerformanceAutoNoticeMessage('low-hardware'),
-    '检测到设备性能较弱，已自动开启性能模式',
+    '检测到设备负载较高，已自动开启精简动效',
   );
   assert.equal(
     getPerformanceAutoNoticeMessage('low-fps'),
-    '检测到设备性能较弱，已自动开启性能模式',
+    '检测到设备负载较高，已自动开启精简动效',
   );
 });
