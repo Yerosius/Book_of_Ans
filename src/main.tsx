@@ -1,5 +1,6 @@
 import {createRoot} from 'react-dom/client';
 import {registerSW} from 'virtual:pwa-register';
+import '@fontsource-variable/noto-serif-sc';
 import App from './App.tsx';
 import './index.css';
 

@@ -579,7 +579,7 @@ function drawPlatformColophon(
 ): void {
   const cnLabel = '答案之書';
   const enLabel = 'The Book of Answers';
-  const cnFont = '600 18.5px "Noto Serif SC", Georgia, serif';
+  const cnFont = '600 18.5px "Noto Serif SC Variable", "Noto Serif SC", Georgia, serif';
   const enFont = 'italic 400 14px "Cormorant Garamond", Georgia, serif';
   const gap = 10;
 
@@ -739,15 +739,15 @@ export function renderSingleKeepsakeCardToCanvas(
   drawArchivalCardShell(ctx, width, height, theme);
 
   const questionDisplay = getKeepsakeQuestionDisplay(record);
-  ctx.font = '400 22px "Noto Serif SC", Georgia, serif';
+  ctx.font = '400 22px "Noto Serif SC Variable", "Noto Serif SC", Georgia, serif';
   const qLines = hideQuestion ? [] : wrapCanvasText(ctx, questionDisplay, 504).slice(0, 3);
 
-  ctx.font = '600 46px "Noto Serif SC", Georgia, serif';
+  ctx.font = '600 46px "Noto Serif SC Variable", "Noto Serif SC", Georgia, serif';
   const aLines = wrapCanvasText(ctx, record.answer, 512);
 
   const hasNote = Boolean(showNote && record.note.trim());
   const noteMaxW = showQr ? width - 84 - 70 - 28 - 84 : width - 168;
-  const noteFont = 'italic 400 15.5px "Noto Serif SC", Georgia, serif';
+  const noteFont = 'italic 400 15.5px "Noto Serif SC Variable", "Noto Serif SC", Georgia, serif';
   ctx.font = noteFont;
   const nLines = hasNote
     ? wrapCanvasText(ctx, `“${record.note.trim()}”`, noteMaxW).slice(0, 2)
@@ -868,7 +868,7 @@ export function renderSingleKeepsakeCardToCanvas(
     }
 
     ctx.fillStyle = theme.questionInk;
-    ctx.font = '400 22px "Noto Serif SC", Georgia, serif';
+    ctx.font = '400 22px "Noto Serif SC Variable", "Noto Serif SC", Georgia, serif';
     qLines.forEach((line, idx) => {
       ctx.fillText(line, width / 2, qStartY + idx * 34);
     });
@@ -882,7 +882,7 @@ export function renderSingleKeepsakeCardToCanvas(
   ctx.stroke();
 
   ctx.fillStyle = theme.answerInk;
-  ctx.font = '600 46px "Noto Serif SC", Georgia, serif';
+  ctx.font = '600 46px "Noto Serif SC Variable", "Noto Serif SC", Georgia, serif';
   aLines.forEach((line, idx) => {
     ctx.fillText(line, width / 2, aStartY + idx * 68);
   });
@@ -1122,15 +1122,15 @@ export function renderTimelineCardToCanvas(
     showNote,
     mixedQuestions,
     measureQuestion: (text, maxW) => {
-      ctx.font = '600 22px "Noto Serif SC", Georgia, serif';
+      ctx.font = '600 22px "Noto Serif SC Variable", "Noto Serif SC", Georgia, serif';
       return wrapCanvasText(ctx, text, maxW);
     },
     measureAnswer: (text, maxW) => {
-      ctx.font = '600 22px "Noto Serif SC", Georgia, serif';
+      ctx.font = '600 22px "Noto Serif SC Variable", "Noto Serif SC", Georgia, serif';
       return wrapCanvasText(ctx, text, maxW);
     },
     measureNote: (text, maxW) => {
-      ctx.font = 'italic 400 14.5px "Noto Serif SC", Georgia, serif';
+      ctx.font = 'italic 400 14.5px "Noto Serif SC Variable", "Noto Serif SC", Georgia, serif';
       return wrapCanvasText(ctx, text, maxW);
     },
   });
@@ -1207,7 +1207,7 @@ export function renderTimelineCardToCanvas(
     ctx.fillText('所问', width / 2, 150);
 
     ctx.fillStyle = theme.questionInk;
-    ctx.font = '600 22px "Noto Serif SC", Georgia, serif';
+    ctx.font = '600 22px "Noto Serif SC Variable", "Noto Serif SC", Georgia, serif';
     qLines.forEach((line, idx) => {
       ctx.fillText(line, width / 2, 182 + idx * 32);
     });
@@ -1294,7 +1294,7 @@ export function renderTimelineCardToCanvas(
 
     // Answer lines
     ctx.fillStyle = theme.answerInk;
-    ctx.font = '600 22px "Noto Serif SC", Georgia, serif';
+    ctx.font = '600 22px "Noto Serif SC Variable", "Noto Serif SC", Georgia, serif';
     answerLines.forEach((line, lineIdx) => {
       ctx.fillText(line, contentX, answerBaseY + lineIdx * 32);
     });
@@ -1313,7 +1313,7 @@ export function renderTimelineCardToCanvas(
     if (noteLines.length > 0) {
       const noteBaseY = tagY + 23;
       ctx.fillStyle = theme.noteInk;
-      ctx.font = 'italic 400 14.5px "Noto Serif SC", Georgia, serif';
+      ctx.font = 'italic 400 14.5px "Noto Serif SC Variable", "Noto Serif SC", Georgia, serif';
       noteLines.forEach((line, lineIdx) => {
         ctx.fillText(line, contentX, noteBaseY + lineIdx * 22);
       });

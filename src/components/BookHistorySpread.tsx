@@ -158,10 +158,10 @@ export function BookHistorySpread({
   const favoritesOnly = historyTab === 'favorites';
 
   useEffect(() => {
-    if (isSearchOpen && !isTimelineMode) {
+    if (isSearchOpen) {
       searchInputRef.current?.focus();
     }
-  }, [isSearchOpen, isTimelineMode]);
+  }, [isSearchOpen]);
   const resolvedOnly = historyTab === 'resolved';
 
   const favoriteCount = useMemo(
@@ -187,14 +187,29 @@ export function BookHistorySpread({
     }
   }, [historyTab, favoriteCount, resolvedCount]);
 
+  const timelineThreadRecords = useMemo(() => {
+    if (!isTimelineMode || !timelineThreadKey) return [];
+    return records
+      .filter((r) => getQuestionThreadKey(r) === timelineThreadKey)
+      .sort((a, b) => a.createdAt - b.createdAt);
+  }, [records, isTimelineMode, timelineThreadKey]);
+
+  const timelineOrdinalMap = useMemo(() => {
+    const map = new Map<string, number>();
+    timelineThreadRecords.forEach((rec, index) => {
+      map.set(rec.id, index + 1);
+    });
+    return map;
+  }, [timelineThreadRecords]);
+
   const visibleRecords = useMemo(() => {
     if (isTimelineMode && timelineThreadKey) {
-      return records
-        .filter((r) => getQuestionThreadKey(r) === timelineThreadKey)
-        .sort((a, b) => a.createdAt - b.createdAt);
+      return query.trim()
+        ? filterHistoryRecords(timelineThreadRecords, query, false, false)
+        : timelineThreadRecords;
     }
     return filterHistoryRecords(records, query, favoritesOnly, resolvedOnly);
-  }, [records, isTimelineMode, timelineThreadKey, query, favoritesOnly, resolvedOnly]);
+  }, [records, isTimelineMode, timelineThreadKey, timelineThreadRecords, query, favoritesOnly, resolvedOnly]);
 
   // Build display rows folding multi-echo resolved threads independently under their latest echo
   const displayRows = useMemo(() => {
@@ -295,15 +310,15 @@ export function BookHistorySpread({
   }, [activeThreadKey, records]);
 
   const isTimelineResolved = useMemo(
-    () => (isTimelineMode ? visibleRecords.some((r) => r.resolved) : false),
-    [isTimelineMode, visibleRecords],
+    () => (isTimelineMode ? timelineThreadRecords.some((r) => r.resolved) : false),
+    [isTimelineMode, timelineThreadRecords],
   );
 
   const timelineResolvedAt = useMemo(() => {
     if (!isTimelineMode) return null;
-    const match = visibleRecords.find((r) => r.resolved && typeof r.resolvedAt === 'number');
+    const match = timelineThreadRecords.find((r) => r.resolved && typeof r.resolvedAt === 'number');
     return match?.resolvedAt ?? null;
-  }, [isTimelineMode, visibleRecords]);
+  }, [isTimelineMode, timelineThreadRecords]);
 
   const selectedMultiRecords = useMemo(
     () =>
@@ -626,6 +641,8 @@ export function BookHistorySpread({
     exitMultiSelect();
     if (isTimelineMode && timelineThreadKey === activeThreadKey) {
       setTimelineAnchorId(null);
+      setQuery('');
+      setIsSearchOpen(false);
       setSelectedId(activeRecord.id);
       return;
     }
@@ -912,9 +929,9 @@ export function BookHistorySpread({
   // Determine left-bottom clear button state based on active view mode
   const clearActionConfig = isTimelineMode
     ? {
-        available: visibleRecords.length > 0,
+        available: timelineThreadRecords.length > 0,
         tooltip: '删除此时间线',
-        confirmText: `删除此时间线（${toChineseUppercaseNumber(visibleRecords.length)}则）？`,
+        confirmText: `删除此时间线（${toChineseUppercaseNumber(timelineThreadRecords.length)}则）？`,
         confirmBtn: '确认删除',
       }
     : favoritesOnly
@@ -953,7 +970,10 @@ export function BookHistorySpread({
 
   const headerStatsText = (() => {
     if (isTimelineMode) {
-      return `共 ${toChineseUppercaseNumber(visibleRecords.length)} 次回响`;
+      if (query.trim()) {
+        return `筛出 ${toChineseUppercaseNumber(visibleRecords.length)} / ${toChineseUppercaseNumber(timelineThreadRecords.length)} 次回响`;
+      }
+      return `共 ${toChineseUppercaseNumber(timelineThreadRecords.length)} 次回响`;
     }
     const parts = [`记录 ${toChineseUppercaseNumber(records.length)}`];
     if (favoriteCount > 0) parts.push(`书签 ${toChineseUppercaseNumber(favoriteCount)}`);
@@ -1093,6 +1113,8 @@ export function BookHistorySpread({
                 data-testid="timeline-back-btn"
                 onClick={() => {
                   exitMultiSelect();
+                  setQuery('');
+                  setIsSearchOpen(false);
                   setTimelineAnchorId(null);
                 }}
                 aria-label="返回记录列表"
@@ -1136,124 +1158,62 @@ export function BookHistorySpread({
                 </p>
               ) : null}
             </div>
-          ) : (
-            <div className={`mb-2.5 flex shrink-0 items-center gap-2 [@media(max-height:540px)]:mb-1.5 ${showTabBar ? 'justify-between' : 'justify-end'}`}>
-              {showTabBar ? (
-                <div className="inline-flex items-center gap-0.5 rounded-xl border border-[#8d6833]/24 bg-[#fbf7ee]/65 p-0.5 text-xs dark:border-[#d7b982]/22 dark:bg-white/[0.04]">
+          ) : showTabBar ? (
+            <div className="mb-2.5 flex shrink-0 items-center [@media(max-height:540px)]:mb-1.5">
+              <div className="inline-flex items-center gap-0.5 rounded-xl border border-[#8d6833]/24 bg-[#fbf7ee]/65 p-0.5 text-xs dark:border-[#d7b982]/22 dark:bg-white/[0.04]">
+                <button
+                  type="button"
+                  aria-pressed={historyTab === 'all'}
+                  onClick={() => {
+                    exitMultiSelect();
+                    setHistoryTab('all');
+                  }}
+                  className={`cursor-pointer whitespace-nowrap rounded-lg border px-2 py-1 transition-all ${
+                    historyTab === 'all'
+                      ? 'archival-btn-active font-medium'
+                      : 'border-transparent text-[#5c5043] hover:text-[#231d17] dark:text-[#9ea7b8] dark:hover:text-[#f2ede2]'
+                  }`}
+                >
+                  全部
+                </button>
+                {showFavoritesTab ? (
                   <button
                     type="button"
-                    aria-pressed={historyTab === 'all'}
+                    aria-pressed={historyTab === 'favorites'}
                     onClick={() => {
                       exitMultiSelect();
-                      setHistoryTab('all');
+                      setHistoryTab('favorites');
                     }}
                     className={`cursor-pointer whitespace-nowrap rounded-lg border px-2 py-1 transition-all ${
-                      historyTab === 'all'
+                      historyTab === 'favorites'
                         ? 'archival-btn-active font-medium'
                         : 'border-transparent text-[#5c5043] hover:text-[#231d17] dark:text-[#9ea7b8] dark:hover:text-[#f2ede2]'
                     }`}
                   >
-                    全部
+                    书签
                   </button>
-                  {showFavoritesTab ? (
-                    <button
-                      type="button"
-                      aria-pressed={historyTab === 'favorites'}
-                      onClick={() => {
-                        exitMultiSelect();
-                        setHistoryTab('favorites');
-                      }}
-                      className={`cursor-pointer whitespace-nowrap rounded-lg border px-2 py-1 transition-all ${
-                        historyTab === 'favorites'
-                          ? 'archival-btn-active font-medium'
-                          : 'border-transparent text-[#5c5043] hover:text-[#231d17] dark:text-[#9ea7b8] dark:hover:text-[#f2ede2]'
-                      }`}
-                    >
-                      书签
-                    </button>
-                  ) : null}
-                  {showResolvedTab ? (
-                    <button
-                      type="button"
-                      data-testid="history-tab-resolved"
-                      aria-pressed={historyTab === 'resolved'}
-                      onClick={() => {
-                        exitMultiSelect();
-                        setHistoryTab('resolved');
-                      }}
-                      className={`cursor-pointer whitespace-nowrap rounded-lg border px-2 py-1 transition-all ${
-                        historyTab === 'resolved'
-                          ? 'archival-btn-active font-medium'
-                          : 'border-transparent text-[#5c5043] hover:text-[#231d17] dark:text-[#9ea7b8] dark:hover:text-[#f2ede2]'
-                      }`}
-                    >
-                      已解决
-                    </button>
-                  ) : null}
-                </div>
-              ) : null}
-
-              {showSearchInput ? (
-                <div className={`relative flex-1 ${showTabBar ? 'min-w-[116px] max-w-[180px]' : 'w-full max-w-[260px]'}`}>
-                  <label htmlFor={searchInputId} className="sr-only">
-                    搜索记录
-                  </label>
-                  <Search
-                    className="pointer-events-none absolute top-1/2 left-2 h-3.5 w-3.5 -translate-y-1/2 text-[#807363] dark:text-[#7e889b]"
-                    aria-hidden="true"
-                  />
-                  <input
-                    ref={searchInputRef}
-                    id={searchInputId}
-                    data-testid="history-search-input"
-                    type="search"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Escape') {
-                        e.stopPropagation();
-                        setQuery('');
-                        setIsSearchOpen(false);
-                      }
-                    }}
-                    onBlur={() => {
-                      if (!query.trim()) {
-                        setIsSearchOpen(false);
-                      }
-                    }}
-                    placeholder="搜问题 / 答案…"
-                    className="h-8 w-full rounded-xl border border-[#231d17]/22 bg-[#fbf8f1] pr-7 pl-7 text-xs text-[#231d17] placeholder:text-[#66594b] focus:border-[#735222] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:border-[#d7b982]/22 dark:bg-[#10151f] dark:text-[#f2ede2] dark:placeholder:text-[#8a95a8] dark:focus:border-[#d7b982] dark:focus-visible:ring-[#d7b982]"
-                  />
+                ) : null}
+                {showResolvedTab ? (
                   <button
                     type="button"
-                    data-testid="history-search-close"
-                    onMouseDown={(e) => e.preventDefault()}
+                    data-testid="history-tab-resolved"
+                    aria-pressed={historyTab === 'resolved'}
                     onClick={() => {
-                      setQuery('');
-                      setIsSearchOpen(false);
+                      exitMultiSelect();
+                      setHistoryTab('resolved');
                     }}
-                    aria-label={query ? '清空并收起搜索' : '收起搜索'}
-                    data-tooltip={query ? '清空并收起' : '收起搜索'}
-                    className="absolute top-1/2 right-1 flex h-6 w-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-lg text-[#7a6d5d] transition-colors hover:bg-[#8d6833]/12 hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:text-[#8d98ac] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2] dark:focus-visible:ring-[#d7b982]"
+                    className={`cursor-pointer whitespace-nowrap rounded-lg border px-2 py-1 transition-all ${
+                      historyTab === 'resolved'
+                        ? 'archival-btn-active font-medium'
+                        : 'border-transparent text-[#5c5043] hover:text-[#231d17] dark:text-[#9ea7b8] dark:hover:text-[#f2ede2]'
+                    }`}
                   >
-                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    已解决
                   </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  data-testid="history-search-toggle"
-                  onClick={() => setIsSearchOpen(true)}
-                  aria-label="搜索记录"
-                  aria-expanded={false}
-                  data-tooltip="搜索记录"
-                  className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#8d6833]/24 bg-[#fbf7ee]/65 text-[#5c5043] transition-colors hover:border-[#8d6833]/42 hover:bg-[#fbf7ee] hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:border-[#d7b982]/22 dark:bg-white/[0.04] dark:text-[#9ea7b8] dark:hover:border-[#d7b982]/42 dark:hover:bg-white/[0.08] dark:hover:text-[#f2ede2] dark:focus-visible:ring-[#d7b982]"
-                >
-                  <Search className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              )}
+                ) : null}
+              </div>
             </div>
-          )}
+          ) : null}
 
           {isMultiSelect && visibleRecords.length > 0 ? (
             <div
@@ -1312,11 +1272,13 @@ export function BookHistorySpread({
                 <p className="text-xs tracking-wider text-[#5c5043] dark:text-[#98a2b4]">
                   {records.length === 0
                     ? '还没有翻过书页。'
-                    : favoritesOnly && !query.trim()
-                      ? '还没有加过书签。'
-                      : resolvedOnly && !query.trim()
-                        ? '还没有已解决的问题。'
-                        : '没有找到匹配的记录。'}
+                    : isTimelineMode && query.trim()
+                      ? '没有找到匹配的回响。'
+                      : favoritesOnly && !query.trim()
+                        ? '还没有加过书签。'
+                        : resolvedOnly && !query.trim()
+                          ? '还没有已解决的问题。'
+                          : '没有找到匹配的记录。'}
                 </p>
               </div>
             </div>
@@ -1332,7 +1294,8 @@ export function BookHistorySpread({
                 const isSelected = isMultiSelect
                   ? selectedIds.has(rec.id)
                   : activeRecord?.id === rec.id;
-                const isLatest = idx === visibleRecords.length - 1;
+                const ordinal = timelineOrdinalMap.get(rec.id) ?? idx + 1;
+                const isLatest = ordinal === timelineThreadRecords.length;
                 const isLast = idx === visibleRecords.length - 1;
                 return (
                   <li
@@ -1394,7 +1357,7 @@ export function BookHistorySpread({
                       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                         <div className="flex items-center justify-between gap-2 text-[10.5px] text-[#6d6051] dark:text-[#98a2b4]">
                           <span className="truncate tabular-nums">
-                            第{toChineseUppercaseNumber(idx + 1)}问 · {formatChineseDate(rec.createdAt)}
+                            第{toChineseUppercaseNumber(ordinal)}问 · {formatChineseDate(rec.createdAt)}
                           </span>
                           {rec.isFavorite ? (
                             <Bookmark
@@ -1700,9 +1663,9 @@ export function BookHistorySpread({
           )}
         </div>
 
-        {/* Left-bottom bar: [Share2] [Trash2 matching right-page click popover] [ListChecks multi-select] */}
+        {/* Left-bottom bar: [Share2] [Trash2] [ListChecks] [Search toggle / input] */}
         <div className="book-bar-bottom relative z-20 flex shrink-0 items-center justify-between gap-2 border-t border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#8993a6]">
-          <div className="flex items-center gap-1">
+          <div className="flex min-w-0 flex-1 items-center gap-1">
             {isMultiSelect ? (
               <>
                 <button
@@ -1718,7 +1681,7 @@ export function BookHistorySpread({
                         ? '分享所选签卡'
                         : `分享所选 ${selectedMultiRecords.length} 则`
                   }
-                  className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[#6a5e50] transition-colors hover:bg-[#8d6833]/10 hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:cursor-not-allowed disabled:opacity-35 dark:text-[#a8b3c6] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
+                  className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#6a5e50] transition-colors hover:bg-[#8d6833]/10 hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:cursor-not-allowed disabled:opacity-35 dark:text-[#a8b3c6] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
                 >
                   <Share2 className="h-[15.5px] w-[15.5px] shrink-0" aria-hidden="true" />
                 </button>
@@ -1739,7 +1702,7 @@ export function BookHistorySpread({
                             ? '取消已解决'
                             : `标记所选 ${resolvableSelectedRecords.length} 则为已解决`
                     }
-                    className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3d7a4c] disabled:cursor-not-allowed disabled:opacity-35 dark:focus-visible:ring-[#78be8a] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7 ${
+                    className={`inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3d7a4c] disabled:cursor-not-allowed disabled:opacity-35 dark:focus-visible:ring-[#78be8a] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7 ${
                       allSelectedAreResolved
                         ? 'bg-[#3d7a4c]/14 text-[#285a35] dark:bg-[#78be8a]/20 dark:text-[#9de0ad]'
                         : 'text-[#6a5e50] hover:bg-[#3d7a4c]/10 hover:text-[#285a35] dark:text-[#a8b3c6] dark:hover:bg-[#78be8a]/14 dark:hover:text-[#9de0ad]'
@@ -1752,7 +1715,7 @@ export function BookHistorySpread({
                   </button>
                 ) : null}
 
-                <div ref={multiDeletePopoverWrapRef} className="relative flex items-center">
+                <div ref={multiDeletePopoverWrapRef} className="relative flex shrink-0 items-center">
                   <button
                     type="button"
                     data-testid="history-multiselect-delete-btn"
@@ -1816,14 +1779,14 @@ export function BookHistorySpread({
                     onClick={handleShareAllVisible}
                     aria-label={shareAllTooltip}
                     data-tooltip={shareAllTooltip}
-                    className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[#6a5e50] transition-colors hover:bg-[#8d6833]/10 hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#a8b3c6] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
+                    className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#6a5e50] transition-colors hover:bg-[#8d6833]/10 hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#a8b3c6] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
                   >
                     <Share2 className="h-[15.5px] w-[15.5px] shrink-0" aria-hidden="true" />
                   </button>
                 ) : null}
 
                 {clearActionConfig.available ? (
-                  <div ref={clearPopoverWrapRef} className="relative flex items-center">
+                  <div ref={clearPopoverWrapRef} className="relative flex shrink-0 items-center">
                     <button
                       type="button"
                       data-testid="history-clear-btn"
@@ -1876,7 +1839,7 @@ export function BookHistorySpread({
                 aria-label={isMultiSelect ? '退出多选' : '多选记录'}
                 data-tooltip={isMultiSelect ? '退出多选' : '多选'}
                 onClick={handleToggleMultiSelect}
-                className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7 ${
+                className={`inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7 ${
                   isMultiSelect
                     ? 'bg-[#c29b5f]/22 text-[#6e4a18] dark:bg-[#d7b982]/22 dark:text-[#f2e2c2]'
                     : 'text-[#6a5e50] hover:bg-[#8d6833]/10 hover:text-[#231d17] dark:text-[#a8b3c6] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2]'
@@ -1885,9 +1848,79 @@ export function BookHistorySpread({
                 <ListChecks className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
               </button>
             ) : null}
+
+            {records.length > 0 || showSearchInput ? (
+              showSearchInput ? (
+                <div className="relative ml-0.5 min-w-[110px] flex-1 max-w-[230px]">
+                  <label htmlFor={searchInputId} className="sr-only">
+                    {isTimelineMode ? '搜索时间线' : '搜索记录'}
+                  </label>
+                  <Search
+                    className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[#807363] dark:text-[#7e889b]"
+                    aria-hidden="true"
+                  />
+                  <input
+                    ref={searchInputRef}
+                    id={searchInputId}
+                    data-testid="history-search-input"
+                    type="text"
+                    inputMode="search"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setQuery('');
+                        setIsSearchOpen(false);
+                      }
+                    }}
+                    onBlur={() => {
+                      if (!query.trim()) {
+                        setIsSearchOpen(false);
+                      }
+                    }}
+                    placeholder={isTimelineMode ? '搜答案 / 批注 / 意象…' : '搜问题 / 答案…'}
+                    className="h-8 w-full rounded-full border border-[#231d17]/22 bg-[#fbf8f1] pr-7 pl-7 text-xs text-[#231d17] placeholder:text-[#66594b] focus:border-[#735222] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:border-[#d7b982]/22 dark:bg-[#10151f] dark:text-[#f2ede2] dark:placeholder:text-[#8a95a8] dark:focus:border-[#d7b982] dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:h-7"
+                  />
+                  <button
+                    type="button"
+                    data-testid="history-search-close"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setQuery('');
+                      setIsSearchOpen(false);
+                    }}
+                    aria-label={query ? '清空并收起搜索' : '收起搜索'}
+                    data-tooltip={query ? '清空并收起' : '收起搜索'}
+                    className="absolute top-1/2 right-1 flex h-6 w-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-[#7a6d5d] transition-colors hover:bg-[#8d6833]/12 hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:text-[#8d98ac] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2] dark:focus-visible:ring-[#d7b982]"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="history-search-toggle"
+                  onClick={() => {
+                    setConfirmClearOpen(false);
+                    setConfirmMultiDeleteOpen(false);
+                    setIsSearchOpen(true);
+                  }}
+                  aria-label={isTimelineMode ? '搜索时间线' : '搜索记录'}
+                  aria-expanded={false}
+                  data-tooltip={isTimelineMode ? '搜索时间线' : '搜索记录'}
+                  className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#6a5e50] transition-colors hover:bg-[#8d6833]/10 hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#a8b3c6] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
+                >
+                  <Search className="h-[15.5px] w-[15.5px] shrink-0" aria-hidden="true" />
+                </button>
+              )
+            ) : null}
           </div>
 
-          <span className="shrink-0 tracking-wider opacity-80">誌 · 壹</span>
+          {!showSearchInput ? (
+            <span className="shrink-0 tracking-wider opacity-80">誌 · 壹</span>
+          ) : null}
         </div>
       </section>
 
@@ -1987,7 +2020,7 @@ export function BookHistorySpread({
               {sameQuestionTotalCount > 1 ? (
                 <p className="mt-3 text-[11px] tracking-wider text-[#7c7060] dark:text-[#98a2b4] [@media(max-height:540px)]:mt-2">
                   {isTimelineMode
-                    ? `第 ${toChineseUppercaseNumber(activeIndex + 1)} 问 · 共 ${toChineseUppercaseNumber(sameQuestionTotalCount)} 次回响`
+                    ? `第 ${toChineseUppercaseNumber(timelineOrdinalMap.get(activeRecord.id) ?? activeIndex + 1)} 问 · 共 ${toChineseUppercaseNumber(sameQuestionTotalCount)} 次回响`
                     : `共 ${toChineseUppercaseNumber(sameQuestionTotalCount)} 次回响`}
                 </p>
               ) : null}

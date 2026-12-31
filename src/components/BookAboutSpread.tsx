@@ -328,29 +328,8 @@ export function BookAboutSpread({
               </p>
               <div className="space-y-1.5 border-t border-[#231d17]/10 pt-2 text-[11.5px] leading-[1.58] text-[#5c5043] dark:border-[#d7b982]/14 dark:text-[#98a2b4] [@media(max-height:540px)]:space-y-1 [@media(max-height:540px)]:pt-1.5 [@media(max-height:540px)]:text-[11px]">
                 <p>
-                  <span className="font-medium text-[#3a332a] dark:text-[#cfd5e0]">著作权：</span>
-                  原著《解答之書》（The Book of Answers）著作权归原作者卡罗尔·博尔特（Carol Bolt）及原出版方所有。本页内容仅作个人研习与灵感启发，禁止用于任何商业用途。若有著作权问题或权利主张，请通过{' '}
-                  <a
-                    href="https://github.com/Yerosius/Book_of_Ans/issues"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="underline decoration-[#735222]/40 underline-offset-2 transition-colors hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:decoration-[#d7b982]/40 dark:hover:text-[#f2ede2] dark:focus-visible:ring-[#d7b982]"
-                  >
-                    仓库 Issues
-                  </a>{' '}
-                  联系项目作者。
-                </p>
-                <p>
-                  <span className="font-medium text-[#3a332a] dark:text-[#cfd5e0]">免责声明：</span>
-                  本书内容为随机抽取，仅供参考，不构成医疗、心理、法律、财务或其他任何专业建议；如遇重要抉择或困扰，请咨询相关领域专业人士。
-                </p>
-                <p>
-                  <span className="font-medium text-[#3a332a] dark:text-[#cfd5e0]">隐私政策：</span>
-                  纯前端离线运行，不设账号、Cookie 或第三方追踪；字体与资源全部本地自托管，不向外部字体服务器发送请求或暴露 IP（符合欧盟 GDPR 原则）。提问记录、书签与批注仅保存在当前浏览器本地，可随时删除或清空。
-                </p>
-                <p>
-                  <span className="font-medium text-[#3a332a] dark:text-[#cfd5e0]">开源许可：</span>
-                  本项目源代码遵循{' '}
+                  <span className="font-medium text-[#3a332a] dark:text-[#cfd5e0]">著作权与许可：</span>
+                  原著《解答之書》（The Book of Answers）著作权归原作者卡罗尔·博尔特（Carol Bolt）及原出版方所有，本页内容仅作个人研习与灵感启发，禁止用于任何商业用途；本项目源代码遵循{' '}
                   <a
                     href="https://github.com/Yerosius/Book_of_Ans/blob/main/LICENSE"
                     target="_blank"
@@ -359,7 +338,24 @@ export function BookAboutSpread({
                   >
                     MIT 协议
                   </a>
-                  （不含原书正文与图像资源）。
+                  （不含原书正文与图像资源）。若有著作权问题或权利主张，请联系
+                  <a
+                    href="https://github.com/Yerosius/Book_of_Ans/issues"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline decoration-[#735222]/40 underline-offset-2 transition-colors hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:decoration-[#d7b982]/40 dark:hover:text-[#f2ede2] dark:focus-visible:ring-[#d7b982]"
+                  >
+                    本项目作者
+                  </a>
+                  。
+                </p>
+                <p>
+                  <span className="font-medium text-[#3a332a] dark:text-[#cfd5e0]">免责声明：</span>
+                  本书内容为随机抽取，仅供参考，不构成医疗、心理、法律、财务或其他任何专业建议；如遇重要抉择或困扰，请咨询相关领域专业人士。
+                </p>
+                <p>
+                  <span className="font-medium text-[#3a332a] dark:text-[#cfd5e0]">隐私政策：</span>
+                  纯前端离线运行，不设账号、Cookie 或第三方追踪；字体与资源全部本地自托管，不向外部字体服务器发送请求或暴露 IP（符合欧盟 GDPR 原则）。提问记录、书签与批注仅保存在当前浏览器本地，可随时删除或清空。
                 </p>
                 <p>
                   <span className="font-medium text-[#3a332a] dark:text-[#cfd5e0]">无障碍：</span>
@@ -562,10 +558,10 @@ export function BookAboutSpread({
             </div>
           </div>
 
-          {/* Eco & motion options */}
+          {/* Performance options */}
           <div className="space-y-2.5 border-b border-[#231d17]/10 pb-4 dark:border-[#d7b982]/14 [@media(max-height:540px)]:space-y-1.5 [@media(max-height:540px)]:pb-2.5">
             <p className="text-sm font-medium text-[#231d17] dark:text-[#f2ede2] [@media(max-height:540px)]:text-xs">
-              动效与节能
+              性能选项
             </p>
             <div className="flex items-center justify-between gap-3 rounded-xl border border-[#8d6833]/20 bg-[#fbf7ee]/55 px-3 py-2 dark:border-[#d7b982]/18 dark:bg-transparent [@media(max-height:540px)]:py-1.5">
               <p className="text-xs font-medium text-[#231d17] dark:text-[#f2ede2] [@media(max-height:540px)]:text-[11px]">

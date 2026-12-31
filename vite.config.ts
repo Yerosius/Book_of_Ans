@@ -54,7 +54,26 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          globIgnores: [
+            '**/noto-serif-sc-extra-*.woff2',
+            '**/noto-serif-sc-cyrillic-*.woff2',
+            '**/noto-serif-sc-vietnamese-*.woff2',
+          ],
           runtimeCaching: [
+            {
+              urlPattern: /\.woff2$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'book-fonts-cache',
+                expiration: {
+                  maxEntries: 140,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
             {
               urlPattern: /\.(?:avif|jpg|jpeg|webp)$/i,
               handler: 'CacheFirst',

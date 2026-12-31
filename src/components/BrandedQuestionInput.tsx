@@ -103,7 +103,7 @@ function measureGlyphCenter(
   const lineHeight = fontSize * 1.7;
   const letterSpacing = fontSize * 0.06;
   const usableWidth = Math.max(80, containerWidth - 80);
-  ctx.font = `400 ${fontSize}px "Noto Serif SC", "Songti SC", Georgia, serif`;
+  ctx.font = `400 ${fontSize}px "Noto Serif SC Variable", "Noto Serif SC", "Songti SC", Georgia, serif`;
 
   const chars = Array.from(text);
   const lines: Array<Array<{ ch: string; idx: number; width: number }>> = [[]];
@@ -263,7 +263,7 @@ export function BrandedQuestionInput({
     // Draw dissolving golden character glyphs
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = '400 18px "Noto Serif SC", "Songti SC", Georgia, serif';
+    ctx.font = '400 18px "Noto Serif SC Variable", "Noto Serif SC", "Songti SC", Georgia, serif';
     for (let i = 0; i < list.length; i += 1) {
       const p = list[i];
       if (p.kind !== 'glyph' || !p.char) continue;

@@ -31,15 +31,14 @@
 
 > 注：`vite-plugin-pwa` 在构建与运行时引入 `workbox-*` 系列库（Google LLC），遵循 MIT 协议。实际安装的完整传递依赖许可信息以 `node_modules` 中各软件包自带的 `LICENSE` 文件为准。
 
-## 三、外部字体资源（Web Fonts）
+## 三、本地自托管字体资源（Self-Hosted Fonts）
 
-以下字体通过 Google Fonts 加载，均遵循 **SIL Open Font License 1.1**：
+以下字体随应用本地打包自托管（不向外部字体服务器发送请求），均遵循 **SIL Open Font License 1.1**：
 
 - **Cormorant Garamond** — Christian Thalmann（Catharsis Fonts）
-- **Noto Serif SC** — Google / Adobe
-- **Noto Sans SC** — Google / Adobe
+- **Noto Serif SC（`@fontsource-variable/noto-serif-sc`）** — Google / Adobe（完整覆盖简繁常用及扩展字形与可变字重）
 
-当离线或外部字体不可用时，应用会自动回退至系统衬线与无衬线字体栈。
+无衬线辅助界面文案优先调用系统原生字体栈（PingFang SC / Hiragino Sans GB / Microsoft YaHei）。
 
 ## 四、音频与视觉资源
 

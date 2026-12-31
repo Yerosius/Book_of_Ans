@@ -262,6 +262,24 @@ export function ArchivalTooltipHost() {
     };
   }, [clearTimers, hideTooltip, showForElement]);
 
+  useEffect(() => {
+    if (!tooltip) return;
+    const target = tooltip.target;
+    if (!target.isConnected) {
+      hideTooltip();
+      return;
+    }
+    const disconnectObserver = new MutationObserver(() => {
+      if (!target.isConnected) {
+        hideTooltip();
+      }
+    });
+    disconnectObserver.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      disconnectObserver.disconnect();
+    };
+  }, [tooltip, hideTooltip]);
+
   // Promote into browser Top Layer above native <dialog>.showModal() when Popover API is supported
   useLayoutEffect(() => {
     const tip = tipRef.current;
