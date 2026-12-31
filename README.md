@@ -2,7 +2,7 @@
 
 一本纯前端、可离线安装、物理建模动效的沉浸交互式中文版《答案之書》，旨在最大程度还原 1998 年原版英文纸质书的阅读体验。
 
-- **在线体验（Cloudflare Workers）**：https://book-of-answers.yerosius365.workers.dev/
+- **在线体验**：[Github Pages](https://yerosius.github.io/Book_of_Ans/) | [Cloudflare Workers](https://book-of-answers.yerosius365.workers.dev/)
 - **GitHub 仓库**：https://github.com/Yerosius/Book_of_Ans
 - **问题反馈 / 著作权联络**：https://github.com/Yerosius/Book_of_Ans/issues
 
