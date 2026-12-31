@@ -128,6 +128,7 @@ export default function App() {
   const [keepsakeState, setKeepsakeState] = useState<{
     record: ReadingRecord;
     mode: KeepsakeShareMode;
+    customSeries?: ReadingRecord[];
   } | null>(null);
   const [srAnnouncement, setSrAnnouncement] = useState<string>('');
 
@@ -1231,7 +1232,9 @@ export default function App() {
           onDrawFromChapter={handleDrawFromChapter}
           onReopenRecord={handleReopenRecord}
           onToggleFavorite={handleToggleFavorite}
-          onOpenKeepsake={(record, mode = 'single') => setKeepsakeState({ record, mode })}
+          onOpenKeepsake={(record, mode = 'single', customSeries) =>
+            setKeepsakeState({ record, mode, customSeries })
+          }
           onDeleteRecord={handleDeleteRecord}
           onDeleteRecords={handleDeleteRecords}
           onClearAllHistory={handleClearAllHistory}
@@ -1281,6 +1284,7 @@ export default function App() {
       <KeepsakeDialog
         record={keepsakeState?.record ?? null}
         history={history}
+        customSeries={keepsakeState?.customSeries}
         initialMode={keepsakeState?.mode ?? 'single'}
         defaultThemeId={activeThemeId}
         onClose={() => setKeepsakeState(null)}

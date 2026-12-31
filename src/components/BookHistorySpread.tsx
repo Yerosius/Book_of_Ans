@@ -6,8 +6,8 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  FolderArchive,
-  GitCommitHorizontal,
+  Clock,
+  ListChecks,
   PenLine,
   Search,
   Share2,
@@ -51,7 +51,11 @@ interface BookHistorySpreadProps {
   onReopen: (record: ReadingRecord) => void;
   onToggleFavorite: (id: string) => void;
   onUpdateNote?: (id: string, note: string) => void;
-  onOpenKeepsake?: (record: ReadingRecord, mode?: KeepsakeShareMode) => void;
+  onOpenKeepsake?: (
+    record: ReadingRecord,
+    mode?: KeepsakeShareMode,
+    customSeries?: ReadingRecord[],
+  ) => void;
   onDelete: (id: string) => void;
   onDeleteRecords?: (ids: string[]) => void;
   onClearAll: () => void;
@@ -90,6 +94,9 @@ export function BookHistorySpread({
   const [selectedId, setSelectedId] = useState<string | null>(records[0]?.id ?? null);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [isMultiSelect, setIsMultiSelect] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [confirmMultiDeleteOpen, setConfirmMultiDeleteOpen] = useState(false);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
   const [answerCopiedFlash, setAnswerCopiedFlash] = useState(false);
@@ -106,9 +113,14 @@ export function BookHistorySpread({
   const rightScrollRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const clearPopoverWrapRef = useRef<HTMLDivElement>(null);
+  const multiDeletePopoverWrapRef = useRef<HTMLDivElement>(null);
   const deletePopoverWrapRef = useRef<HTMLDivElement>(null);
   const copyFlashTimerRef = useRef<number | null>(null);
   const batchNoticeTimerRef = useRef<number | null>(null);
+  const clearHoverCloseTimerRef = useRef<number | null>(null);
+  const clearHoverOpenedAtRef = useRef<number>(0);
+  const multiDeleteHoverCloseTimerRef = useRef<number | null>(null);
+  const multiDeleteHoverOpenedAtRef = useRef<number>(0);
   const wheelAccumRef = useRef<number>(0);
   const wheelResetTimerRef = useRef<number | null>(null);
   const wheelLockUntilRef = useRef<number>(0);
@@ -171,6 +183,40 @@ export function BookHistorySpread({
   );
   const nonFavoriteCount = records.length - favoriteCount;
 
+  const selectedMultiRecords = useMemo(
+    () =>
+      visibleRecords
+        .filter((r) => selectedIds.has(r.id))
+        .sort((a, b) => a.createdAt - b.createdAt),
+    [visibleRecords, selectedIds],
+  );
+  const allVisibleSelected =
+    visibleRecords.length > 0 && selectedMultiRecords.length === visibleRecords.length;
+
+  // Prune removed IDs from multi-select set cleanly
+  useEffect(() => {
+    if (!isMultiSelect) return;
+    if (visibleRecords.length === 0) {
+      setIsMultiSelect(false);
+      setSelectedIds(new Set());
+      setConfirmMultiDeleteOpen(false);
+      return;
+    }
+    const visibleSet = new Set(visibleRecords.map((r) => r.id));
+    setSelectedIds((prev) => {
+      let changed = false;
+      const next = new Set<string>();
+      prev.forEach((id) => {
+        if (visibleSet.has(id)) {
+          next.add(id);
+        } else {
+          changed = true;
+        }
+      });
+      return changed ? next : prev;
+    });
+  }, [isMultiSelect, visibleRecords]);
+
   // Exit timeline mode automatically if all records for that question were removed
   useEffect(() => {
     if (!timelineQuestion) return;
@@ -184,7 +230,7 @@ export function BookHistorySpread({
 
   // Dismiss confirmation popovers on outside click or Escape
   useEffect(() => {
-    if (!confirmClearOpen && !confirmDeleteOpen) return;
+    if (!confirmClearOpen && !confirmDeleteOpen && !confirmMultiDeleteOpen) return;
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Node | null;
       if (!target) return;
@@ -194,11 +240,19 @@ export function BookHistorySpread({
       if (confirmDeleteOpen && deletePopoverWrapRef.current && !deletePopoverWrapRef.current.contains(target)) {
         setConfirmDeleteOpen(false);
       }
+      if (
+        confirmMultiDeleteOpen &&
+        multiDeletePopoverWrapRef.current &&
+        !multiDeletePopoverWrapRef.current.contains(target)
+      ) {
+        setConfirmMultiDeleteOpen(false);
+      }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setConfirmClearOpen(false);
         setConfirmDeleteOpen(false);
+        setConfirmMultiDeleteOpen(false);
       }
     };
     document.addEventListener('pointerdown', onPointerDown);
@@ -207,19 +261,144 @@ export function BookHistorySpread({
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [confirmClearOpen, confirmDeleteOpen]);
+  }, [confirmClearOpen, confirmDeleteOpen, confirmMultiDeleteOpen]);
 
   useEffect(() => {
     return () => {
       if (copyFlashTimerRef.current !== null) window.clearTimeout(copyFlashTimerRef.current);
       if (batchNoticeTimerRef.current !== null) window.clearTimeout(batchNoticeTimerRef.current);
+      if (clearHoverCloseTimerRef.current !== null) {
+        window.clearTimeout(clearHoverCloseTimerRef.current);
+      }
+      if (multiDeleteHoverCloseTimerRef.current !== null) {
+        window.clearTimeout(multiDeleteHoverCloseTimerRef.current);
+      }
     };
   }, []);
+
+  const exitMultiSelect = () => {
+    setIsMultiSelect(false);
+    setSelectedIds(new Set());
+    setConfirmMultiDeleteOpen(false);
+  };
+
+  const handleToggleMultiSelect = () => {
+    setConfirmClearOpen(false);
+    setConfirmDeleteOpen(false);
+    setConfirmMultiDeleteOpen(false);
+    if (isMultiSelect) {
+      exitMultiSelect();
+      return;
+    }
+    setIsMultiSelect(true);
+    setSelectedIds(new Set());
+  };
+
+  const handleToggleSelectId = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  };
+
+  const handleToggleSelectAll = () => {
+    if (allVisibleSelected) {
+      setSelectedIds(new Set());
+      return;
+    }
+    setSelectedIds(new Set(visibleRecords.map((r) => r.id)));
+  };
+
+  const handleMultiShare = () => {
+    if (!onOpenKeepsake || selectedMultiRecords.length === 0) return;
+    if (selectedMultiRecords.length === 1) {
+      onOpenKeepsake(selectedMultiRecords[0], 'single');
+      return;
+    }
+    onOpenKeepsake(
+      selectedMultiRecords[selectedMultiRecords.length - 1],
+      'timeline',
+      selectedMultiRecords,
+    );
+  };
+
+  const handleMultiDeleteConfirm = () => {
+    const ids = selectedMultiRecords.map((r) => r.id);
+    setConfirmMultiDeleteOpen(false);
+    if (ids.length === 0) return;
+    if (!prefersReducedMotion() && spreadRef.current && ids.length === visibleRecords.length) {
+      const nextKey = burnSeq + 1;
+      setBurnSeq(nextKey);
+      setBurningSpread({
+        key: nextKey,
+        seed: Math.random() * 1000 + (Date.now() % 97),
+        snapshot: captureElementToCanvas(spreadRef.current, 'spread'),
+        originX: 0.5,
+        originY: 0.96,
+        durationMs: 2150,
+      });
+    }
+    if (onDeleteRecords) {
+      onDeleteRecords(ids);
+    } else {
+      ids.forEach((id) => onDelete(id));
+    }
+    exitMultiSelect();
+  };
+
+  const openClearPopoverByHover = () => {
+    if (clearHoverCloseTimerRef.current !== null) {
+      window.clearTimeout(clearHoverCloseTimerRef.current);
+      clearHoverCloseTimerRef.current = null;
+    }
+    if (!confirmClearOpen) {
+      clearHoverOpenedAtRef.current = performance.now();
+      setConfirmClearOpen(true);
+    }
+  };
+
+  const scheduleClearPopoverClose = () => {
+    if (clearHoverCloseTimerRef.current !== null) {
+      window.clearTimeout(clearHoverCloseTimerRef.current);
+    }
+    clearHoverCloseTimerRef.current = window.setTimeout(() => {
+      clearHoverCloseTimerRef.current = null;
+      setConfirmClearOpen(false);
+    }, 180);
+  };
+
+  const openMultiDeletePopoverByHover = () => {
+    if (selectedMultiRecords.length === 0) return;
+    if (multiDeleteHoverCloseTimerRef.current !== null) {
+      window.clearTimeout(multiDeleteHoverCloseTimerRef.current);
+      multiDeleteHoverCloseTimerRef.current = null;
+    }
+    if (!confirmMultiDeleteOpen) {
+      multiDeleteHoverOpenedAtRef.current = performance.now();
+      setConfirmMultiDeleteOpen(true);
+    }
+  };
+
+  const scheduleMultiDeletePopoverClose = () => {
+    if (multiDeleteHoverCloseTimerRef.current !== null) {
+      window.clearTimeout(multiDeleteHoverCloseTimerRef.current);
+    }
+    multiDeleteHoverCloseTimerRef.current = window.setTimeout(() => {
+      multiDeleteHoverCloseTimerRef.current = null;
+      setConfirmMultiDeleteOpen(false);
+    }, 180);
+  };
 
   const handleToggleTimelineMode = () => {
     if (!activeRecord || !activeQuestionKey || activeQuestionKey === '同阅此页') return;
     setConfirmClearOpen(false);
     setConfirmDeleteOpen(false);
+    exitMultiSelect();
     if (timelineQuestion === activeQuestionKey) {
       setTimelineQuestion(null);
       setSelectedId(activeRecord.id);
@@ -552,10 +731,12 @@ export function BookHistorySpread({
         className="my-3.5 h-px w-12 bg-[#c29b5f] dark:bg-[#d7b982] [@media(max-height:540px)]:my-2"
         aria-hidden="true"
       />
-      <p className="text-balance text-sm text-[#4a4138] dark:text-[#c7cfdc] [@media(max-height:540px)]:text-xs">
-        {record.isSilentQuestion ? '静默之问' : record.question}
-      </p>
-      <p className="mt-1.5 text-xs text-[#7b7063] dark:text-[#8993a6] [@media(max-height:540px)]:text-[11px]">
+      {!isTimelineMode ? (
+        <p className="text-balance text-sm text-[#4a4138] dark:text-[#c7cfdc] [@media(max-height:540px)]:text-xs">
+          {record.isSilentQuestion ? '静默之问' : record.question}
+        </p>
+      ) : null}
+      <p className={`${isTimelineMode ? '' : 'mt-1.5 '}text-xs text-[#7b7063] dark:text-[#8993a6] [@media(max-height:540px)]:text-[11px]`}>
         {record.keyword} · {record.omen}
       </p>
       {isEditingNote ? (
@@ -646,10 +827,11 @@ export function BookHistorySpread({
 
         <div className="my-3 flex min-h-0 flex-1 flex-col [@media(max-height:540px)]:my-1.5">
           {isTimelineMode && timelineQuestion ? (
-            /* Merged Timeline header: question + 已解决 + share timeline + exit */
+            /* Merged Timeline header: question + exit + 已解决 (share moved to bottom bar) */
             <div
+              key={`tl-header-${timelineQuestion}`}
               data-testid="same-question-timeline-header"
-              className="mb-2.5 flex shrink-0 flex-col gap-1.5 rounded-xl border border-[#8d6833]/24 bg-[#c29b5f]/10 px-3 py-2 dark:border-[#d7b982]/24 dark:bg-[#d7b982]/8"
+              className="timeline-enter-header mb-2.5 flex shrink-0 flex-col gap-1.5 rounded-xl border border-[#8d6833]/24 bg-[#c29b5f]/10 px-3 py-2 dark:border-[#d7b982]/24 dark:bg-[#d7b982]/8"
             >
               <div className="flex items-start justify-between gap-2">
                 <p className="font-oracle line-clamp-2 min-w-0 flex-1 text-xs font-semibold leading-snug text-[#2b2217] dark:text-[#f2e8d2]">
@@ -657,7 +839,10 @@ export function BookHistorySpread({
                 </p>
                 <button
                   type="button"
-                  onClick={() => setTimelineQuestion(null)}
+                  onClick={() => {
+                    exitMultiSelect();
+                    setTimelineQuestion(null);
+                  }}
                   aria-label="退出时间线"
                   data-tooltip="返回列表"
                   className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#735222] transition-colors hover:bg-[#8d6833]/16 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#d7b982] dark:hover:bg-[#d7b982]/20"
@@ -680,18 +865,9 @@ export function BookHistorySpread({
                   <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden="true" />
                   <span>{isTimelineResolved ? '已解决' : '标记已解决'}</span>
                 </button>
-
-                {onOpenKeepsake && activeRecord ? (
-                  <button
-                    type="button"
-                    data-testid="timeline-share-btn"
-                    onClick={() => onOpenKeepsake(activeRecord, 'timeline')}
-                    className="archival-btn-active inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982]"
-                  >
-                    <Share2 className="h-3 w-3 shrink-0" aria-hidden="true" />
-                    <span>分享时间线</span>
-                  </button>
-                ) : null}
+                <span className="text-[10.5px] tabular-nums text-[#7c7060] dark:text-[#98a2b4]">
+                  共 {toChineseUppercaseNumber(visibleRecords.length)} 次回响
+                </span>
               </div>
             </div>
           ) : (
@@ -700,7 +876,10 @@ export function BookHistorySpread({
                 <button
                   type="button"
                   aria-pressed={!favoritesOnly}
-                  onClick={() => setFavoritesOnly(false)}
+                  onClick={() => {
+                    exitMultiSelect();
+                    setFavoritesOnly(false);
+                  }}
                   className={`cursor-pointer rounded-lg border px-2.5 py-1 transition-all ${
                     !favoritesOnly
                       ? 'archival-btn-active font-medium'
@@ -712,7 +891,10 @@ export function BookHistorySpread({
                 <button
                   type="button"
                   aria-pressed={favoritesOnly}
-                  onClick={() => setFavoritesOnly(true)}
+                  onClick={() => {
+                    exitMultiSelect();
+                    setFavoritesOnly(true);
+                  }}
                   className={`cursor-pointer rounded-lg border px-2.5 py-1 transition-all ${
                     favoritesOnly
                       ? 'archival-btn-active font-medium'
@@ -742,6 +924,32 @@ export function BookHistorySpread({
               </div>
             </div>
           )}
+
+          {isMultiSelect && visibleRecords.length > 0 ? (
+            <div
+              data-testid="history-multiselect-bar"
+              className="mb-2 flex shrink-0 items-center justify-between gap-2 rounded-lg border border-[#8d6833]/22 bg-[#c29b5f]/10 px-2.5 py-1 text-[11px] text-[#4e3b24] dark:border-[#d7b982]/22 dark:bg-[#d7b982]/8 dark:text-[#e6dcc8]"
+            >
+              <button
+                type="button"
+                data-testid="history-select-all-btn"
+                onClick={handleToggleSelectAll}
+                className="cursor-pointer font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982]"
+              >
+                {allVisibleSelected ? '取消全选' : '全选'}
+              </button>
+              <span className="tabular-nums opacity-85">
+                已选 {toChineseUppercaseNumber(selectedMultiRecords.length)} 则
+              </span>
+              <button
+                type="button"
+                onClick={exitMultiSelect}
+                className="cursor-pointer opacity-75 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982]"
+              >
+                完成
+              </button>
+            </div>
+          ) : null}
 
           <p className="sr-only" aria-live="polite">
             当前显示 {visibleRecords.length} 条记录
@@ -783,21 +991,29 @@ export function BookHistorySpread({
           ) : isTimelineMode ? (
             /* Vertical brass-rail timeline chronicle matching timeline share card */
             <ul
+              key={`tl-list-${timelineQuestion}`}
               ref={listRef}
               aria-label="同问时间线节点"
               className="paper-scroll relative min-h-0 flex-1 overflow-y-auto pl-5 pr-1"
             >
               {visibleRecords.map((rec, idx) => {
-                const isSelected = activeRecord?.id === rec.id;
+                const isSelected = isMultiSelect
+                  ? selectedIds.has(rec.id)
+                  : activeRecord?.id === rec.id;
                 const isLatest = idx === visibleRecords.length - 1;
                 const isLast = idx === visibleRecords.length - 1;
                 return (
-                  <li key={rec.id} className="relative pb-2.5 last:pb-1">
+                  <li
+                    key={rec.id}
+                    style={{ animationDelay: `${Math.min(idx * 42, 260)}ms` }}
+                    className="timeline-enter-node relative pb-2.5 last:pb-1"
+                  >
                     {/* Vertical brass rail segment */}
                     {!isLast ? (
                       <span
                         aria-hidden="true"
-                        className="pointer-events-none absolute top-4 -bottom-2 -left-[12px] w-px bg-[#b58c4c]/40 dark:bg-[#d7b982]/32"
+                        style={{ animationDelay: `${Math.min(idx * 42 + 60, 300)}ms` }}
+                        className="timeline-rail-grow pointer-events-none absolute top-4 -bottom-2 -left-[12px] w-px bg-[#b58c4c]/40 dark:bg-[#d7b982]/32"
                       />
                     ) : null}
                     {/* Timeline node dot */}
@@ -811,41 +1027,60 @@ export function BookHistorySpread({
                     />
                     <button
                       type="button"
-                      aria-current={isSelected ? 'true' : undefined}
+                      aria-current={!isMultiSelect && isSelected ? 'true' : undefined}
+                      aria-pressed={isMultiSelect ? isSelected : undefined}
                       onClick={() => {
+                        if (isMultiSelect) {
+                          handleToggleSelectId(rec.id);
+                          return;
+                        }
                         setSelectedId(rec.id);
                         setEditingNoteId(null);
                         setConfirmDeleteOpen(false);
                         onFocusDetail?.();
                       }}
-                      className={`flex w-full cursor-pointer flex-col gap-0.5 rounded-xl border px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:focus-visible:ring-[#d7b982] ${
+                      className={`flex w-full cursor-pointer items-start gap-2.5 rounded-xl border px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:focus-visible:ring-[#d7b982] ${
                         isSelected
                           ? 'border-[#b58c4c]/45 bg-[#c29b5f]/16 text-[#231d17] dark:border-[#d7b982]/35 dark:bg-[#d7b982]/14 dark:text-[#f2ede2]'
                           : 'border-transparent text-[#3a3128] hover:bg-[#8d6833]/7 dark:text-[#c7cfdc] dark:hover:bg-[#d7b982]/8'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2 text-[10.5px] text-[#6d6051] dark:text-[#98a2b4]">
-                        <span className="truncate tabular-nums">
-                          第{toChineseUppercaseNumber(idx + 1)}问 · {formatChineseDate(rec.createdAt)}
+                      {isMultiSelect ? (
+                        <span
+                          aria-hidden="true"
+                          className={`mt-1 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                            isSelected
+                              ? 'border-[#8d6833] bg-[#8d6833] text-[#fbf7ee] dark:border-[#d7b982] dark:bg-[#d7b982] dark:text-[#141a26]'
+                              : 'border-[#8d6833]/40 bg-transparent dark:border-[#d7b982]/40'
+                          }`}
+                        >
+                          {isSelected ? <Check className="h-2.5 w-2.5 stroke-[2.75]" /> : null}
                         </span>
-                        {rec.isFavorite ? (
-                          <Bookmark
-                            className="h-3 w-3 shrink-0 fill-[#9d3a36] text-[#9d3a36] dark:fill-[#d2655d] dark:text-[#d2655d]"
-                            aria-label="已加书签"
-                          />
+                      ) : null}
+                      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                        <div className="flex items-center justify-between gap-2 text-[10.5px] text-[#6d6051] dark:text-[#98a2b4]">
+                          <span className="truncate tabular-nums">
+                            第{toChineseUppercaseNumber(idx + 1)}问 · {formatChineseDate(rec.createdAt)}
+                          </span>
+                          {rec.isFavorite ? (
+                            <Bookmark
+                              className="h-3 w-3 shrink-0 fill-[#9d3a36] text-[#9d3a36] dark:fill-[#d2655d] dark:text-[#d2655d]"
+                              aria-label="已加书签"
+                            />
+                          ) : null}
+                        </div>
+                        <p className="font-oracle truncate text-[13.5px] font-semibold">
+                          {rec.answer}
+                        </p>
+                        <p className="truncate text-[10.5px] tabular-nums text-[#7b6c58] dark:text-[#a8b0c0]">
+                          {formatRecordPageLabel(rec)} · {rec.keyword} · {rec.omen}
+                        </p>
+                        {rec.note ? (
+                          <p className="font-oracle truncate text-[11px] italic text-[#7a6042] dark:text-[#d7b982]/80">
+                            “{rec.note}”
+                          </p>
                         ) : null}
                       </div>
-                      <p className="font-oracle truncate text-[13.5px] font-semibold">
-                        {rec.answer}
-                      </p>
-                      <p className="truncate text-[10.5px] tabular-nums text-[#7b6c58] dark:text-[#a8b0c0]">
-                        {formatRecordPageLabel(rec)} · {rec.keyword} · {rec.omen}
-                      </p>
-                      {rec.note ? (
-                        <p className="font-oracle truncate text-[11px] italic text-[#7a6042] dark:text-[#d7b982]/80">
-                          “{rec.note}”
-                        </p>
-                      ) : null}
                     </button>
                   </li>
                 );
@@ -854,13 +1089,20 @@ export function BookHistorySpread({
           ) : (
             <ul ref={listRef} aria-label="历史记录列表" className="paper-scroll min-h-0 flex-1 space-y-0.5 overflow-y-auto pr-1">
               {visibleRecords.map((rec) => {
-                const isSelected = activeRecord?.id === rec.id;
+                const isSelected = isMultiSelect
+                  ? selectedIds.has(rec.id)
+                  : activeRecord?.id === rec.id;
                 return (
                   <li key={rec.id}>
                     <button
                       type="button"
-                      aria-current={isSelected ? 'true' : undefined}
+                      aria-current={!isMultiSelect && isSelected ? 'true' : undefined}
+                      aria-pressed={isMultiSelect ? isSelected : undefined}
                       onClick={() => {
+                        if (isMultiSelect) {
+                          handleToggleSelectId(rec.id);
+                          return;
+                        }
                         setSelectedId(rec.id);
                         setEditingNoteId(null);
                         setConfirmDeleteOpen(false);
@@ -878,6 +1120,18 @@ export function BookHistorySpread({
                             : 'text-[#3a3128] hover:bg-[#8d6833]/7 dark:text-[#c7cfdc] dark:hover:bg-[#d7b982]/8'
                       }`}
                     >
+                      {isMultiSelect ? (
+                        <span
+                          aria-hidden="true"
+                          className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                            isSelected
+                              ? 'border-[#8d6833] bg-[#8d6833] text-[#fbf7ee] dark:border-[#d7b982] dark:bg-[#d7b982] dark:text-[#141a26]'
+                              : 'border-[#8d6833]/40 bg-transparent dark:border-[#d7b982]/40'
+                          }`}
+                        >
+                          {isSelected ? <Check className="h-2.5 w-2.5 stroke-[2.75]" /> : null}
+                        </span>
+                      ) : null}
                       <div className="min-w-0 flex-1">
                         <p className="font-oracle truncate text-sm font-semibold">
                           {rec.answer}
@@ -903,85 +1157,208 @@ export function BookHistorySpread({
           )}
         </div>
 
-        {/* Left-bottom bar: Trash icon with hover/click confirm popover + batch zip export */}
+        {/* Left-bottom bar: [Share2] [Trash2 w/ seamless hover bridge] [ListChecks multi-select] */}
         <div className="book-bar-bottom relative z-20 flex shrink-0 items-center justify-between gap-2 border-t border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#8993a6]">
           <div className="flex items-center gap-1">
-            {clearActionConfig.available ? (
-              <div
-                ref={clearPopoverWrapRef}
-                className="relative flex items-center"
-                onMouseEnter={() => setConfirmClearOpen(true)}
-                onMouseLeave={() => setConfirmClearOpen(false)}
-              >
+            {isMultiSelect ? (
+              <>
                 <button
                   type="button"
-                  data-testid="history-clear-btn"
-                  onClick={() => setConfirmClearOpen((open) => !open)}
-                  aria-label={clearActionConfig.tooltip}
-                  aria-expanded={confirmClearOpen}
-                  className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[#8a5d4f] transition-colors hover:bg-[#8b3827]/10 hover:text-[#6e3628] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#d9a093] dark:hover:bg-[#8b3827]/25 dark:hover:text-[#f2bab0] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
+                  data-testid="history-multiselect-share-btn"
+                  disabled={selectedMultiRecords.length === 0 || !onOpenKeepsake}
+                  onClick={handleMultiShare}
+                  aria-label="分享所选记录"
+                  data-tooltip={
+                    selectedMultiRecords.length === 0
+                      ? '请先选择记录'
+                      : selectedMultiRecords.length === 1
+                        ? '分享所选签卡'
+                        : `分享所选 ${selectedMultiRecords.length} 则`
+                  }
+                  className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[#6a5e50] transition-colors hover:bg-[#8d6833]/10 hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:cursor-not-allowed disabled:opacity-35 dark:text-[#a8b3c6] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
                 >
-                  <Trash2 className="h-[15.5px] w-[15.5px]" aria-hidden="true" />
+                  <Share2 className="h-[15.5px] w-[15.5px] shrink-0" aria-hidden="true" />
                 </button>
 
-                {confirmClearOpen ? (
-                  <div
-                    role="dialog"
-                    aria-label="确认操作"
-                    data-testid="history-clear-popover"
-                    className="archival-popover-surface absolute bottom-full left-0 z-40 mb-2 flex w-max max-w-[230px] flex-col gap-2 rounded-xl border px-3 py-2.5 text-[11px]"
+                <div
+                  ref={multiDeletePopoverWrapRef}
+                  className="relative flex items-center"
+                  onMouseEnter={openMultiDeletePopoverByHover}
+                  onMouseLeave={scheduleMultiDeletePopoverClose}
+                >
+                  <button
+                    type="button"
+                    data-testid="history-multiselect-delete-btn"
+                    disabled={selectedMultiRecords.length === 0}
+                    onClick={() => {
+                      if (selectedMultiRecords.length === 0) return;
+                      const sinceHover = performance.now() - multiDeleteHoverOpenedAtRef.current;
+                      if (confirmMultiDeleteOpen && sinceHover < 320) return;
+                      setConfirmMultiDeleteOpen((open) => !open);
+                    }}
+                    aria-label="删除所选记录"
+                    aria-expanded={confirmMultiDeleteOpen}
+                    className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[#8a5d4f] transition-colors hover:bg-[#8b3827]/10 hover:text-[#6e3628] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:cursor-not-allowed disabled:opacity-35 dark:text-[#d9a093] dark:hover:bg-[#8b3827]/25 dark:hover:text-[#f2bab0] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
                   >
-                    <p className="leading-snug">{clearActionConfig.confirmText}</p>
-                    <div className="flex items-center justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setConfirmClearOpen(false)}
-                        className="cursor-pointer rounded-md px-2 py-0.5 text-[11px] opacity-80 hover:opacity-100"
+                    <Trash2 className="h-[15.5px] w-[15.5px]" aria-hidden="true" />
+                  </button>
+
+                  {confirmMultiDeleteOpen && selectedMultiRecords.length > 0 ? (
+                    <div
+                      onMouseEnter={openMultiDeletePopoverByHover}
+                      onMouseLeave={scheduleMultiDeletePopoverClose}
+                      className="absolute bottom-full left-0 z-40 pb-2"
+                    >
+                      <div
+                        role="dialog"
+                        aria-label="确认删除所选记录"
+                        data-testid="history-multiselect-delete-popover"
+                        className="archival-popover-surface flex w-max max-w-[230px] flex-col gap-2 rounded-xl border px-3 py-2.5 text-[11px]"
                       >
-                        取消
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="history-clear-confirm-btn"
-                        onClick={handleLeftBottomConfirm}
-                        className="cursor-pointer rounded-md border border-[#9d3a36]/55 bg-[#9d3a36]/14 px-2 py-0.5 font-medium text-[#8b2f2a] transition-colors hover:bg-[#9d3a36]/22 dark:border-[#e08176]/55 dark:bg-[#d2655d]/22 dark:text-[#f7c5be]"
-                      >
-                        {clearActionConfig.confirmBtn}
-                      </button>
+                        <p className="leading-snug">
+                          删除已选 {toChineseUppercaseNumber(selectedMultiRecords.length)} 则记录？
+                        </p>
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmMultiDeleteOpen(false)}
+                            className="cursor-pointer rounded-md px-2 py-0.5 text-[11px] opacity-80 hover:opacity-100"
+                          >
+                            取消
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="history-multiselect-delete-confirm-btn"
+                            onClick={handleMultiDeleteConfirm}
+                            className="cursor-pointer rounded-md border border-[#9d3a36]/55 bg-[#9d3a36]/14 px-2 py-0.5 font-medium text-[#8b2f2a] transition-colors hover:bg-[#9d3a36]/22 dark:border-[#e08176]/55 dark:bg-[#d2655d]/22 dark:text-[#f7c5be]"
+                          >
+                            确认删除
+                          </button>
+                        </div>
+                      </div>
                     </div>
+                  ) : null}
+                </div>
+              </>
+            ) : (
+              <>
+                {/* Share button: in timeline opens timeline share; in records/bookmarks triggers batch share/export */}
+                {isTimelineMode && onOpenKeepsake && activeRecord ? (
+                  <button
+                    type="button"
+                    data-testid="timeline-share-btn"
+                    onClick={() => onOpenKeepsake(activeRecord, 'timeline')}
+                    aria-label="分享时间线"
+                    data-tooltip="分享时间线"
+                    className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[#6a5e50] transition-colors hover:bg-[#8d6833]/10 hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#a8b3c6] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
+                  >
+                    <Share2 className="h-[15.5px] w-[15.5px] shrink-0" aria-hidden="true" />
+                  </button>
+                ) : onBatchExportKeepsakes && visibleRecords.length > 0 ? (
+                  <button
+                    type="button"
+                    data-testid="history-batch-export-btn"
+                    disabled={Boolean(batchProgress)}
+                    onClick={handleBatchExport}
+                    aria-label="批量分享导出签卡"
+                    data-tooltip={
+                      batchProgress
+                        ? `打包中 ${batchProgress.done}/${batchProgress.total}`
+                        : favoritesOnly
+                          ? '批量导出书签签卡'
+                          : '批量导出记录签卡'
+                    }
+                    className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full px-2 text-[#6a5e50] transition-colors hover:bg-[#8d6833]/10 hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:cursor-wait disabled:opacity-60 dark:text-[#a8b3c6] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2] [@media(max-height:540px)]:h-7"
+                  >
+                    <Share2 className="h-[15.5px] w-[15.5px] shrink-0" aria-hidden="true" />
+                    {batchProgress ? (
+                      <span className="text-[10.5px] tabular-nums">
+                        {batchProgress.done}/{batchProgress.total}
+                      </span>
+                    ) : null}
+                  </button>
+                ) : null}
+
+                {clearActionConfig.available ? (
+                  <div
+                    ref={clearPopoverWrapRef}
+                    className="relative flex items-center"
+                    onMouseEnter={openClearPopoverByHover}
+                    onMouseLeave={scheduleClearPopoverClose}
+                  >
+                    <button
+                      type="button"
+                      data-testid="history-clear-btn"
+                      onClick={() => {
+                        const sinceHover = performance.now() - clearHoverOpenedAtRef.current;
+                        if (confirmClearOpen && sinceHover < 320) return;
+                        setConfirmClearOpen((open) => !open);
+                      }}
+                      aria-label={clearActionConfig.tooltip}
+                      aria-expanded={confirmClearOpen}
+                      className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[#8a5d4f] transition-colors hover:bg-[#8b3827]/10 hover:text-[#6e3628] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#d9a093] dark:hover:bg-[#8b3827]/25 dark:hover:text-[#f2bab0] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7"
+                    >
+                      <Trash2 className="h-[15.5px] w-[15.5px]" aria-hidden="true" />
+                    </button>
+
+                    {confirmClearOpen ? (
+                      /* Seamless padding-bottom bridge prevents mouseleave dead-zone on desktop */
+                      <div
+                        onMouseEnter={openClearPopoverByHover}
+                        onMouseLeave={scheduleClearPopoverClose}
+                        className="absolute bottom-full left-0 z-40 pb-2"
+                      >
+                        <div
+                          role="dialog"
+                          aria-label="确认操作"
+                          data-testid="history-clear-popover"
+                          className="archival-popover-surface flex w-max max-w-[230px] flex-col gap-2 rounded-xl border px-3 py-2.5 text-[11px]"
+                        >
+                          <p className="leading-snug">{clearActionConfig.confirmText}</p>
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setConfirmClearOpen(false)}
+                              className="cursor-pointer rounded-md px-2 py-0.5 text-[11px] opacity-80 hover:opacity-100"
+                            >
+                              取消
+                            </button>
+                            <button
+                              type="button"
+                              data-testid="history-clear-confirm-btn"
+                              onClick={handleLeftBottomConfirm}
+                              className="cursor-pointer rounded-md border border-[#9d3a36]/55 bg-[#9d3a36]/14 px-2 py-0.5 font-medium text-[#8b2f2a] transition-colors hover:bg-[#9d3a36]/22 dark:border-[#e08176]/55 dark:bg-[#d2655d]/22 dark:text-[#f7c5be]"
+                            >
+                              {clearActionConfig.confirmBtn}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ) : null}
                   </div>
                 ) : null}
-              </div>
-            ) : null}
+              </>
+            )}
 
-            {onBatchExportKeepsakes && visibleRecords.length > 0 ? (
+            {visibleRecords.length > 0 ? (
               <button
                 type="button"
-                data-testid="history-batch-export-btn"
-                disabled={Boolean(batchProgress)}
-                onClick={handleBatchExport}
-                aria-label="批量下载签卡"
-                data-tooltip={
-                  batchProgress
-                    ? `打包中 ${batchProgress.done}/${batchProgress.total}`
-                    : isTimelineMode
-                      ? '批量下载时间线签卡'
-                      : favoritesOnly
-                        ? '批量下载书签签卡'
-                        : '批量下载记录签卡'
-                }
-                className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full px-2 text-[#6a5e50] transition-colors hover:bg-[#8d6833]/10 hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:cursor-wait disabled:opacity-60 dark:text-[#a8b3c6] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2] [@media(max-height:540px)]:h-7"
+                data-testid="history-multiselect-toggle"
+                aria-pressed={isMultiSelect}
+                aria-label={isMultiSelect ? '退出多选' : '多选记录'}
+                data-tooltip={isMultiSelect ? '退出多选' : '多选'}
+                onClick={handleToggleMultiSelect}
+                className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7 ${
+                  isMultiSelect
+                    ? 'bg-[#c29b5f]/22 text-[#6e4a18] dark:bg-[#d7b982]/22 dark:text-[#f2e2c2]'
+                    : 'text-[#6a5e50] hover:bg-[#8d6833]/10 hover:text-[#231d17] dark:text-[#a8b3c6] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2]'
+                }`}
               >
-                <FolderArchive className="h-[15.5px] w-[15.5px] shrink-0" aria-hidden="true" />
-                {batchProgress ? (
-                  <span className="text-[10.5px] tabular-nums">
-                    {batchProgress.done}/{batchProgress.total}
-                  </span>
-                ) : null}
+                <ListChecks className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
               </button>
             ) : null}
 
-            {batchNotice ? (
+            {batchNotice && !isMultiSelect ? (
               <span role="status" className="truncate text-[10.5px] text-[#735222] dark:text-[#d7b982]">
                 {batchNotice}
               </span>
@@ -1089,7 +1466,7 @@ export function BookHistorySpread({
                 <p className="mt-3 text-[11px] tracking-wider text-[#7c7060] dark:text-[#98a2b4] [@media(max-height:540px)]:mt-2">
                   {isTimelineMode
                     ? `第 ${toChineseUppercaseNumber(activeIndex + 1)} 问 · 共 ${toChineseUppercaseNumber(sameQuestionTotalCount)} 次回响`
-                    : `同问 ${toChineseUppercaseNumber(sameQuestionTotalCount)} 次`}
+                    : `共 ${toChineseUppercaseNumber(sameQuestionTotalCount)} 次回响`}
                 </p>
               ) : null}
             </div>
@@ -1274,16 +1651,16 @@ export function BookHistorySpread({
                   data-testid="same-question-compare"
                   onClick={handleToggleTimelineMode}
                   aria-pressed={isTimelineMode}
-                  aria-label={isTimelineMode ? '退出同问时间线' : `查看同问时间线（共${sameQuestionTotalCount}次）`}
-                  data-tooltip={isTimelineMode ? '返回列表' : `时间线 · ${sameQuestionTotalCount} 次`}
+                  aria-label={isTimelineMode ? '退出同问时间线' : `查看同问时间线（共 ${toChineseUppercaseNumber(sameQuestionTotalCount)} 次回响）`}
+                  data-tooltip={isTimelineMode ? '返回列表' : `时间线 · 共 ${toChineseUppercaseNumber(sameQuestionTotalCount)} 次回响`}
                   className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:w-7 ${
                     isTimelineMode
                       ? 'bg-[#c29b5f]/22 text-[#6e4a18] dark:bg-[#d7b982]/22 dark:text-[#f2e2c2]'
                       : 'text-[#615547] hover:bg-[#231d17]/8 hover:text-[#231d17] dark:text-[#9ea7b8] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2]'
                   }`}
                 >
-                  <GitCommitHorizontal
-                    className="h-[16px] w-[16px] [@media(max-height:540px)]:h-[14px] [@media(max-height:540px)]:w-[14px]"
+                  <Clock
+                    className="h-[15.5px] w-[15.5px] [@media(max-height:540px)]:h-[14px] [@media(max-height:540px)]:w-[14px]"
                     aria-hidden="true"
                   />
                 </button>

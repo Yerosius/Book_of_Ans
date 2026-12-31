@@ -109,7 +109,11 @@ interface InteractiveBookProps {
   onDrawFromChapter: (chapterId: ChapterId | null) => void;
   onReopenRecord: (record: ReadingRecord) => void;
   onToggleFavorite: (id: string) => void;
-  onOpenKeepsake: (record: ReadingRecord, mode?: KeepsakeShareMode) => void;
+  onOpenKeepsake: (
+    record: ReadingRecord,
+    mode?: KeepsakeShareMode,
+    customSeries?: ReadingRecord[],
+  ) => void;
   onDeleteRecord: (id: string) => void;
   onDeleteRecords?: (ids: string[]) => void;
   onClearAllHistory: () => void;

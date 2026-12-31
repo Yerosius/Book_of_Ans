@@ -894,6 +894,7 @@ export interface TimelineRenderEntry {
   record: ReadingRecord;
   yTop: number;
   height: number;
+  questionLines: string[];
   answerLines: string[];
   noteLines: string[];
 }
@@ -915,6 +916,7 @@ export function computeTimelineLayout(params: {
   hideQuestion: boolean;
   hideTime?: boolean;
   showNote?: boolean;
+  mixedQuestions?: boolean;
   measureQuestion: (text: string, maxWidth: number) => string[];
   measureAnswer: (text: string, maxWidth: number) => string[];
   measureNote: (text: string, maxWidth: number) => string[];
@@ -922,8 +924,9 @@ export function computeTimelineLayout(params: {
   const width = KEEPSAKE_WIDTH;
   const showNote = params.showNote ?? false;
   const hideTime = params.hideTime ?? false;
+  const mixedQuestions = params.mixedQuestions ?? false;
   const qLines =
-    params.hideQuestion || !params.question.trim()
+    mixedQuestions || params.hideQuestion || !params.question.trim()
       ? []
       : params.measureQuestion(params.question.trim(), 536).slice(0, 3);
 
@@ -931,6 +934,11 @@ export function computeTimelineLayout(params: {
   let cursorY = headerBottomY + 26;
 
   const entries: TimelineRenderEntry[] = params.series.map((record, idx) => {
+    const itemQuestion = record.isSilentQuestion ? '静默之问' : record.question.trim() || '静默之问';
+    const questionLines =
+      mixedQuestions && !params.hideQuestion
+        ? params.measureNote(`问：${itemQuestion}`, 458).slice(0, 2)
+        : [];
     const answerLines = params.measureAnswer(record.answer, 468);
     const trimmedNote = record.note.trim();
     const noteLines =
@@ -940,6 +948,7 @@ export function computeTimelineLayout(params: {
     const noteTimeExtra = noteLines.length > 0 && !hideTime ? 18 : 0;
     const entryHeight =
       26 + // row 1: sequence + date
+      (questionLines.length > 0 ? questionLines.length * 20 + 4 : 0) +
       answerLines.length * 32 +
       22 + // row 2 below answer: 籤 · page · keyword · omen
       (noteLines.length > 0 ? 6 + noteLines.length * 22 + noteTimeExtra : 0) +
@@ -949,6 +958,7 @@ export function computeTimelineLayout(params: {
       record,
       yTop: cursorY,
       height: entryHeight,
+      questionLines,
       answerLines,
       noteLines,
     };
@@ -997,8 +1007,13 @@ export function renderTimelineCardToCanvas(
   if (!ctx) return;
 
   const first = series[0];
-  const questionText = first.isSilentQuestion ? '' : first.question.trim();
-  const isResolved = series.some((item) => item.resolved);
+  const firstKey = first.isSilentQuestion ? '__silent__' : first.question.trim();
+  const mixedQuestions = series.some((item) => {
+    const key = item.isSilentQuestion ? '__silent__' : item.question.trim();
+    return key !== firstKey;
+  });
+  const questionText = mixedQuestions || first.isSilentQuestion ? '' : first.question.trim();
+  const isResolved = !mixedQuestions && series.some((item) => item.resolved);
 
   const layout = computeTimelineLayout({
     question: questionText,
@@ -1006,6 +1021,7 @@ export function renderTimelineCardToCanvas(
     hideQuestion,
     hideTime,
     showNote,
+    mixedQuestions,
     measureQuestion: (text, maxW) => {
       ctx.font = '600 22px "Noto Serif SC", Georgia, serif';
       return wrapCanvasText(ctx, text, maxW);
@@ -1052,12 +1068,14 @@ export function renderTimelineCardToCanvas(
   ctx.fillStyle = theme.metaInk;
   ctx.textAlign = 'left';
   ctx.font = '400 15px "Noto Sans SC", system-ui, sans-serif';
-  ctx.fillText('同问时间线', 84, 102);
+  ctx.fillText(mixedQuestions ? '所选合集' : '同问时间线', 84, 102);
 
   ctx.fillStyle = theme.titleInk;
   ctx.textAlign = 'right';
   ctx.font = '500 15px "Noto Sans SC", system-ui, sans-serif';
-  const countText = `共 ${toChineseUppercaseNumber(series.length)} 次回响`;
+  const countText = mixedQuestions
+    ? `共 ${toChineseUppercaseNumber(series.length)} 则`
+    : `共 ${toChineseUppercaseNumber(series.length)} 次回响`;
   ctx.fillText(isResolved ? `已解决 · ${countText}` : countText, width - 84, 102);
 
   ctx.save();
@@ -1112,7 +1130,7 @@ export function renderTimelineCardToCanvas(
   }
 
   entries.forEach((entry, idx) => {
-    const { record, yTop, answerLines, noteLines } = entry;
+    const { record, yTop, questionLines, answerLines, noteLines } = entry;
     const nodeY = yTop + 10;
     const isLatest = idx === entries.length - 1;
 
@@ -1128,7 +1146,9 @@ export function renderTimelineCardToCanvas(
     ctx.restore();
 
     // Row 1 above answer: ordinal & optional date
-    const seqLabel = `第${toChineseUppercaseNumber(idx + 1)}问`;
+    const seqLabel = mixedQuestions
+      ? `第${toChineseUppercaseNumber(idx + 1)}则`
+      : `第${toChineseUppercaseNumber(idx + 1)}问`;
     const metaText = hideTime
       ? seqLabel
       : `${seqLabel} · ${formatChineseDate(record.createdAt)}`;
@@ -1138,8 +1158,18 @@ export function renderTimelineCardToCanvas(
     ctx.font = '400 13px "Noto Sans SC", system-ui, sans-serif';
     ctx.fillText(metaText, contentX, yTop + 14);
 
+    // Optional per-entry question line when multi-selecting mixed questions
+    let answerBaseY = yTop + 44;
+    if (questionLines.length > 0) {
+      ctx.fillStyle = theme.labelInk;
+      ctx.font = '400 13px "Noto Sans SC", system-ui, sans-serif';
+      questionLines.forEach((line, lineIdx) => {
+        ctx.fillText(line, contentX, yTop + 34 + lineIdx * 20);
+      });
+      answerBaseY = yTop + 34 + questionLines.length * 20 + 10;
+    }
+
     // Answer lines
-    const answerBaseY = yTop + 44;
     ctx.fillStyle = theme.answerInk;
     ctx.font = '600 22px "Noto Serif SC", Georgia, serif';
     answerLines.forEach((line, lineIdx) => {

@@ -2054,7 +2054,10 @@ html[data-reduced-motion="reduce"] .desk-candle-wash,
 html[data-reduced-motion="reduce"] .desk-candle-beam,
 html[data-reduced-motion="reduce"] .theme-dropdown-panel,
 html[data-reduced-motion="reduce"] .archival-tooltip,
-html[data-reduced-motion="reduce"] .audio-note-spinning {
+html[data-reduced-motion="reduce"] .audio-note-spinning,
+html[data-reduced-motion="reduce"] .timeline-enter-header,
+html[data-reduced-motion="reduce"] .timeline-enter-node,
+html[data-reduced-motion="reduce"] .timeline-rail-grow {
   animation: none !important;
   transition: none !important;
 }
@@ -2103,7 +2106,10 @@ html[data-reduced-motion="reduce"] .audio-note-spinning {
   html:not([data-reduced-motion="no-preference"]) .spread-ink-visible section > *,
   html:not([data-reduced-motion="no-preference"]) .theme-dropdown-panel,
   html:not([data-reduced-motion="no-preference"]) .archival-tooltip,
-  html:not([data-reduced-motion="no-preference"]) .audio-note-spinning {
+  html:not([data-reduced-motion="no-preference"]) .audio-note-spinning,
+  html:not([data-reduced-motion="no-preference"]) .timeline-enter-header,
+  html:not([data-reduced-motion="no-preference"]) .timeline-enter-node,
+  html:not([data-reduced-motion="no-preference"]) .timeline-rail-grow {
     animation: none !important;
     transition: none !important;
   }
@@ -2133,16 +2139,20 @@ html[data-reduced-motion="reduce"] .audio-note-spinning {
   --dock-active-ink: #38230c;
   --dock-active-border: rgba(160, 118, 54, 0.65);
 
-  --btn-bg: linear-gradient(180deg, #fdfaf2 0%, #f3ead6 100%);
-  --btn-bg-hover: linear-gradient(180deg, #ffffff 0%, #efe2c6 100%);
-  --btn-border: rgba(141, 104, 51, 0.28);
-  --btn-border-hover: rgba(141, 104, 51, 0.56);
+  --btn-bg: rgba(251, 247, 238, 0.72);
+  --btn-bg-hover: rgba(239, 226, 198, 0.75);
+  --btn-border: rgba(141, 104, 51, 0.24);
+  --btn-border-hover: rgba(141, 104, 51, 0.5);
   --btn-ink: #4e3f2d;
-  --btn-shadow: inset 0 1px 0 rgba(255, 253, 248, 0.9), 0 1px 2px rgba(72, 48, 18, 0.08);
-  --btn-active-bg: linear-gradient(180deg, #f2e4c4 0%, #e1c78e 100%);
+  --btn-shadow: none;
+  --btn-active-bg: linear-gradient(180deg, #f1e3c3 0%, #e1c88f 100%);
   --btn-active-border: #b38948;
   --btn-active-ink: #3b260c;
-  --btn-active-shadow: inset 0 1px 0 rgba(255, 252, 245, 0.78), 0 2px 5px rgba(108, 76, 28, 0.16);
+  --btn-active-shadow: inset 0 1px 0 rgba(255, 252, 245, 0.78), 0 1px 3px rgba(108, 76, 28, 0.14);
+  --chip-active-bg: linear-gradient(180deg, rgba(214, 181, 122, 0.24) 0%, rgba(194, 155, 95, 0.16) 100%);
+  --chip-active-border: rgba(141, 104, 51, 0.48);
+  --chip-active-ink: #533814;
+  --chip-active-shadow: inset 0 1px 0 rgba(255, 252, 244, 0.65);
 }
 
 html[data-theme="celadon"] {
@@ -2166,16 +2176,20 @@ html[data-theme="celadon"] {
   --dock-active-ink: #17271f;
   --dock-active-border: rgba(78, 108, 91, 0.62);
 
-  --btn-bg: linear-gradient(180deg, #f4f9f5 0%, #e4eee8 100%);
-  --btn-bg-hover: linear-gradient(180deg, #fbfefb 0%, #dae8df 100%);
-  --btn-border: rgba(84, 114, 97, 0.28);
-  --btn-border-hover: rgba(74, 104, 87, 0.54);
+  --btn-bg: rgba(242, 248, 244, 0.72);
+  --btn-bg-hover: rgba(217, 232, 223, 0.78);
+  --btn-border: rgba(84, 114, 97, 0.25);
+  --btn-border-hover: rgba(74, 104, 87, 0.5);
   --btn-ink: #2c4036;
-  --btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 1px 2px rgba(24, 42, 33, 0.08);
-  --btn-active-bg: linear-gradient(180deg, #d3e3d9 0%, #b7cfbf 100%);
+  --btn-shadow: none;
+  --btn-active-bg: linear-gradient(180deg, #d7e6dd 0%, #bdd4c6 100%);
   --btn-active-border: #5c7d6a;
   --btn-active-ink: #16261e;
-  --btn-active-shadow: inset 0 1px 0 rgba(248, 253, 250, 0.72), 0 2px 5px rgba(32, 54, 42, 0.16);
+  --btn-active-shadow: inset 0 1px 0 rgba(248, 253, 250, 0.76), 0 1px 3px rgba(32, 54, 42, 0.14);
+  --chip-active-bg: linear-gradient(180deg, rgba(114, 150, 129, 0.22) 0%, rgba(92, 125, 106, 0.14) 100%);
+  --chip-active-border: rgba(84, 114, 97, 0.48);
+  --chip-active-ink: #1e3328;
+  --chip-active-shadow: inset 0 1px 0 rgba(250, 255, 252, 0.65);
 }
 
 .dark,
@@ -2200,16 +2214,20 @@ html[data-theme="midnight"] {
   --dock-active-ink: #f6e6c1;
   --dock-active-border: rgba(215, 185, 130, 0.62);
 
-  --btn-bg: linear-gradient(180deg, rgba(39, 51, 74, 0.92) 0%, rgba(22, 30, 46, 0.96) 100%);
-  --btn-bg-hover: linear-gradient(180deg, rgba(50, 65, 94, 0.95) 0%, rgba(28, 38, 58, 0.98) 100%);
-  --btn-border: rgba(215, 185, 130, 0.26);
-  --btn-border-hover: rgba(226, 198, 144, 0.56);
-  --btn-ink: #d5dceb;
-  --btn-shadow: inset 0 1px 0 rgba(255, 244, 214, 0.14), inset 0 -1px 0 rgba(4, 7, 14, 0.5), 0 2px 6px rgba(2, 5, 12, 0.42);
-  --btn-active-bg: linear-gradient(180deg, #e2c58d 0%, #ba9350 100%);
-  --btn-active-border: #edd39e;
-  --btn-active-ink: #171209;
-  --btn-active-shadow: inset 0 1px 0 rgba(255, 248, 224, 0.68), inset 0 -1px 2px rgba(92, 62, 18, 0.35), 0 3px 10px rgba(0, 0, 0, 0.45);
+  --btn-bg: transparent;
+  --btn-bg-hover: rgba(215, 185, 130, 0.1);
+  --btn-border: rgba(215, 185, 130, 0.22);
+  --btn-border-hover: rgba(215, 185, 130, 0.52);
+  --btn-ink: #c7cfdc;
+  --btn-shadow: none;
+  --btn-active-bg: linear-gradient(180deg, #e5cc97 0%, #c69f5c 100%);
+  --btn-active-border: #ebd19a;
+  --btn-active-ink: #1c1408;
+  --btn-active-shadow: inset 0 1px 0 rgba(255, 250, 232, 0.68), 0 2px 6px rgba(0, 0, 0, 0.34);
+  --chip-active-bg: linear-gradient(180deg, rgba(226, 198, 142, 0.24) 0%, rgba(196, 160, 96, 0.14) 100%);
+  --chip-active-border: rgba(215, 185, 130, 0.54);
+  --chip-active-ink: #f2dfc0;
+  --chip-active-shadow: inset 0 1px 0 rgba(255, 245, 218, 0.28);
 }
 
 html[data-theme="slate"] {
@@ -2233,16 +2251,20 @@ html[data-theme="slate"] {
   --dock-active-ink: #f5e6cc;
   --dock-active-border: rgba(201, 176, 134, 0.58);
 
-  --btn-bg: linear-gradient(180deg, rgba(54, 58, 67, 0.94) 0%, rgba(34, 37, 44, 0.96) 100%);
-  --btn-bg-hover: linear-gradient(180deg, rgba(66, 70, 81, 0.96) 0%, rgba(42, 45, 53, 0.98) 100%);
-  --btn-border: rgba(201, 176, 134, 0.26);
-  --btn-border-hover: rgba(218, 194, 152, 0.54);
-  --btn-ink: #d7dbe2;
-  --btn-shadow: inset 0 1px 0 rgba(255, 245, 224, 0.12), inset 0 -1px 0 rgba(8, 9, 12, 0.52), 0 2px 6px rgba(4, 5, 8, 0.44);
-  --btn-active-bg: linear-gradient(180deg, #dac193 0%, #b19058 100%);
+  --btn-bg: transparent;
+  --btn-bg-hover: rgba(201, 176, 134, 0.1);
+  --btn-border: rgba(201, 176, 134, 0.22);
+  --btn-border-hover: rgba(218, 194, 152, 0.5);
+  --btn-ink: #cdd1da;
+  --btn-shadow: none;
+  --btn-active-bg: linear-gradient(180deg, #dec79d 0%, #b8955b 100%);
   --btn-active-border: #e5cea2;
   --btn-active-ink: #19140c;
-  --btn-active-shadow: inset 0 1px 0 rgba(255, 248, 228, 0.62), inset 0 -1px 2px rgba(84, 62, 26, 0.35), 0 3px 10px rgba(0, 0, 0, 0.46);
+  --btn-active-shadow: inset 0 1px 0 rgba(255, 248, 228, 0.62), 0 2px 6px rgba(0, 0, 0, 0.36);
+  --chip-active-bg: linear-gradient(180deg, rgba(216, 192, 150, 0.22) 0%, rgba(182, 152, 104, 0.13) 100%);
+  --chip-active-border: rgba(201, 176, 134, 0.5);
+  --chip-active-ink: #f0dfbe;
+  --chip-active-shadow: inset 0 1px 0 rgba(255, 245, 224, 0.24);
 }
 
 html[data-theme="burgundy"] {
@@ -2266,16 +2288,20 @@ html[data-theme="burgundy"] {
   --dock-active-ink: #fbe9d4;
   --dock-active-border: rgba(212, 171, 130, 0.62);
 
-  --btn-bg: linear-gradient(180deg, rgba(72, 38, 51, 0.94) 0%, rgba(44, 22, 30, 0.96) 100%);
-  --btn-bg-hover: linear-gradient(180deg, rgba(86, 46, 61, 0.96) 0%, rgba(54, 27, 37, 0.98) 100%);
-  --btn-border: rgba(212, 171, 130, 0.28);
-  --btn-border-hover: rgba(228, 190, 148, 0.56);
-  --btn-ink: #e7d7ce;
-  --btn-shadow: inset 0 1px 0 rgba(255, 240, 220, 0.14), inset 0 -1px 0 rgba(12, 5, 8, 0.54), 0 2px 6px rgba(8, 3, 5, 0.48);
-  --btn-active-bg: linear-gradient(180deg, #e2c193 0%, #ba8d58 100%);
+  --btn-bg: transparent;
+  --btn-bg-hover: rgba(212, 171, 130, 0.11);
+  --btn-border: rgba(212, 171, 130, 0.24);
+  --btn-border-hover: rgba(228, 190, 148, 0.54);
+  --btn-ink: #e0cec6;
+  --btn-shadow: none;
+  --btn-active-bg: linear-gradient(180deg, #e5c698 0%, #bd9058 100%);
   --btn-active-border: #edd0a4;
   --btn-active-ink: #1d120a;
-  --btn-active-shadow: inset 0 1px 0 rgba(255, 246, 228, 0.66), inset 0 -1px 2px rgba(96, 58, 22, 0.35), 0 3px 10px rgba(8, 3, 5, 0.48);
+  --btn-active-shadow: inset 0 1px 0 rgba(255, 246, 228, 0.64), 0 2px 6px rgba(8, 3, 5, 0.38);
+  --chip-active-bg: linear-gradient(180deg, rgba(226, 189, 148, 0.24) 0%, rgba(190, 146, 98, 0.14) 100%);
+  --chip-active-border: rgba(212, 171, 130, 0.54);
+  --chip-active-ink: #f6e1c6;
+  --chip-active-shadow: inset 0 1px 0 rgba(255, 242, 222, 0.26);
 }
 
 .ribbon-tab-themed {
@@ -2360,6 +2386,57 @@ html[data-theme="burgundy"] {
   border-color: var(--btn-active-border);
   color: var(--btn-active-ink);
   box-shadow: var(--btn-active-shadow);
+}
+
+.archival-chip-active {
+  background: var(--chip-active-bg);
+  border-color: var(--chip-active-border);
+  color: var(--chip-active-ink);
+  box-shadow: var(--chip-active-shadow);
+}
+
+@keyframes timeline-header-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes timeline-node-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes timeline-rail-draw {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+.timeline-enter-header {
+  animation: timeline-header-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.timeline-enter-node {
+  animation: timeline-node-in 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.timeline-rail-grow {
+  transform-origin: top center;
+  animation: timeline-rail-draw 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .archival-popover-surface {

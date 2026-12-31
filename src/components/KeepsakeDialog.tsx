@@ -38,6 +38,7 @@ type TimelineShareTab = 'compact' | 'individual';
 interface KeepsakeDialogProps {
   record: ReadingRecord | null;
   history: ReadingRecord[];
+  customSeries?: ReadingRecord[];
   initialMode?: KeepsakeShareMode;
   defaultThemeId: BookThemeId;
   onClose: () => void;
@@ -59,6 +60,7 @@ function loadImageOptional(src: string): Promise<HTMLImageElement | null> {
 export function KeepsakeDialog({
   record,
   history,
+  customSeries,
   initialMode = 'single',
   defaultThemeId,
   onClose,
@@ -108,10 +110,22 @@ export function KeepsakeDialog({
   const [fontsReadyTick, setFontsReadyTick] = useState(0);
   const [loadedPlateImg, setLoadedPlateImg] = useState<HTMLImageElement | null>(null);
 
-  const sameQuestionSeries = useMemo(
-    () => (record ? getSameQuestionSeries(history, record) : []),
-    [history, record],
-  );
+  const sameQuestionSeries = useMemo(() => {
+    if (customSeries && customSeries.length >= 2) {
+      return [...customSeries].sort((a, b) => a.createdAt - b.createdAt);
+    }
+    return record ? getSameQuestionSeries(history, record) : [];
+  }, [customSeries, history, record]);
+  const isMixedQuestions = useMemo(() => {
+    if (sameQuestionSeries.length < 2) return false;
+    const firstKey = sameQuestionSeries[0].isSilentQuestion
+      ? '__silent__'
+      : sameQuestionSeries[0].question.trim();
+    return sameQuestionSeries.some((item) => {
+      const key = item.isSilentQuestion ? '__silent__' : item.question.trim();
+      return key !== firstKey;
+    });
+  }, [sameQuestionSeries]);
   const hasSeries = sameQuestionSeries.length >= 2;
   const isTimelineEntry = initialMode === 'timeline' && hasSeries;
   const isCompactTimeline = isTimelineEntry && timelineTab === 'compact';
@@ -275,7 +289,9 @@ export function KeepsakeDialog({
     if (!canvasRef.current || !displayedRecord) return;
     const canvas = canvasRef.current;
     const filename = isCompactTimeline
-      ? `答案之書-同问时间线-${sanitizeArchiveFilename(displayedRecord.question, 16)}-${selectedThemeId}.png`
+      ? isMixedQuestions
+        ? `答案之書-所选合集-${sameQuestionSeries.length}则-${selectedThemeId}.png`
+        : `答案之書-同问时间线-${sanitizeArchiveFilename(displayedRecord.question, 16)}-${selectedThemeId}.png`
       : `答案之書-第${String(displayedRecord.page).padStart(3, '0')}页-${selectedThemeId}.png`;
     if (typeof canvas.toBlob === 'function') {
       canvas.toBlob((blob) => {
@@ -312,7 +328,9 @@ export function KeepsakeDialog({
         showNote,
       });
       entries.push({
-        filename: `00-同问时间线-${sanitizeArchiveFilename(record.question, 18)}.png`,
+        filename: isMixedQuestions
+          ? `00-所选合集-${sameQuestionSeries.length}则.png`
+          : `00-同问时间线-${sanitizeArchiveFilename(record.question, 18)}.png`,
         data: await canvasToPngBytes(offCanvas),
         modifiedAt: new Date(sameQuestionSeries[sameQuestionSeries.length - 1].createdAt),
       });
@@ -348,7 +366,9 @@ export function KeepsakeDialog({
       const blob = new Blob([zipBytes.buffer as ArrayBuffer], { type: 'application/zip' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
-      link.download = `答案之書-同问图集-${sanitizeArchiveFilename(record.question, 18)}.zip`;
+      link.download = isMixedQuestions
+        ? `答案之書-所选图集-${sameQuestionSeries.length}张.zip`
+        : `答案之書-同问图集-${sanitizeArchiveFilename(record.question, 18)}.zip`;
       link.href = url;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1200);
@@ -358,9 +378,15 @@ export function KeepsakeDialog({
   };
 
   const activeTheme = BOOK_THEMES.find((t) => t.id === selectedThemeId) ?? BOOK_THEMES[0];
-  const dialogTitle = isTimelineEntry ? '分享时间线' : '分享此页';
+  const dialogTitle = isTimelineEntry
+    ? isMixedQuestions
+      ? '分享所选合集'
+      : '分享时间线'
+    : '分享此页';
   const fullscreenModeLabel = isCompactTimeline
-    ? '同问时间线预览'
+    ? isMixedQuestions
+      ? '所选合集预览'
+      : '同问时间线预览'
     : isIndividualSeries
       ? `逐张签卡预览 (${safeSeriesIndex + 1}/${sameQuestionSeries.length})`
       : '单页签卡预览';
@@ -390,7 +416,7 @@ export function KeepsakeDialog({
             </h3>
             {isTimelineEntry ? (
               <span className="truncate whitespace-nowrap text-xs text-[#7c7060] dark:text-[#98a2b4]">
-                · 共 {toChineseUppercaseNumber(sameQuestionSeries.length)} 次回响
+                · 共 {toChineseUppercaseNumber(sameQuestionSeries.length)} {isMixedQuestions ? '则' : '次回响'}
               </span>
             ) : null}
           </div>
@@ -570,7 +596,7 @@ export function KeepsakeDialog({
           </div>
         </div>
 
-        {/* Content toggles: hide QR completely in compact timeline mode */}
+        {/* Content toggles: soft tactile chip highlight (NOT blinding solid gold slabs) */}
         <div
           role="group"
           aria-label="导出内容选项"
@@ -586,7 +612,7 @@ export function KeepsakeDialog({
               onClick={() => setShowQr((prev) => !prev)}
               className={`inline-flex h-8 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-xl border px-1.5 text-[11px] tracking-wider transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] ${
                 showQr
-                  ? 'archival-btn-active font-medium'
+                  ? 'archival-chip-active font-medium'
                   : 'archival-btn-surface opacity-75 hover:opacity-100'
               }`}
             >
@@ -604,7 +630,7 @@ export function KeepsakeDialog({
             onClick={() => setHideQuestion((prev) => !prev)}
             className={`inline-flex h-8 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-xl border px-1.5 text-[11px] tracking-wider transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] ${
               !hideQuestion
-                ? 'archival-btn-active font-medium'
+                ? 'archival-chip-active font-medium'
                 : 'archival-btn-surface opacity-75 hover:opacity-100'
             }`}
           >
@@ -621,7 +647,7 @@ export function KeepsakeDialog({
             onClick={() => setHideTime((prev) => !prev)}
             className={`inline-flex h-8 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-xl border px-1.5 text-[11px] tracking-wider transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] ${
               !hideTime
-                ? 'archival-btn-active font-medium'
+                ? 'archival-chip-active font-medium'
                 : 'archival-btn-surface opacity-75 hover:opacity-100'
             }`}
           >
@@ -638,7 +664,7 @@ export function KeepsakeDialog({
             onClick={() => setShowNote((prev) => !prev)}
             className={`inline-flex h-8 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-xl border px-1.5 text-[11px] tracking-wider transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] ${
               showNote
-                ? 'archival-btn-active font-medium'
+                ? 'archival-chip-active font-medium'
                 : 'archival-btn-surface opacity-75 hover:opacity-100'
             }`}
           >
@@ -647,39 +673,51 @@ export function KeepsakeDialog({
           </button>
         </div>
 
-        {/* Clean footer: optional batch zip in timeline mode + primary download CTA */}
+        {/* Footer: compact = only long-image download; individual = download single (left) + export zip (right) */}
         {displayedRecord ? (
           <div className="mt-3.5 flex items-center gap-2 border-t border-[#231d17]/10 pt-3 dark:border-[#d7b982]/14">
-            {isTimelineEntry ? (
+            {isIndividualSeries ? (
+              <>
+                <button
+                  type="button"
+                  data-testid="keepsake-download-btn"
+                  onClick={handleDownload}
+                  className="archival-btn-surface inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3.5 text-xs tracking-wide"
+                >
+                  <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>下载此张签卡</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="export-series-zip-btn"
+                  disabled={isExportingZip}
+                  aria-label="导出合集长图与全部逐张签卡图集 (.zip)"
+                  data-tooltip="导出图集"
+                  onClick={handleExportSeriesZip}
+                  className="archival-btn-active inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-xl border px-4 text-xs font-medium tracking-widest disabled:cursor-wait disabled:opacity-55"
+                >
+                  <FolderArchive className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{isExportingZip ? '打包中…' : '导出图集'}</span>
+                </button>
+              </>
+            ) : (
               <button
                 type="button"
-                data-testid="export-series-zip-btn"
-                disabled={isExportingZip}
-                aria-label="导出同问时间线与全部逐张签卡图集 (.zip)"
-                data-tooltip="导出图集"
-                onClick={handleExportSeriesZip}
-                className="archival-btn-surface inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 text-xs tracking-wide disabled:cursor-wait disabled:opacity-55"
+                data-testid="keepsake-download-btn"
+                onClick={handleDownload}
+                className="archival-btn-active inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-xl border px-4 text-xs font-medium tracking-widest"
               >
-                <FolderArchive className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>{isExportingZip ? '打包中…' : '导出图集'}</span>
-              </button>
-            ) : null}
-
-            <button
-              type="button"
-              data-testid="keepsake-download-btn"
-              onClick={handleDownload}
-              className="archival-btn-active inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 text-xs font-medium tracking-widest"
-            >
-              <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>
-                {isCompactTimeline
-                  ? '下载时间线长图'
-                  : isIndividualSeries
-                    ? '下载此张签卡'
+                <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>
+                  {isCompactTimeline
+                    ? isMixedQuestions
+                      ? '下载合集长图'
+                      : '下载时间线长图'
                     : '下载分享图片'}
-              </span>
-            </button>
+                </span>
+              </button>
+            )}
           </div>
         ) : null}
       </dialog>

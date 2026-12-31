@@ -519,7 +519,7 @@ export function BookAboutSpread({
                 onClick={onToggleSound}
                 aria-pressed={soundEnabled}
                 className={`flex min-h-[38px] cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-left text-xs transition-all [@media(max-height:540px)]:min-h-[30px] [@media(max-height:540px)]:py-1 [@media(max-height:540px)]:text-[11px] ${
-                  soundEnabled ? 'archival-btn-active font-medium' : 'archival-btn-surface'
+                  soundEnabled ? 'archival-chip-active font-medium' : 'archival-btn-surface'
                 }`}
               >
                 <span className="flex items-center gap-1.5 font-medium">
@@ -538,7 +538,7 @@ export function BookAboutSpread({
                 onClick={onToggleMusic}
                 aria-pressed={musicEnabled}
                 className={`flex min-h-[38px] cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-left text-xs transition-all [@media(max-height:540px)]:min-h-[30px] [@media(max-height:540px)]:py-1 [@media(max-height:540px)]:text-[11px] ${
-                  musicEnabled ? 'archival-btn-active font-medium' : 'archival-btn-surface'
+                  musicEnabled ? 'archival-chip-active font-medium' : 'archival-btn-surface'
                 }`}
               >
                 <span className="flex items-center gap-1.5 font-medium">
