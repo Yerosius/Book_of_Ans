@@ -27,6 +27,11 @@ export function CandleLighting({ stageRef, reducedMotion = false }: CandleLighti
   useEffect(() => {
     let rafId: number | null = null;
     let lastCssUpdate = 0;
+    let lastPaint = 0;
+    let busyUntil = 0;
+    let penumbras: HTMLElement[] = [];
+    let contacts: HTMLElement[] = [];
+    let bookStageEl: HTMLElement | null = null;
     const reducedMq =
       typeof window !== 'undefined' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
     const coarseMq =
@@ -38,6 +43,41 @@ export function CandleLighting({ stageRef, reducedMotion = false }: CandleLighti
     const tick = (now: number) => {
       const isStaticHost =
         reducedMotion || Boolean(reducedMq?.matches) || Boolean(coarseMq?.matches);
+
+      if (!isStaticHost) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+
+      const stage = stageRef.current;
+      if (!bookStageEl || !bookStageEl.isConnected) {
+        bookStageEl = stage?.querySelector<HTMLElement>('[data-testid="book-stage"]') ?? null;
+      }
+
+      // While the book itself is opening/turning/closing/burning, hold candle updates still so
+      // the main animation gets every frame's compositor budget.
+      const phaseAttr = bookStageEl?.dataset.phase;
+      const resetAttr = bookStageEl?.dataset.resetAnim;
+      const isBusy =
+        phaseAttr === 'opening' ||
+        phaseAttr === 'closing' ||
+        phaseAttr === 'turning' ||
+        resetAttr === 'burning' ||
+        resetAttr === 'rebirth';
+      if (isBusy) {
+        // Hold through the trailing CSS settle transitions (spine gutter, page stack shadows)
+        busyUntil = now + 650;
+        return;
+      }
+      if (now < busyUntil || (typeof document !== 'undefined' && document.hidden)) {
+        return;
+      }
+
+      // Candle sway is slow and atmospheric: 30fps updates look identical to 60fps while
+      // halving full-screen layer compositing work on desktop.
+      if (!isStaticHost && lastPaint !== 0 && now - lastPaint < 32) {
+        return;
+      }
+      lastPaint = now;
 
       let cycle = cycleRef.current;
       if (!cycle) {
@@ -83,7 +123,7 @@ export function CandleLighting({ stageRef, reducedMotion = false }: CandleLighti
         const shiftY = isPortraitViewport ? '-8%' : '-34%';
         wash.style.transform = isStaticHost
           ? `translate(${pxX.toFixed(1)}px, ${pxY.toFixed(1)}px) translate(${shiftX}, ${shiftY}) scale(${reachScale})`
-          : `translate3d(${pxX.toFixed(1)}px, ${pxY.toFixed(1)}px, 0) translate(${shiftX}, ${shiftY}) scale(${reachScale})`;
+          : `translate(${pxX.toFixed(1)}px, ${pxY.toFixed(1)}px) translate(${shiftX}, ${shiftY}) scale(${reachScale})`;
         wash.style.opacity = String(
           ((isPortraitViewport ? 1 : 0.92) * proj.flame.intensity * proj.envelopeAlpha).toFixed(3),
         );
@@ -105,29 +145,37 @@ export function CandleLighting({ stageRef, reducedMotion = false }: CandleLighti
         const scaleY = Number(((isPortraitViewport ? 1.02 : 0.88) + (proj.flame.intensity - 0.85) * 0.35).toFixed(4));
         beam.style.transform = isStaticHost
           ? `translate(${(proj.flame.draftOffsetX * 0.7).toFixed(1)}px, ${(proj.flame.draftOffsetY * 0.7).toFixed(1)}px) rotate(${tiltDeg.toFixed(2)}deg) scale(${scaleX}, ${scaleY})`
-          : `translate3d(${(proj.flame.draftOffsetX * 0.7).toFixed(1)}px, ${(proj.flame.draftOffsetY * 0.7).toFixed(1)}px, 0) rotate(${tiltDeg.toFixed(2)}deg) scale(${scaleX}, ${scaleY})`;
+          : `translate(${(proj.flame.draftOffsetX * 0.7).toFixed(1)}px, ${(proj.flame.draftOffsetY * 0.7).toFixed(1)}px) rotate(${tiltDeg.toFixed(2)}deg) scale(${scaleX}, ${scaleY})`;
         beam.style.opacity = String(
           ((isPortraitViewport ? 0.95 : 0.74) * proj.flame.intensity * proj.envelopeAlpha).toFixed(3),
         );
       }
 
-      // Sync cast-shadow projection variables strictly onto leaf .book-shadow-host elements (~20fps),
-      // never mutating CSS custom properties on the root app container above book pages/text.
-      const stage = stageRef.current;
-      if (stage && (lastCssUpdate === 0 || now - lastCssUpdate >= 50 || isStaticHost)) {
+      // Move the cast-shadow layers directly via inline transform/opacity (~10fps) instead of
+      // mutating inherited CSS custom properties: no style recalc cascades through book pages,
+      // and the promoted shadow layers update on the compositor.
+      if (stage && (lastCssUpdate === 0 || now - lastCssUpdate >= 100 || isStaticHost)) {
         lastCssUpdate = now;
-        const shadowHosts = stage.querySelectorAll<HTMLElement>('.book-shadow-host');
-        shadowHosts.forEach((host) => {
-          const s = host.style;
-          s.setProperty('--candle-shadow-dx', `${proj.shadowDx}px`);
-          s.setProperty('--candle-shadow-dy', `${proj.shadowDy}px`);
-          s.setProperty('--candle-shadow-scale', String(proj.shadowScale));
-          s.setProperty('--candle-shadow-alpha', String(proj.shadowAlpha));
-        });
-      }
-
-      if (!isStaticHost) {
-        rafId = window.requestAnimationFrame(tick);
+        if (penumbras.length === 0 || !penumbras[0].isConnected) {
+          penumbras = Array.from(stage.querySelectorAll<HTMLElement>('.book-table-penumbra'));
+          contacts = Array.from(stage.querySelectorAll<HTMLElement>('.book-table-contact'));
+        }
+        const px = (proj.shadowDx * 1.25).toFixed(1);
+        const py = (proj.shadowDy * 1.25).toFixed(1);
+        const penumbraTransform = `translate(${px}px, ${py}px) scale(${proj.shadowScale})`;
+        const contactTransform = `translate(${(proj.shadowDx * 0.28).toFixed(1)}px, ${(proj.shadowDy * 0.28).toFixed(1)}px)`;
+        const alpha = String(proj.shadowAlpha);
+        for (let i = 0; i < penumbras.length; i += 1) {
+          const el = penumbras[i];
+          if (!el.isConnected) continue;
+          el.style.transform = penumbraTransform;
+          el.style.opacity = alpha;
+        }
+        for (let i = 0; i < contacts.length; i += 1) {
+          const el = contacts[i];
+          if (!el.isConnected) continue;
+          el.style.transform = contactTransform;
+        }
       }
     };
 

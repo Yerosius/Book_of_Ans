@@ -273,6 +273,7 @@ export function createReadingRecord(
     page: answer.page,
     chapterId: answer.chapterId,
     answer: answer.answer,
+    original: answer.original,
     note: answer.note,
     keyword: answer.keyword,
     omen: answer.omen,

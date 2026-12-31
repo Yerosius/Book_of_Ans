@@ -20,6 +20,8 @@ export interface OracleAnswer {
   page: number;
   chapterId: ChapterId;
   answer: string;
+  /** 英文原版（Carol Bolt, The Book of Answers）对应页原文 */
+  original: string;
   note: string;
   keyword: string;
   omen: string;
@@ -33,6 +35,8 @@ export interface ReadingRecord {
   page: number;
   chapterId: ChapterId;
   answer: string;
+  /** 英文原版原文（旧记录可能缺省，可按 answerId 回查） */
+  original?: string;
   note: string;
   noteUpdatedAt?: number;
   keyword: string;

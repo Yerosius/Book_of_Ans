@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CHAPTERS, ORACLE_ANSWERS } from '../data/answers';
+import { CHAPTERS, ORACLE_ANSWER_BY_ID, ORACLE_ANSWERS } from '../data/answers';
 import type { ReadingRecord } from '../types/oracle';
 import {
   MAX_QUESTION_LENGTH,
@@ -460,3 +460,32 @@ test('resolveSharedDeepLinkRecord persists new QR reads, deduplicates refreshes,
   assert.equal(reloadedSilent.record.isSilentQuestion, true);
 });
 
+
+test('ORACLE_ANSWERS maps every Chinese answer to its English original edition text', () => {
+  assert.equal(Object.keys(ORACLE_ANSWER_BY_ID).length, ORACLE_ANSWERS.length);
+
+  for (const item of ORACLE_ANSWERS) {
+    assert.equal(ORACLE_ANSWER_BY_ID[item.id], item);
+    assert.equal(typeof item.original, 'string');
+    assert.ok(item.original.trim().length > 0, `${item.id} should carry English original text`);
+    assert.equal(item.original, item.original.trim());
+    assert.equal(/[\u3400-\u9fff]/.test(item.original), false, `${item.id} original should not contain CJK`);
+    assert.equal(/[^\x20-\x7E]/.test(item.original), false, `${item.id} original has unexpected characters`);
+    assert.equal(item.original.includes('  '), false, `${item.id} original has doubled spaces`);
+  }
+
+  const byId = (id: string) => ORACLE_ANSWER_BY_ID[id];
+  assert.equal(byId('p007').original, 'YOUR ACTIONS WILL IMPROVE THINGS');
+  assert.equal(byId('p131').original, 'TAKE MORE TIME TO DECIDE');
+  assert.equal(byId('p145').original, 'YES');
+  assert.equal(byId('p165').original, "you'll regret it");
+  assert.equal(byId('p354').original, "NOT IF YOU'RE ALONE");
+});
+
+test('createReadingRecord carries the English original alongside the Chinese answer', () => {
+  const answer = ORACLE_ANSWERS.find((item) => item.page === 7);
+  assert.ok(answer);
+  const record = createReadingRecord(answer, '明天会更好吗？', false, 1700000000000);
+  assert.equal(record.original, answer.original);
+  assert.equal(record.original, 'YOUR ACTIONS WILL IMPROVE THINGS');
+});

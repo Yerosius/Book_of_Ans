@@ -1334,7 +1334,9 @@ html[data-theme="burgundy"] .theme-dropdown-item[aria-checked="true"] {
   }
 }
 
-/* Synchronized clip-path for inner two-page content grid (disabled at rest to avoid tiled offscreen RenderSurface) */
+/* Synchronized reveal for inner two-page content grid: the left page stays hidden
+   until the cover passes -90deg. Uses opacity/visibility on the left page only, so
+   opening never repaints the whole spread with an animated clip-path every frame. */
 .spread-clip-closed {
   opacity: 0;
   visibility: hidden;
@@ -1349,34 +1351,44 @@ html[data-theme="burgundy"] .theme-dropdown-item[aria-checked="true"] {
 
 .spread-clip-opening {
   opacity: 1;
-  animation: spread-reveal var(--cover-duration) cubic-bezier(0.28, 0.08, 0.18, 1) forwards;
+}
+
+.spread-clip-opening .paper-page-left {
+  animation: left-page-reveal var(--cover-duration) cubic-bezier(0.28, 0.08, 0.18, 1) forwards;
 }
 
 .spread-clip-closing {
   opacity: 1;
   pointer-events: none;
-  animation: spread-hide var(--cover-duration) cubic-bezier(0.28, 0.08, 0.18, 1) forwards;
 }
 
-@keyframes spread-reveal {
+.spread-clip-closing .paper-page-left {
+  animation: left-page-hide var(--cover-duration) cubic-bezier(0.28, 0.08, 0.18, 1) forwards;
+}
+
+@keyframes left-page-reveal {
   0%,
   49% {
-    clip-path: inset(0 0 0 50%);
+    opacity: 0;
+    visibility: hidden;
   }
   50%,
   100% {
-    clip-path: inset(0 0 0 0);
+    opacity: 1;
+    visibility: visible;
   }
 }
 
-@keyframes spread-hide {
+@keyframes left-page-hide {
   0%,
   49% {
-    clip-path: inset(0 0 0 0);
+    opacity: 1;
+    visibility: visible;
   }
   50%,
   100% {
-    clip-path: inset(0 0 0 50%);
+    opacity: 0;
+    visibility: hidden;
   }
 }
 
@@ -2344,45 +2356,55 @@ html[data-theme="burgundy"] .archival-popover-surface {
   color: #f9efe3;
 }
 
-/* Full-book burn vanish & pristine new-book rebirth sequence */
+/* Full-book burn vanish & pristine new-book rebirth sequence.
+   Compositor-only properties (opacity / transform) keep the sequence at 60fps:
+   animated `filter` on the full book forced a full-screen software re-raster each frame. */
 @keyframes book-burn-vanish {
   0% {
     opacity: 1;
-    filter: brightness(1);
   }
   58% {
     opacity: 0.92;
-    filter: brightness(0.92);
   }
   84% {
     opacity: 0.25;
-    filter: brightness(0.55) sepia(0.35);
   }
   100% {
     opacity: 0;
-    filter: brightness(0.2);
   }
 }
 
 .book-burning-vanish {
+  will-change: opacity;
   animation: book-burn-vanish 2800ms cubic-bezier(0.32, 0.08, 0.45, 1) forwards;
+}
+
+/* 整书焚毁时，纸页 / 侧边书签 / 移动端切换栏的实时 DOM 立即让位给燃烧快照层，
+   避免火烧穿（透明）的像素透出底层未烧的 DOM 副本；皮革封壳与投影仍随
+   .book-burning-vanish 缓慢淡出。 */
+.book-stage[data-burn-overlay="true"] .book-spread-inset,
+.book-stage[data-burn-overlay="true"] .book-tabs-nav,
+.book-stage[data-burn-overlay="true"] [data-testid="portrait-camera-dock"] {
+  opacity: 0 !important;
+}
+
+/* 烧穿纸页后让下方露出深色皮革书壳，而不是浅色纸叠内衬（避免“烧完仍是空白纸页”） */
+.book-stage[data-burn-overlay="true"] .book-stack-layer {
+  opacity: 0 !important;
 }
 
 @keyframes book-rebirth-enter {
   0% {
     opacity: 0;
     transform: translateY(18px) scale(0.935);
-    filter: brightness(1.18) drop-shadow(0 0 28px rgba(226, 190, 122, 0.55));
   }
   55% {
     opacity: 1;
     transform: translateY(-2px) scale(1.008);
-    filter: brightness(1.05) drop-shadow(0 0 18px rgba(226, 190, 122, 0.28));
   }
   100% {
     opacity: 1;
     transform: translateY(0) scale(1);
-    filter: brightness(1) drop-shadow(0 0 0 rgba(226, 190, 122, 0));
   }
 }
 

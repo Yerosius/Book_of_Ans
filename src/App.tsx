@@ -1718,6 +1718,7 @@ export default function App() {
           onExportBackup={handleExportBackup}
           onImportBackup={handleImportBackup}
           resetAnimState={resetAnimState}
+          resetDialogOpen={isResetDialogOpen}
           onRequestResetAll={handleRequestResetAll}
           onResetBurnFinished={handleResetBurnFinished}
         />

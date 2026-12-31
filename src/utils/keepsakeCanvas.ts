@@ -165,6 +165,8 @@ function drawMoonPhaseGlyph(
   const rx = Math.abs(k) * r;
   const strokeInk = isActiveMoon ? theme.accentInk : theme.ringInk;
 
+  const inheritedAlpha = ctx.globalAlpha;
+
   ctx.save();
   if (isActiveMoon) {
     const halo = ctx.createRadialGradient(cx, cy, 0, cx, cy, r * 2);
@@ -177,7 +179,7 @@ function drawMoonPhaseGlyph(
     ctx.fill();
 
     ctx.strokeStyle = strokeInk;
-    ctx.globalAlpha = 0.14;
+    ctx.globalAlpha = inheritedAlpha * 0.14;
     ctx.lineWidth = 1.1;
     ctx.beginPath();
     ctx.arc(cx, cy, r + 1.2, 0, Math.PI * 2);
@@ -186,14 +188,14 @@ function drawMoonPhaseGlyph(
 
   ctx.strokeStyle = strokeInk;
   ctx.lineWidth = isActiveMoon ? 0.95 : 0.7;
-  ctx.globalAlpha = isActiveMoon ? 0.75 : 0.45;
+  ctx.globalAlpha = inheritedAlpha * (isActiveMoon ? 0.75 : 0.45);
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.stroke();
 
   if (isActiveMoon && illum <= 0.04) {
     ctx.fillStyle = strokeInk;
-    ctx.globalAlpha = 0.12;
+    ctx.globalAlpha = inheritedAlpha * 0.12;
     ctx.fill();
   }
 
@@ -203,7 +205,7 @@ function drawMoonPhaseGlyph(
     ctx.clip();
 
     ctx.fillStyle = strokeInk;
-    ctx.globalAlpha = isActiveMoon ? (theme.isLight ? 0.48 : 0.54) : 0.24;
+    ctx.globalAlpha = inheritedAlpha * (isActiveMoon ? (theme.isLight ? 0.48 : 0.54) : 0.24);
 
     if (illum >= 0.96) {
       ctx.beginPath();
@@ -250,10 +252,12 @@ export function drawHistoryStyleAstrolabeBackdrop(
   watermarkCanvas: HTMLCanvasElement | null,
 ): void {
   // 1. Faint radially feathered copperplate watermark inside central 60% ring
+  // Shares the exact same ink opacity as the astrolabe rings below for a balanced backdrop.
+  const backdropOpacity = getKeepsakeBackdropOpacity(theme.isLight);
   if (watermarkCanvas) {
     const wmSize = diameter * 0.6;
     ctx.save();
-    ctx.globalAlpha = theme.isLight ? 0.16 : 0.17;
+    ctx.globalAlpha = backdropOpacity;
     ctx.drawImage(
       watermarkCanvas,
       centerX - wmSize / 2,
@@ -277,7 +281,7 @@ export function drawHistoryStyleAstrolabeBackdrop(
   ctx.save();
   ctx.translate(centerX - diameter / 2, centerY - diameter / 2);
   ctx.scale(scale, scale);
-  ctx.globalAlpha = (theme.isLight ? 0.34 : 0.28) * (theme.alphaScale ?? 1);
+  ctx.globalAlpha = backdropOpacity * (theme.alphaScale ?? 1);
 
   // Outer guide ring
   ctx.strokeStyle = theme.ringInk;
@@ -449,6 +453,20 @@ import type { BookThemeSpec } from './themes';
 export const KEEPSAKE_WIDTH = 720;
 export const KEEPSAKE_HEIGHT = 960;
 export const KEEPSAKE_EXPORT_SCALE = 3; // 2160 × 2880 crisp Retina/OLED export
+
+/**
+ * Unified backdrop ink opacity shared by the celestial astrolabe and the copperplate
+ * watermark in exported keepsake cards. Calibrated to stay legible behind the answer
+ * text without ever competing with it.
+ */
+export const KEEPSAKE_BACKDROP_INK_OPACITY = {
+  light: 0.24,
+  dark: 0.22,
+} as const;
+
+export function getKeepsakeBackdropOpacity(isLight: boolean): number {
+  return isLight ? KEEPSAKE_BACKDROP_INK_OPACITY.light : KEEPSAKE_BACKDROP_INK_OPACITY.dark;
+}
 
 export function getKeepsakeQuestionLabel(): string {
   return '所问';
@@ -1158,7 +1176,7 @@ export function renderTimelineCardToCanvas(
       accentInk: theme.astrolabeAccentInk,
       bgColor: theme.bg,
       plateInkRgb: theme.plateInkRgb,
-      alphaScale: 0.36,
+      alphaScale: 0.5,
     },
     null,
   );

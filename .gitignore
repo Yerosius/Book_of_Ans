@@ -16,3 +16,6 @@ Thumbs.db
 .playwright-cli/
 public/assets/aistudio/
 
+
+# E2E verification output
+e2e-artifacts/
