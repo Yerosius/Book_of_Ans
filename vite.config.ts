@@ -58,6 +58,7 @@ export default defineConfig(() => {
             '**/noto-serif-sc-extra-*.woff2',
             '**/noto-serif-sc-cyrillic-*.woff2',
             '**/noto-serif-sc-vietnamese-*.woff2',
+            '**/assets/aistudio/**',
           ],
           runtimeCaching: [
             {

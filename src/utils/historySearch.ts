@@ -5,6 +5,19 @@ import { toChineseUppercaseNumber } from './oracle';
 export type HistoryFavoriteFilter = 'any' | 'only' | 'exclude';
 export type HistoryResolvedFilter = 'any' | 'only' | 'exclude';
 export type HistorySortOrder = 'newest' | 'oldest';
+export type HistoryDatePreset = 'any' | 'today' | '7d' | '30d' | '1y' | 'custom';
+
+export interface HistoryDateRange {
+  preset: HistoryDatePreset;
+  /** Local YYYY-MM-DD lower bound (used when preset === 'custom') */
+  from?: string;
+  /** Local YYYY-MM-DD upper bound (used when preset === 'custom') */
+  to?: string;
+}
+
+export const DEFAULT_HISTORY_DATE_RANGE: HistoryDateRange = {
+  preset: 'any',
+};
 
 export interface HistoryStatusFilter {
   favorite: HistoryFavoriteFilter;
@@ -20,6 +33,8 @@ export interface HistoryQueryOptions {
   query?: string;
   favorite?: HistoryFavoriteFilter;
   resolved?: HistoryResolvedFilter;
+  dateRange?: HistoryDateRange;
+  nowMs?: number;
   sort?: HistorySortOrder | 'preserve';
 }
 
@@ -91,10 +106,88 @@ export function countActiveHistoryStatusFilters(filter: HistoryStatusFilter): nu
   return count;
 }
 
+export function isDefaultHistoryDateRange(range?: HistoryDateRange | null): boolean {
+  if (!range || range.preset === 'any') return true;
+  if (range.preset === 'custom') {
+    return !range.from?.trim() && !range.to?.trim();
+  }
+  return false;
+}
+
+function parseLocalDateBound(dateStr: string | undefined, endOfDay: boolean): number | null {
+  if (!dateStr) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const dt = endOfDay
+    ? new Date(year, month, day, 23, 59, 59, 999)
+    : new Date(year, month, day, 0, 0, 0, 0);
+  const ms = dt.getTime();
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/** Resolves a HistoryDateRange into inclusive local-time epoch millisecond bounds. */
+export function resolveDateRangeBounds(
+  range?: HistoryDateRange | null,
+  nowMs: number = Date.now(),
+): { startMs: number | null; endMs: number | null } {
+  if (!range || range.preset === 'any') {
+    return { startMs: null, endMs: null };
+  }
+  if (range.preset === 'custom') {
+    let startMs = parseLocalDateBound(range.from, false);
+    let endMs = parseLocalDateBound(range.to, true);
+    if (startMs !== null && endMs !== null && startMs > endMs) {
+      const fromSwapped = parseLocalDateBound(range.to, false);
+      const toSwapped = parseLocalDateBound(range.from, true);
+      startMs = fromSwapped;
+      endMs = toSwapped;
+    }
+    return { startMs, endMs };
+  }
+  const now = new Date(nowMs);
+  const endMs = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999).getTime();
+  const daysBack =
+    range.preset === 'today' ? 0 : range.preset === '7d' ? 6 : range.preset === '30d' ? 29 : 364;
+  const startMs = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() - daysBack,
+    0,
+    0,
+    0,
+    0,
+  ).getTime();
+  return { startMs, endMs };
+}
+
+function formatShortDate(dateStr: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
+  if (!match) return dateStr;
+  return `${Number(match[2])}/${Number(match[3])}`;
+}
+
+export function formatHistoryDateRangeLabel(range?: HistoryDateRange | null): string {
+  if (!range || range.preset === 'any') return '';
+  if (range.preset === 'today') return '今天';
+  if (range.preset === '7d') return '近7天';
+  if (range.preset === '30d') return '近30天';
+  if (range.preset === '1y') return '近一年';
+  const from = range.from?.trim() ?? '';
+  const to = range.to?.trim() ?? '';
+  if (from && to) {
+    return `${formatShortDate(from)}–${formatShortDate(to)}`;
+  }
+  if (from) return `${formatShortDate(from)} 起`;
+  if (to) return `至 ${formatShortDate(to)}`;
+  return '';
+}
+
 /**
- * Filters history records by keyword + status dimensions in a single pass.
- * Status dimensions combine with AND semantics (e.g. favorite='only' with
- * resolved='exclude' yields bookmarked-but-unresolved records).
+ * Filters history records by keyword + status + date-range dimensions in a single pass.
+ * Status and date dimensions combine with AND semantics.
  */
 export function filterAndSortHistoryRecords(
   records: readonly ReadingRecord[],
@@ -104,10 +197,20 @@ export function filterAndSortHistoryRecords(
     query = '',
     favorite = 'any',
     resolved = 'any',
+    dateRange,
+    nowMs,
     sort = 'newest',
   } = options;
   const normalizedQuery = query.trim().toLowerCase();
-  if (normalizedQuery.length === 0 && favorite === 'any' && resolved === 'any' && sort === 'preserve') {
+  const { startMs, endMs } = resolveDateRangeBounds(dateRange, nowMs);
+  const hasDateFilter = startMs !== null || endMs !== null;
+  if (
+    normalizedQuery.length === 0 &&
+    favorite === 'any' &&
+    resolved === 'any' &&
+    !hasDateFilter &&
+    sort === 'preserve'
+  ) {
     return records.slice();
   }
 
@@ -118,6 +221,8 @@ export function filterAndSortHistoryRecords(
     const isResolved = Boolean(record.resolved);
     if (resolved === 'only' && !isResolved) continue;
     if (resolved === 'exclude' && isResolved) continue;
+    if (startMs !== null && record.createdAt < startMs) continue;
+    if (endMs !== null && record.createdAt > endMs) continue;
     if (normalizedQuery.length > 0 && !getHistorySearchText(record).includes(normalizedQuery)) {
       continue;
     }

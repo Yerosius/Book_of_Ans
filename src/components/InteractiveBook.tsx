@@ -627,7 +627,7 @@ export function InteractiveBook({
       if (cancelled) return;
       const targets = collectBurnTargets();
       if (!targets) return;
-      const captured = captureTargetsToCanvas(targets, 500);
+      const captured = captureTargetsToCanvas(targets, 720);
       if (!captured) return;
       burnCaptureCacheRef.current = {
         snapshot: captured,
@@ -695,7 +695,7 @@ export function InteractiveBook({
       };
     } else {
       const targets = collectBurnTargets();
-      captured = targets ? captureTargetsToCanvas(targets, 500) : null;
+      captured = targets ? captureTargetsToCanvas(targets, 720) : null;
     }
     if (!captured) {
       const timer = window.setTimeout(() => onResetBurnFinishedRef.current?.(), 180);
@@ -2035,7 +2035,7 @@ export function InteractiveBook({
           <BurningPageOverlay
             key={`full-book-burn-${fullBookBurn.key}`}
             snapshot={fullBookBurn.snapshot}
-            roundedClassName="rounded-[12px]"
+            roundedClassName=""
             seed={fullBookBurn.seed}
             originX={0.5}
             originY={0.94}

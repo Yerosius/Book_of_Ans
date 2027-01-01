@@ -5,7 +5,6 @@ import {
   createPaperBurnFieldBuilder,
   mapIgnitionProgress,
   mulberry32,
-  stepBurnAtmosphere,
   type BurnAtmosphereParticle,
   type PaperBurnField,
 } from '../utils/paperBurnPhysics';
@@ -25,15 +24,25 @@ interface BurningPageOverlayProps {
   durationMs?: number;
   /** Optional stagger delay before corner ignition starts */
   delayMs?: number;
-  /** Leave opaque charred ash behind consumed pixels so no live DOM can ever bleed through */
+  /** Crumble whole-book ash transparently behind the flame rim instead of revealing a live page */
   opaqueCharredBackdrop?: boolean;
   /** Fired once flames, smoke, and embers have completely dissipated */
   onComplete: () => void;
 }
 
-const MAX_SMOKE = 120;
-const MAX_EMBERS = 64;
-const MAX_ASH = 32;
+const MAX_SMOKE = 84;
+const MAX_EMBERS = 54;
+const MAX_ASH = 26;
+const FRONT_BUCKETS = 64;
+
+interface FrontAnchor {
+  nx: number;
+  ny: number;
+  bt: number;
+  jit: number;
+  gx: number;
+  gy: number;
+}
 
 function createSprite(w: number, h: number, paint: (ctx: CanvasRenderingContext2D) => void) {
   const canvas = document.createElement('canvas');
@@ -48,14 +57,15 @@ function buildSmokeSprites(isDark: boolean): HTMLCanvasElement[] {
   const sprites: HTMLCanvasElement[] = [];
   for (let s = 0; s < 3; s += 1) {
     const shade = (s + 0.5) / 3;
-    const baseR = isDark ? Math.round(150 + shade * 46) : Math.round(78 + shade * 52);
-    const baseG = isDark ? Math.round(142 + shade * 44) : Math.round(72 + shade * 48);
-    const baseB = isDark ? Math.round(138 + shade * 42) : Math.round(68 + shade * 44);
+    const baseR = isDark ? Math.round(138 + shade * 42) : Math.round(76 + shade * 48);
+    const baseG = isDark ? Math.round(130 + shade * 38) : Math.round(70 + shade * 44);
+    const baseB = isDark ? Math.round(126 + shade * 36) : Math.round(66 + shade * 40);
     sprites.push(
       createSprite(96, 96, (ctx) => {
         const grad = ctx.createRadialGradient(48, 48, 0, 48, 48, 48);
-        grad.addColorStop(0, `rgba(${baseR},${baseG},${baseB},1)`);
-        grad.addColorStop(0.45, `rgba(${baseR},${baseG},${baseB},0.48)`);
+        grad.addColorStop(0, `rgba(${baseR},${baseG},${baseB},0.92)`);
+        grad.addColorStop(0.38, `rgba(${baseR},${baseG},${baseB},0.52)`);
+        grad.addColorStop(0.72, `rgba(${baseR},${baseG},${baseB},0.16)`);
         grad.addColorStop(1, `rgba(${baseR},${baseG},${baseB},0)`);
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, 96, 96);
@@ -65,45 +75,443 @@ function buildSmokeSprites(isDark: boolean): HTMLCanvasElement[] {
   return sprites;
 }
 
-function buildFlameSprite(hot: boolean): HTMLCanvasElement {
-  return createSprite(128, 128, (ctx) => {
-    const grad = ctx.createRadialGradient(64, 64, 5, 64, 64, 62);
+/** Organic teardrop flame tongue sprite (tip points up, wide luminous base) */
+function buildFlameTongueSprite(hot: boolean): HTMLCanvasElement {
+  return createSprite(72, 128, (ctx) => {
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(36, 6);
+    ctx.bezierCurveTo(54, 42, 66, 76, 56, 102);
+    ctx.quadraticCurveTo(36, 126, 16, 102);
+    ctx.bezierCurveTo(6, 76, 18, 42, 36, 6);
+    ctx.closePath();
+
+    const grad = ctx.createRadialGradient(36, 92, 4, 36, 70, 62);
     if (hot) {
-      grad.addColorStop(0, 'rgba(255,228,170,0.92)');
-      grad.addColorStop(0.32, 'rgba(255,158,54,0.68)');
-      grad.addColorStop(0.66, 'rgba(214,70,14,0.3)');
-      grad.addColorStop(1, 'rgba(140,20,4,0)');
+      grad.addColorStop(0, 'rgba(255,244,205,0.95)');
+      grad.addColorStop(0.24, 'rgba(255,190,82,0.78)');
+      grad.addColorStop(0.56, 'rgba(232,92,18,0.4)');
+      grad.addColorStop(0.84, 'rgba(156,30,6,0.12)');
+      grad.addColorStop(1, 'rgba(90,12,2,0)');
     } else {
-      grad.addColorStop(0, 'rgba(255,198,120,0.88)');
-      grad.addColorStop(0.32, 'rgba(255,118,30,0.62)');
-      grad.addColorStop(0.66, 'rgba(190,52,10,0.26)');
-      grad.addColorStop(1, 'rgba(120,16,4,0)');
+      grad.addColorStop(0, 'rgba(255,214,132,0.88)');
+      grad.addColorStop(0.28, 'rgba(255,134,36,0.68)');
+      grad.addColorStop(0.62, 'rgba(202,56,12,0.3)');
+      grad.addColorStop(1, 'rgba(108,16,4,0)');
     }
     ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 128, 128);
+    ctx.fill();
+    ctx.restore();
   });
 }
 
-function buildOxygenSprite(): HTMLCanvasElement {
-  return createSprite(64, 64, (ctx) => {
-    const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
-    grad.addColorStop(0, 'rgba(130,175,255,1)');
-    grad.addColorStop(1, 'rgba(80,120,255,0)');
+function buildGlowSprite(): HTMLCanvasElement {
+  return createSprite(96, 96, (ctx) => {
+    const grad = ctx.createRadialGradient(48, 48, 0, 48, 48, 48);
+    grad.addColorStop(0, 'rgba(255,168,68,0.46)');
+    grad.addColorStop(0.45, 'rgba(220,86,20,0.2)');
+    grad.addColorStop(1, 'rgba(120,24,4,0)');
     ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 64, 64);
+    ctx.fillRect(0, 0, 96, 96);
   });
 }
 
 function buildEmberSprite(): HTMLCanvasElement {
-  return createSprite(48, 48, (ctx) => {
-    const grad = ctx.createRadialGradient(24, 24, 0, 24, 24, 24);
-    grad.addColorStop(0, 'rgba(255,246,208,1)');
-    grad.addColorStop(0.28, 'rgba(255,176,66,0.92)');
-    grad.addColorStop(0.62, 'rgba(255,96,22,0.36)');
-    grad.addColorStop(1, 'rgba(255,60,10,0)');
+  return createSprite(40, 40, (ctx) => {
+    const grad = ctx.createRadialGradient(20, 20, 0, 20, 20, 20);
+    grad.addColorStop(0, 'rgba(255,248,214,1)');
+    grad.addColorStop(0.26, 'rgba(255,180,72,0.92)');
+    grad.addColorStop(0.6, 'rgba(255,94,20,0.36)');
+    grad.addColorStop(1, 'rgba(255,54,8,0)');
     ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 48, 48);
+    ctx.fillRect(0, 0, 40, 40);
   });
+}
+
+/** Fast divergence-free analytical curl flow (~20× faster than multi-octave value noise per particle) */
+function fastStepAtmosphere(
+  particles: BurnAtmosphereParticle[],
+  dt: number,
+  timeSec: number,
+  seed: number,
+): void {
+  const s = seed * 0.17;
+  const dragSmoke = Math.exp(-1.7 * dt);
+  const dragEmber = Math.exp(-1.2 * dt);
+  const dragAsh = Math.exp(-2.3 * dt);
+  const radLerp = Math.min(1, dt * 5);
+
+  for (let i = particles.length - 1; i >= 0; i -= 1) {
+    const p = particles[i];
+    p.age += dt;
+    if (p.age >= p.life) {
+      particles[i] = particles[particles.length - 1];
+      particles.pop();
+      continue;
+    }
+
+    const lifeT = p.age / p.life;
+    const ax = p.x * 0.014 + s;
+    const ay = p.y * 0.014 - timeSec * 0.55;
+    const ux = Math.cos(ay * 1.9 + ax * 0.7) * 0.65 + Math.sin(ay * 3.1 - ax * 1.4 + s) * 0.35;
+    const uy = -Math.cos(ax * 1.6 - ay * 0.8) * 0.5 + Math.sin(ax * 2.9 + ay * 1.1) * 0.25;
+
+    if (p.kind === 'smoke') {
+      p.vx = p.vx * dragSmoke + (ux * 48 - 14) * dt;
+      p.vy = p.vy * dragSmoke + (-52 + uy * 24) * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.rot += p.vrot * dt;
+      const grow = Math.pow(lifeT, 0.62);
+      p.radius += (p.maxRadius * (0.28 + 0.72 * grow) - p.radius) * radLerp;
+    } else if (p.kind === 'ember') {
+      const popX = Math.sin(timeSec * 16 + p.popPhase) * 26;
+      p.vx = p.vx * dragEmber + (ux * 78 + popX) * dt;
+      p.vy = p.vy * dragEmber + (-118 + uy * 34) * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.heat = Math.max(0, 1 - Math.pow(lifeT, 1.35));
+    } else {
+      const flutter = Math.sin(timeSec * 5.2 + p.seed * 7.1) * 32;
+      p.vx = p.vx * dragAsh + (ux * 46 + flutter) * dt;
+      p.vy = p.vy * dragAsh + (-38 + uy * 22 + 12 * lifeT) * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.rot += p.vrot * dt;
+      p.tilt += p.vtilt * dt;
+    }
+  }
+}
+
+const VERT_SRC = `
+attribute vec2 aPos;
+varying vec2 vUv;
+void main() {
+  vUv = vec2(aPos.x * 0.5 + 0.5, 0.5 - aPos.y * 0.5);
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}
+`;
+
+const FRAG_SRC = `
+precision mediump float;
+varying vec2 vUv;
+
+uniform sampler2D uPageTex;
+uniform sampler2D uFieldTex;
+uniform float uFrontT;
+uniform float uTime;
+uniform float uFlameEnv;
+uniform float uSeed;
+uniform float uIsDark;
+uniform float uOpaqueChar;
+uniform float uNormT;
+uniform vec2 uAspect;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+float vnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i);
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+float fbm3(vec2 p) {
+  float v = 0.0;
+  float a = 0.5;
+  for (int i = 0; i < 3; i++) {
+    v += a * vnoise(p);
+    p *= 2.07;
+    a *= 0.5;
+  }
+  return v;
+}
+
+void main() {
+  vec4 page = texture2D(uPageTex, vUv);
+  if (page.a < 0.01) {
+    gl_FragColor = vec4(0.0);
+    return;
+  }
+
+  vec3 fld = texture2D(uFieldTex, vUv).rgb;
+  float bt = fld.r;
+  float fuel = fld.g;
+  float fiber = fld.b;
+
+  // High-resolution procedural turbulence in UV space eliminates all blocky upscaling
+  vec2 pUv = vUv * uAspect * 18.0 + uSeed;
+  float fine = fbm3(pUv * 1.45);
+  float micro = vnoise(pUv * 5.2);
+  float jitter = (fiber - 0.5) * 0.032 + (fuel - 0.5) * 0.044 + (fine - 0.5) * 0.026 + (micro - 0.5) * 0.008;
+
+  float d = uFrontT - bt + jitter;
+
+  // Far ahead of the flame front: untouched crisp page pixels
+  if (d < -0.23) {
+    gl_FragColor = vec4(page.rgb * page.a, page.a);
+    return;
+  }
+
+  float flicker = 0.86 + 0.14 * sin(uTime * 13.7 + uSeed);
+
+  // Far behind the active rim: consumed!
+  if (d > 0.095) {
+    if (uOpaqueChar > 0.5) {
+      // Soft crumbly charcoal husk dissolving smoothly into the warm walnut desk
+      float dissolve = smoothstep(0.095, 0.34 + 0.22 * fine, d);
+      float globalFade = 1.0 - smoothstep(0.72, 0.99, uNormT);
+      float ashAlpha = (1.0 - dissolve) * globalFade * page.a * 0.88;
+      if (ashAlpha < 0.006) {
+        gl_FragColor = vec4(0.0);
+        return;
+      }
+      float ashGrain = 0.075 + 0.045 * fine + 0.025 * micro;
+      vec3 ashCol = vec3(ashGrain + 0.015, ashGrain + 0.008, ashGrain + 0.022);
+      gl_FragColor = vec4(ashCol * ashAlpha, ashAlpha);
+      return;
+    }
+    gl_FragColor = vec4(0.0);
+    return;
+  }
+
+  // Overhanging curled drop shadow / trailing ash lip just behind the ember rim
+  if (d > 0.014) {
+    float st = (d - 0.014) / 0.081;
+    if (uOpaqueChar > 0.5) {
+      float globalFade = 1.0 - smoothstep(0.72, 0.99, uNormT);
+      float emberEcho = pow(max(0.0, 1.0 - st * 3.0), 2.0) * 0.42 * uFlameEnv * flicker;
+      float coal = 0.075 + 0.04 * fine + 0.02 * micro;
+      vec3 col = vec3(coal + emberEcho * 0.85, coal * 0.88 + emberEcho * 0.28, coal * 0.96 + emberEcho * 0.06);
+      float a = mix(0.96, 0.88, st) * globalFade * page.a;
+      gl_FragColor = vec4(col * a, a);
+      return;
+    }
+    float sAlpha = pow(max(0.0, 1.0 - st), 2.0) * mix(0.32, 0.5, uIsDark) * page.a;
+    float warm = max(0.0, 1.0 - st * 2.8) * 0.28 * uFlameEnv;
+    vec3 shadowCol = vec3(0.11 + warm * 0.55, 0.055 + warm * 0.16, 0.04);
+    gl_FragColor = vec4(shadowCol * sAlpha, sAlpha);
+    return;
+  }
+
+  vec3 src = page.rgb;
+
+  // Incandescent active combustion rim (white-gold -> molten orange -> cherry ember)
+  if (d >= -0.020) {
+    float rimU = (d + 0.020) / 0.034;
+    float crackle = 0.62 + 0.38 * sin(uTime * 21.0 + pUv.x * 1.9 + pUv.y * 1.5 + fiber * 8.0);
+    float temp = clamp((0.36 + 0.64 * sin(rimU * 3.14159)) * crackle * flicker * (0.48 + 0.52 * uFlameEnv), 0.0, 1.0);
+
+    vec3 low = vec3(0.10, 0.04, 0.025);
+    vec3 mid = vec3(0.92, 0.26, 0.035);
+    vec3 hi  = vec3(1.0, 0.72, 0.22);
+    vec3 hot = vec3(1.0, 0.97, 0.82);
+
+    vec3 col;
+    if (temp > 0.74) {
+      col = mix(hi, hot, (temp - 0.74) / 0.26);
+    } else if (temp > 0.40) {
+      col = mix(mid, hi, (temp - 0.40) / 0.34);
+    } else {
+      col = mix(low, mid, temp / 0.40);
+    }
+
+    float edgeAlpha = rimU > 0.70
+      ? clamp((1.0 - (rimU - 0.70) / 0.30) * (0.45 + 0.55 * fine), 0.0, 1.0)
+      : 1.0;
+    float a = edgeAlpha * page.a;
+    gl_FragColor = vec4(col * a, a);
+    return;
+  }
+
+  // Porous matte charcoal crust with smooth glowing micro-fissures (zero pixelated speckles)
+  if (d >= -0.074) {
+    float charU = (d + 0.074) / 0.054;
+    float pore = 0.66 + 0.34 * (0.55 * fine + 0.45 * micro);
+    float coalBase = (0.065 + (1.0 - charU) * 0.11) * pore;
+
+    float vein = 1.0 - abs(sin((fine * 6.5 + fiber * 5.0) * 3.14159));
+    float fissure = smoothstep(0.935, 0.992, vein) * smoothstep(0.45, 0.92, charU) * uFlameEnv;
+    float rimGlow = pow(charU, 2.3) * (0.42 + 0.58 * flicker) * uFlameEnv;
+
+    vec3 coal = vec3(
+      coalBase + rimGlow * 0.56 + (1.0 - charU) * 0.08,
+      coalBase * 0.84 + rimGlow * 0.16 + (1.0 - charU) * 0.03,
+      coalBase * 0.72 + rimGlow * 0.03
+    );
+    vec3 fissureCol = vec3(1.0, 0.36 + 0.34 * charU, 0.07);
+    vec3 col = clamp(mix(coal, fissureCol, fissure * 0.82), 0.0, 1.0);
+    gl_FragColor = vec4(col * page.a, page.a);
+    return;
+  }
+
+  // Wide pyrolysis / Maillard browning scorch zone
+  float pyU = clamp((d + 0.23) / 0.156, 0.0, 1.0);
+  float mottle = clamp(pyU * (0.72 + 0.54 * fuel) + (fine - 0.5) * 0.22, 0.0, 1.0);
+  float heatWash = pow(pyU, 1.9) * 0.36 * uFlameEnv * flicker;
+
+  vec3 col;
+  if (uIsDark > 0.5) {
+    float burnDark = 1.0 - pow(mottle, 1.4) * 0.78;
+    float amber = sin(min(1.0, mottle * 1.15) * 3.14159);
+    col = vec3(
+      src.r * burnDark + amber * 0.44 + heatWash * 0.42,
+      src.g * burnDark + amber * 0.18 + heatWash * 0.14,
+      src.b * burnDark + amber * 0.03
+    );
+  } else {
+    vec3 scorchTarget = mix(vec3(0.66, 0.42, 0.16), vec3(0.16, 0.09, 0.045), mottle);
+    float blend = pow(mottle, 1.12);
+    col = mix(src, scorchTarget, blend) + vec3(heatWash * 0.3, heatWash * 0.11, 0.0);
+  }
+  col = clamp(col, 0.0, 1.0);
+  gl_FragColor = vec4(col * page.a, page.a);
+}
+`;
+
+interface GlBurnState {
+  gl: WebGLRenderingContext;
+  program: WebGLProgram;
+  vbo: WebGLBuffer;
+  pageTex: WebGLTexture;
+  fieldTex: WebGLTexture | null;
+  uFrontT: WebGLUniformLocation | null;
+  uTime: WebGLUniformLocation | null;
+  uFlameEnv: WebGLUniformLocation | null;
+  uSeed: WebGLUniformLocation | null;
+  uIsDark: WebGLUniformLocation | null;
+  uOpaqueChar: WebGLUniformLocation | null;
+  uNormT: WebGLUniformLocation | null;
+  uAspect: WebGLUniformLocation | null;
+  dispose: () => void;
+}
+
+function compileShader(gl: WebGLRenderingContext, type: number, src: string): WebGLShader | null {
+  const shader = gl.createShader(type);
+  if (!shader) return null;
+  gl.shaderSource(shader, src);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    gl.deleteShader(shader);
+    return null;
+  }
+  return shader;
+}
+
+function initWebGLBurn(
+  canvas: HTMLCanvasElement,
+  pageCanvas: HTMLCanvasElement,
+): GlBurnState | null {
+  let gl: WebGLRenderingContext | null = null;
+  try {
+    gl = canvas.getContext('webgl', {
+      alpha: true,
+      premultipliedAlpha: true,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      preserveDrawingBuffer: false,
+    });
+  } catch {
+    return null;
+  }
+  if (!gl) return null;
+
+  const vs = compileShader(gl, gl.VERTEX_SHADER, VERT_SRC);
+  const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAG_SRC);
+  if (!vs || !fs) {
+    if (vs) gl.deleteShader(vs);
+    if (fs) gl.deleteShader(fs);
+    return null;
+  }
+
+  const program = gl.createProgram();
+  if (!program) {
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+    return null;
+  }
+  gl.attachShader(program, vs);
+  gl.attachShader(program, fs);
+  gl.linkProgram(program);
+  gl.deleteShader(vs);
+  gl.deleteShader(fs);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    gl.deleteProgram(program);
+    return null;
+  }
+
+  const vbo = gl.createBuffer();
+  const pageTex = gl.createTexture();
+  if (!vbo || !pageTex) {
+    if (vbo) gl.deleteBuffer(vbo);
+    if (pageTex) gl.deleteTexture(pageTex);
+    gl.deleteProgram(program);
+    return null;
+  }
+
+  gl.useProgram(program);
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  const aPos = gl.getAttribLocation(program, 'aPos');
+  gl.enableVertexAttribArray(aPos);
+  gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, pageTex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pageCanvas);
+  gl.uniform1i(gl.getUniformLocation(program, 'uPageTex'), 0);
+  gl.uniform1i(gl.getUniformLocation(program, 'uFieldTex'), 1);
+
+  const state: GlBurnState = {
+    gl,
+    program,
+    vbo,
+    pageTex,
+    fieldTex: null,
+    uFrontT: gl.getUniformLocation(program, 'uFrontT'),
+    uTime: gl.getUniformLocation(program, 'uTime'),
+    uFlameEnv: gl.getUniformLocation(program, 'uFlameEnv'),
+    uSeed: gl.getUniformLocation(program, 'uSeed'),
+    uIsDark: gl.getUniformLocation(program, 'uIsDark'),
+    uOpaqueChar: gl.getUniformLocation(program, 'uOpaqueChar'),
+    uNormT: gl.getUniformLocation(program, 'uNormT'),
+    uAspect: gl.getUniformLocation(program, 'uAspect'),
+    dispose() {
+      if (state.fieldTex) gl?.deleteTexture(state.fieldTex);
+      gl?.deleteTexture(pageTex);
+      gl?.deleteBuffer(vbo);
+      gl?.deleteProgram(program);
+    },
+  };
+
+  // Draw the untouched page immediately before the burn field completes
+  gl.uniform1f(state.uFrontT, -1.0);
+  gl.uniform1f(state.uTime, 0);
+  gl.uniform1f(state.uFlameEnv, 0);
+  gl.uniform1f(state.uSeed, 0);
+  gl.uniform1f(state.uIsDark, 0);
+  gl.uniform1f(state.uOpaqueChar, 0);
+  gl.uniform1f(state.uNormT, 0);
+  gl.uniform2f(state.uAspect, 1, 1);
+  gl.clearColor(0, 0, 0, 0);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+  return state;
 }
 
 export function BurningPageOverlay({
@@ -129,154 +537,261 @@ export function BurningPageOverlay({
     const fxCanvas = fxCanvasRef.current;
     if (!root || !paperCanvas || !fxCanvas) return;
 
-    const pCtx = paperCanvas.getContext('2d', { willReadFrequently: false });
     const fCtx = fxCanvas.getContext('2d');
-    if (!pCtx || !fCtx) {
+    if (!fCtx) {
       onCompleteRef.current();
       return;
     }
 
     const simW = snapshot.width;
     const simH = snapshot.height;
-    paperCanvas.width = simW;
-    paperCanvas.height = simH;
+    const isDark = snapshot.isDark;
+    const total = simW * simH;
 
-    // Grab immutable RGBA bytes of the untouched page snapshot
+    // Grab immutable RGBA bytes once to construct the silhouette mask
     const srcCtx = snapshot.canvas.getContext('2d');
     if (!srcCtx) {
       onCompleteRef.current();
       return;
     }
     const srcBytes = srcCtx.getImageData(0, 0, simW, simH).data;
-    const outImage = pCtx.createImageData(simW, simH);
-    const outBytes = outImage.data;
-    const isDark = snapshot.isDark;
-    const total = simW * simH;
 
-    // For whole-book destruction, consumed pixels become opaque charcoal ash instead of
-    // alpha holes. Even if the underlying DOM ever failed to hide, no original page can
-    // show through the fire.
-    const charBytes = opaqueCharredBackdrop ? new Uint8ClampedArray(total * 4) : null;
-    if (charBytes) {
-      for (let i = 0; i < total; i += 1) {
-        const p4 = i << 2;
-        if (srcBytes[p4 + 3] === 0) continue;
-        const grain = (Math.imul(i ^ (i >>> 5), 2246822519) >>> 28) & 7;
-        const ash = 22 + grain;
-        charBytes[p4] = ash + 6;
-        charBytes[p4 + 1] = ash + 3;
-        charBytes[p4 + 2] = ash + 9;
-        charBytes[p4 + 3] = 255;
+    // Try full-DPR WebGL fragment shader first (silky 60fps+, razor sharp edges)
+    let cssW = Math.max(1, root.clientWidth);
+    let cssH = Math.max(1, root.clientHeight);
+    let fxDpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    let paperDpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    paperCanvas.width = Math.max(1, Math.round(cssW * paperDpr));
+    paperCanvas.height = Math.max(1, Math.round(cssH * paperDpr));
+
+    const glState = initWebGLBurn(paperCanvas, snapshot.canvas);
+    let pCtx: CanvasRenderingContext2D | null = null;
+    let outImage: ImageData | null = null;
+    let outBytes: Uint8ClampedArray | null = null;
+    let fallbackBurnTime: Float32Array | null = null;
+    let fallbackJitter: Float32Array | null = null;
+    let fallbackFiber: Float32Array | null = null;
+    let fallbackFuel: Float32Array | null = null;
+
+    if (!glState) {
+      // Fallback to crisp 2D canvas if WebGL is unavailable
+      paperCanvas.width = simW;
+      paperCanvas.height = simH;
+      pCtx = paperCanvas.getContext('2d', { willReadFrequently: false });
+      if (!pCtx) {
+        onCompleteRef.current();
+        return;
       }
+      outImage = pCtx.createImageData(simW, simH);
+      outBytes = outImage.data;
+      pCtx.drawImage(snapshot.canvas, 0, 0);
     }
 
-    // Immediately show the untouched snapshot while the burn field builds over a few frames
-    pCtx.drawImage(snapshot.canvas, 0, 0);
+    const measureCanvases = () => {
+      const width = Math.max(1, root.clientWidth);
+      const height = Math.max(1, root.clientHeight);
+      cssW = width;
+      cssH = height;
+      fxDpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      paperDpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      const ftw = Math.round(width * fxDpr);
+      const fth = Math.round(height * fxDpr);
+      if (fxCanvas.width !== ftw || fxCanvas.height !== fth) {
+        fxCanvas.width = ftw;
+        fxCanvas.height = fth;
+      }
+      fCtx.setTransform(fxDpr, 0, 0, fxDpr, 0, 0);
+
+      if (glState) {
+        const ptw = Math.round(width * paperDpr);
+        const pth = Math.round(height * paperDpr);
+        if (paperCanvas.width !== ptw || paperCanvas.height !== pth) {
+          paperCanvas.width = ptw;
+          paperCanvas.height = pth;
+        }
+        glState.gl.viewport(0, 0, ptw, pth);
+      }
+    };
+
+    measureCanvases();
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(measureCanvases);
+      resizeObserver.observe(root);
+    }
 
     const rng = mulberry32(Math.floor(Math.abs(seed) * 16381) + 7);
     const solidMask = buildSolidSilhouetteMask(srcBytes, 12);
     const fieldBuilder = createPaperBurnFieldBuilder(simW, simH, seed, originX, originY, solidMask);
-    let field: PaperBurnField | null = null;
-    let burnTime: Float32Array | null = null;
-    let fiberNoise: Float32Array | null = null;
-    let fuelNoise: Float32Array | null = null;
-    let gradX: Float32Array | null = null;
-    let gradY: Float32Array | null = null;
-    let jitter: Float32Array | null = null;
-    let rowMinBT: Float32Array | null = null;
-    let rowMaxBT: Float32Array | null = null;
-    let rowMinJit: Float32Array | null = null;
-    let rowMaxJit: Float32Array | null = null;
 
-    // Pre-rendered soft sprites: massively cheaper than per-frame radial gradients
+    // Pre-rendered soft sprites: zero per-frame gradient allocations
     const smokeSprites = buildSmokeSprites(isDark);
-    const flameSpriteHot = buildFlameSprite(true);
-    const flameSpriteWarm = buildFlameSprite(false);
-    const oxygenSprite = buildOxygenSprite();
+    const flameHot = buildFlameTongueSprite(true);
+    const flameWarm = buildFlameTongueSprite(false);
+    const glowSprite = buildGlowSprite();
     const emberSprite = buildEmberSprite();
 
-    // Precompute cell coordinates for fast front sampling (stride 2)
-    const activeFront: number[] = [];
-    const scorchFront: number[] = [];
+    // Sparse bucketed front anchors populated ONCE when field finishes (O(1) lookup per frame)
+    const buckets: FrontAnchor[][] = Array.from({ length: FRONT_BUCKETS }, () => []);
+    const activeAnchors: FrontAnchor[] = [];
+    const scorchAnchors: FrontAnchor[] = [];
     const particles: BurnAtmosphereParticle[] = [];
 
+    let fieldReady = false;
     let startTime = 0;
-    const tailMs = 1150; // Allow smoke plumes, embers & ash flakes to drift clear naturally
+    const tailMs = 1050;
     let lastFrame = performance.now();
     let rafId: number | null = null;
     let finished = false;
     let paperCleared = false;
-    let cssW = 1;
-    let cssH = 1;
-    let dpr = 1;
     let smokeAccum = 0;
     let emberAccum = 0;
     let ashAccum = 0;
 
-    const measureFx = () => {
-      const width = Math.max(1, root.clientWidth);
-      const height = Math.max(1, root.clientHeight);
-      const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
-      const tw = Math.round(width * nextDpr);
-      const th = Math.round(height * nextDpr);
-      cssW = width;
-      cssH = height;
-      dpr = nextDpr;
-      if (fxCanvas.width !== tw || fxCanvas.height !== th) {
-        fxCanvas.width = tw;
-        fxCanvas.height = th;
+    const prepareField = (ready: PaperBurnField) => {
+      fieldReady = true;
+      const btArr = ready.burnTime;
+      const fuelArr = ready.fuelNoise;
+      const fiberArr = ready.fiberNoise;
+      const gxArr = ready.gradX;
+      const gyArr = ready.gradY;
+
+      // Upload burnTime/fuel/fiber once to GPU texture
+      if (glState) {
+        const gl = glState.gl;
+        const fieldBytes = new Uint8Array(total * 4);
+        for (let i = 0; i < total; i += 1) {
+          const p4 = i << 2;
+          fieldBytes[p4] = Math.min(255, Math.max(0, Math.round(btArr[i] * 255)));
+          fieldBytes[p4 + 1] = Math.min(255, Math.max(0, Math.round(fuelArr[i] * 255)));
+          fieldBytes[p4 + 2] = Math.min(255, Math.max(0, Math.round(fiberArr[i] * 255)));
+          fieldBytes[p4 + 3] = 255;
+        }
+        const fieldTex = gl.createTexture();
+        if (fieldTex) {
+          gl.activeTexture(gl.TEXTURE1);
+          gl.bindTexture(gl.TEXTURE_2D, fieldTex);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+          gl.texImage2D(
+            gl.TEXTURE_2D,
+            0,
+            gl.RGBA,
+            simW,
+            simH,
+            0,
+            gl.RGBA,
+            gl.UNSIGNED_BYTE,
+            fieldBytes,
+          );
+          glState.fieldTex = fieldTex;
+        }
+      } else {
+        fallbackBurnTime = btArr;
+        fallbackFiber = fiberArr;
+        fallbackFuel = fuelArr;
+        fallbackJitter = new Float32Array(total);
+        for (let i = 0; i < total; i += 1) {
+          fallbackJitter[i] = (fiberArr[i] - 0.5) * 0.032 + (fuelArr[i] - 0.5) * 0.044;
+        }
       }
-      fCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      // Build sparse O(1)-queryable anchor buckets for flames, smoke & embers
+      const stride = Math.max(4, Math.round(Math.sqrt(total / 2600)));
+      for (let y = 0; y < simH; y += stride) {
+        const ny = (y + 0.5) / simH;
+        const rowOff = y * simW;
+        for (let x = 0; x < simW; x += stride) {
+          const i = rowOff + x;
+          if (srcBytes[(i << 2) + 3] < 128) continue;
+          const bt = btArr[i];
+          const jit = (fiberArr[i] - 0.5) * 0.032 + (fuelArr[i] - 0.5) * 0.044;
+          const eff = Math.min(0.9999, Math.max(0, bt - jit));
+          const bIdx = Math.min(FRONT_BUCKETS - 1, Math.max(0, Math.floor(eff * FRONT_BUCKETS)));
+          buckets[bIdx].push({
+            nx: (x + 0.5) / simW,
+            ny,
+            bt,
+            jit,
+            gx: gxArr[i],
+            gy: gyArr[i],
+          });
+        }
+      }
     };
 
-    measureFx();
-    let resizeObserver: ResizeObserver | null = null;
-    if (typeof ResizeObserver !== 'undefined') {
-      resizeObserver = new ResizeObserver(measureFx);
-      resizeObserver.observe(root);
-    }
-
-    const prepareField = (ready: PaperBurnField) => {
-      field = ready;
-      burnTime = ready.burnTime;
-      gradX = ready.gradX;
-      gradY = ready.gradY;
-      fiberNoise = ready.fiberNoise;
-      fuelNoise = ready.fuelNoise;
-      jitter = new Float32Array(total);
-      rowMinBT = new Float32Array(simH);
-      rowMaxBT = new Float32Array(simH);
-      rowMinJit = new Float32Array(simH);
-      rowMaxJit = new Float32Array(simH);
-      for (let y = 0; y < simH; y += 1) {
-        const rowStart = y * simW;
-        const rowEnd = rowStart + simW;
-        let minBT = Infinity;
-        let maxBT = -Infinity;
-        let minJit = Infinity;
-        let maxJit = -Infinity;
-        for (let i = rowStart; i < rowEnd; i += 1) {
-          const j = (ready.fiberNoise[i] - 0.5) * 0.032 + (ready.fuelNoise[i] - 0.5) * 0.044;
-          jitter[i] = j;
-          const bt = burnTime[i];
-          if (bt < minBT) minBT = bt;
-          if (bt > maxBT) maxBT = bt;
-          if (j < minJit) minJit = j;
-          if (j > maxJit) maxJit = j;
-        }
-        rowMinBT[y] = minBT;
-        rowMaxBT[y] = maxBT;
-        rowMinJit[y] = minJit;
-        rowMaxJit[y] = maxJit;
+    const renderFallback2D = (frontT: number, timeSec: number, flameEnv: number, normT: number) => {
+      if (!pCtx || !outImage || !outBytes || !fallbackBurnTime || !fallbackJitter || !fallbackFiber || !fallbackFuel) {
+        return;
       }
+      const flickerBase = 0.86 + 0.14 * Math.sin(timeSec * 13.7 + seed);
+      const globalFade = opaqueCharredBackdrop ? Math.max(0, 1 - Math.max(0, normT - 0.72) / 0.28) : 1;
+
+      for (let i = 0; i < total; i += 1) {
+        const p4 = i << 2;
+        const sa = srcBytes[p4 + 3];
+        if (sa === 0) {
+          outBytes[p4 + 3] = 0;
+          continue;
+        }
+        const d = frontT - fallbackBurnTime[i] + fallbackJitter[i];
+        if (d < -0.22) {
+          outBytes[p4] = srcBytes[p4];
+          outBytes[p4 + 1] = srcBytes[p4 + 1];
+          outBytes[p4 + 2] = srcBytes[p4 + 2];
+          outBytes[p4 + 3] = sa;
+        } else if (d > 0.095) {
+          if (opaqueCharredBackdrop && d < 0.28) {
+            const dissolve = (d - 0.095) / 0.185;
+            outBytes[p4] = 24;
+            outBytes[p4 + 1] = 20;
+            outBytes[p4 + 2] = 22;
+            outBytes[p4 + 3] = Math.round((1 - dissolve) * globalFade * sa * 0.75);
+          } else {
+            outBytes[p4 + 3] = 0;
+          }
+        } else if (d > 0.012) {
+          const st = (d - 0.012) / 0.083;
+          outBytes[p4] = 30;
+          outBytes[p4 + 1] = 16;
+          outBytes[p4 + 2] = 12;
+          outBytes[p4 + 3] = Math.round((1 - st) * (1 - st) * (opaqueCharredBackdrop ? globalFade * 0.8 : 0.45) * sa);
+        } else if (d >= -0.018) {
+          const rimU = (d + 0.018) / 0.03;
+          const temp = Math.min(1, (0.38 + 0.62 * Math.sin(rimU * Math.PI)) * flickerBase * (0.45 + 0.55 * flameEnv));
+          outBytes[p4] = Math.min(255, Math.round(215 + 40 * temp));
+          outBytes[p4 + 1] = Math.min(255, Math.round(52 + 185 * temp));
+          outBytes[p4 + 2] = Math.min(255, Math.round(12 + 150 * temp * temp));
+          outBytes[p4 + 3] = Math.round((rimU > 0.75 ? Math.max(0, 1 - (rimU - 0.75) / 0.25) : 1) * sa);
+        } else if (d >= -0.072) {
+          const charU = (d + 0.072) / 0.054;
+          const coal = Math.round(18 + (1 - charU) * 26);
+          outBytes[p4] = Math.min(255, Math.round(coal + charU * charU * 120 * flameEnv));
+          outBytes[p4 + 1] = Math.min(255, Math.round(coal * 0.85 + charU * charU * 34 * flameEnv));
+          outBytes[p4 + 2] = Math.round(coal * 0.75);
+          outBytes[p4 + 3] = sa;
+        } else {
+          const pyU = (d + 0.22) / 0.148;
+          const blend = Math.min(1, pyU * (0.75 + 0.5 * fallbackFuel[i]));
+          outBytes[p4] = Math.round(srcBytes[p4] * (1 - blend) + 96 * blend);
+          outBytes[p4 + 1] = Math.round(srcBytes[p4 + 1] * (1 - blend) + 46 * blend);
+          outBytes[p4 + 2] = Math.round(srcBytes[p4 + 2] * (1 - blend) + 18 * blend);
+          outBytes[p4 + 3] = sa;
+        }
+      }
+      pCtx.putImageData(outImage, 0, 0);
     };
 
     const tick = (now: number) => {
       if (finished) return;
 
-      // Build the ignition field incrementally across frames so the animation never blocks
-      if (!field) {
-        const ready = fieldBuilder.step(4);
+      // Time-slice initial burn field generation so opening frames never stutter
+      if (!fieldReady) {
+        const ready = fieldBuilder.step(6);
         if (!ready) {
           rafId = window.requestAnimationFrame(tick);
           return;
@@ -299,13 +814,7 @@ export function BurningPageOverlay({
 
       const normT = Math.min(1, elapsed / durationMs);
       const timeSec = elapsed / 1000;
-      // Push progress slightly past 1.0 so the final pyrolysis/char band completely burns away
       const frontT = mapIgnitionProgress(normT) * 1.24 - 0.02;
-
-      activeFront.length = 0;
-      scorchFront.length = 0;
-
-      // Global flame intensity fades in gently at corner ignition and out as last embers vanish
       const flameEnv =
         normT < 0.08
           ? normT / 0.08
@@ -313,306 +822,132 @@ export function BurningPageOverlay({
             ? Math.max(0, (1 - normT) / 0.14)
             : 1;
 
-      // ─── 1. REAL PER-PIXEL THERMAL COMBUSTION & CARBONIZATION ───
-      if (charBytes) {
-        // Let the charred husk crumble away during the final ember phase instead of
-        // lingering as a solid dark rectangle after the flames pass.
-        paperCanvas.style.opacity = String(Math.max(0, 1 - Math.max(0, normT - 0.72) / 0.28));
-      }
-
+      // ─── 1. GPU-ACCELERATED FULL-DPR PAPER COMBUSTION PASS ───
       if (normT >= 1) {
         if (!paperCleared) {
-          if (charBytes) {
-            outBytes.set(charBytes);
-            pCtx.putImageData(outImage, 0, 0);
+          if (glState) {
+            const gl = glState.gl;
+            gl.clearColor(0, 0, 0, 0);
+            gl.clear(gl.COLOR_BUFFER_BIT);
           } else {
-            pCtx.clearRect(0, 0, simW, simH);
+            pCtx?.clearRect(0, 0, simW, simH);
           }
           paperCleared = true;
         }
-      } else if (burnTime && jitter && fiberNoise && fuelNoise && rowMinBT && rowMaxBT && rowMinJit && rowMaxJit) {
-        const btArr = burnTime;
-        const jitArr = jitter;
-        const fiberArr = fiberNoise;
-        const fuelArr = fuelNoise;
-        const minBTArr = rowMinBT;
-        const maxBTArr = rowMaxBT;
-        const minJitArr = rowMinJit;
-        const maxJitArr = rowMaxJit;
-        // Animated flicker wave sweeping across the paper
-        const flickerBase = 0.86 + 0.14 * Math.sin(timeSec * 13.7 + seed);
-
-        for (let y = 0; y < simH; y += 1) {
-          const rowStart = y * simW;
-          const rowEnd = rowStart + simW;
-
-          // Whole-row fast paths for pixels far ahead of / far behind the flame front
-          if (frontT - minBTArr[y] + maxJitArr[y] < -0.22) {
-            const byteStart = rowStart << 2;
-            outBytes.set(srcBytes.subarray(byteStart, rowEnd << 2), byteStart);
-            continue;
-          }
-          if (frontT - maxBTArr[y] + minJitArr[y] > 0.095) {
-            if (charBytes) {
-              outBytes.set(charBytes.subarray(rowStart << 2, rowEnd << 2), rowStart << 2);
-            } else {
-              outBytes.fill(0, rowStart << 2, rowEnd << 2);
-            }
-            continue;
-          }
-
-          for (let i = rowStart; i < rowEnd; i += 1) {
-            const p4 = i << 2;
-            const sa = srcBytes[p4 + 3];
-            if (sa === 0) {
-              // Transparent gap between captured UI elements: nothing to burn
-              outBytes[p4 + 3] = 0;
-              continue;
-            }
-
-            const d = frontT - btArr[i] + jitArr[i];
-
-            // Far ahead of combustion: untouched page pixel
-            if (d < -0.22) {
-              outBytes[p4] = srcBytes[p4];
-              outBytes[p4 + 1] = srcBytes[p4 + 1];
-              outBytes[p4 + 2] = srcBytes[p4 + 2];
-              outBytes[p4 + 3] = sa;
-              continue;
-            }
-
-            // Far behind combustion: completely consumed, reveal charred ash (or live next page)
-            if (d > 0.095) {
-              if (charBytes) {
-                outBytes[p4] = charBytes[p4];
-                outBytes[p4 + 1] = charBytes[p4 + 1];
-                outBytes[p4 + 2] = charBytes[p4 + 2];
-                outBytes[p4 + 3] = 255;
-              } else {
-                outBytes[p4 + 3] = 0;
-              }
-              continue;
-            }
-
-            // Overhanging curled-paper drop shadow cast onto revealed page beneath
-            if (d > 0.012) {
-              const shadowT = (d - 0.012) / 0.083;
-              const sAlpha = (1 - shadowT) * (1 - shadowT) * (isDark ? 0.52 : 0.34);
-              // Slightly warmer shadow near the glowing ember rim
-              const warm = Math.max(0, 1 - shadowT * 2.8) * 0.25 * flameEnv;
-              outBytes[p4] = Math.round(28 + warm * 140);
-              outBytes[p4 + 1] = Math.round(14 + warm * 38);
-              outBytes[p4 + 2] = 10;
-              outBytes[p4 + 3] = Math.round(sAlpha * sa);
-              continue;
-            }
-
-            const sr = srcBytes[p4];
-            const sg = srcBytes[p4 + 1];
-            const sb = srcBytes[p4 + 2];
-
-            // Incandescent active combustion rim (white-gold -> molten orange -> cherry ember)
-            if (d >= -0.018) {
-              // Collect real combustion edge coordinates for volumetric flames & embers
-              if ((i & 3) === 0 && sa > 128) activeFront.push(i);
-
-              const rimU = (d + 0.018) / 0.03; // 0 = char boundary, 1 = outer burning ash edge
-              const crackle =
-                0.55 +
-                0.45 *
-                  Math.sin(
-                    timeSec * 22 +
-                      (i % simW) * 0.37 +
-                      Math.floor(i / simW) * 0.29 +
-                      fiberArr[i] * 9,
-                  );
-              const temp = Math.min(
-                1,
-                (0.35 + 0.65 * Math.sin(rimU * Math.PI)) * crackle * flickerBase * (0.45 + 0.55 * flameEnv),
-              );
-
-              let er: number;
-              let eg: number;
-              let eb: number;
-              if (temp > 0.72) {
-                const t = (temp - 0.72) / 0.28;
-                er = 255;
-                eg = Math.round(168 + 80 * t);
-                eb = Math.round(52 + 165 * t);
-              } else if (temp > 0.36) {
-                const t = (temp - 0.36) / 0.36;
-                er = Math.round(215 + 40 * t);
-                eg = Math.round(48 + 120 * t);
-                eb = Math.round(6 + 46 * t);
-              } else {
-                const t = temp / 0.36;
-                er = Math.round(24 + 191 * t);
-                eg = Math.round(12 + 36 * t);
-                eb = Math.round(8 - 2 * t);
-              }
-
-              // Slight feathery flaking fade on the very outermost 20% of the ash rim
-              const edgeAlpha =
-                rimU > 0.76 ? Math.max(0, 1 - (rimU - 0.76) / 0.24) * (0.45 + 0.55 * fiberArr[i]) : 1;
-              outBytes[p4] = er;
-              outBytes[p4 + 1] = eg;
-              outBytes[p4 + 2] = eb;
-              outBytes[p4 + 3] = Math.round(Math.min(1, edgeAlpha) * sa);
-              continue;
-            }
-
-            // Porous matte carbonized charcoal crust with glowing micro-fissures
-            if (d >= -0.072) {
-              if ((i & 7) === 0 && d > -0.048 && sa > 128) scorchFront.push(i);
-
-              const charU = (d + 0.072) / 0.054; // 0 = toasted brown edge, 1 = hot ember edge
-              const fiber = fiberArr[i];
-              const fuel = fuelArr[i];
-              const pore = 0.65 + 0.35 * fiber;
-
-              // Velvety dark charcoal (slight warm rim reflection near fire)
-              const coalBase = Math.round((16 + (1 - charU) * 32) * pore);
-              const crackSignal = Math.abs(Math.sin(fiber * 26 + fuel * 14));
-              const isFissure = charU > 0.42 && crackSignal > 0.965;
-              const rimGlow = Math.pow(charU, 2.2) * (0.4 + 0.6 * flickerBase) * flameEnv;
-
-              if (isFissure) {
-                outBytes[p4] = 255;
-                outBytes[p4 + 1] = Math.round(86 + 90 * charU);
-                outBytes[p4 + 2] = 18;
-              } else {
-                outBytes[p4] = Math.min(255, Math.round(coalBase + rimGlow * 145 + (1 - charU) * 24));
-                outBytes[p4 + 1] = Math.min(255, Math.round(coalBase * 0.84 + rimGlow * 42 + (1 - charU) * 8));
-                outBytes[p4 + 2] = Math.min(255, Math.round(coalBase * 0.72 + rimGlow * 10));
-              }
-              outBytes[p4 + 3] = sa;
-              continue;
-            }
-
-            // Wide pyrolysis / dehydration scorch zone (cream/dark -> ochre -> sepia -> roasted umber)
-            if ((i & 15) === 0 && d > -0.14 && sa > 128) scorchFront.push(i);
-            const fiber = fiberArr[i];
-            const fuel = fuelArr[i];
-            const pyU = (d + 0.22) / 0.148; // 0 = intact edge, 1 = char boundary
-            const mottle = Math.min(1, Math.max(0, pyU * (0.72 + 0.56 * fuel) + (fiber - 0.5) * 0.16));
-            const heatWash = Math.pow(pyU, 1.8) * 0.35 * flameEnv * flickerBase;
-
-            if (isDark) {
-              // On dark archival slate paper, pyrolysis warms toward glowing amber-brown then darkens to soot
-              const burnDark = 1 - Math.pow(mottle, 1.4) * 0.78;
-              const amber = Math.sin(Math.min(1, mottle * 1.15) * Math.PI);
-              outBytes[p4] = Math.min(255, Math.round(sr * burnDark + amber * 116 + heatWash * 110));
-              outBytes[p4 + 1] = Math.min(255, Math.round(sg * burnDark + amber * 48 + heatWash * 36));
-              outBytes[p4 + 2] = Math.min(255, Math.round(sb * burnDark + amber * 8));
-            } else {
-              // On light parchment paper, real Maillard/cellulose browning:
-              // golden tan -> amber sepia -> dark roasted umber -> soot
-              const rTarget = 165 * (1 - mottle) + 42 * mottle;
-              const gTarget = 104 * (1 - mottle) + 24 * mottle;
-              const bTarget = 38 * (1 - mottle) + 12 * mottle;
-              const blend = Math.pow(mottle, 1.12);
-              outBytes[p4] = Math.min(255, Math.round(sr * (1 - blend) + rTarget * blend + heatWash * 78));
-              outBytes[p4 + 1] = Math.min(255, Math.round(sg * (1 - blend) + gTarget * blend + heatWash * 28));
-              outBytes[p4 + 2] = Math.min(255, Math.round(sb * (1 - blend) + bTarget * blend));
-            }
-            outBytes[p4 + 3] = sa;
-          }
-        }
-
-        pCtx.putImageData(outImage, 0, 0);
+      } else if (glState && glState.fieldTex) {
+        const gl = glState.gl;
+        gl.uniform1f(glState.uFrontT, frontT);
+        gl.uniform1f(glState.uTime, timeSec);
+        gl.uniform1f(glState.uFlameEnv, flameEnv);
+        gl.uniform1f(glState.uSeed, seed % 97);
+        gl.uniform1f(glState.uIsDark, isDark ? 1.0 : 0.0);
+        gl.uniform1f(glState.uOpaqueChar, opaqueCharredBackdrop ? 1.0 : 0.0);
+        gl.uniform1f(glState.uNormT, normT);
+        const minSide = Math.max(1, Math.min(cssW, cssH));
+        gl.uniform2f(glState.uAspect, cssW / minSide, cssH / minSide);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      } else {
+        renderFallback2D(frontT, timeSec, flameEnv, normT);
       }
 
-      // ─── 2. SPAWN VOLUMETRIC SMOKE, EMBERS & ASH FROM REAL FRONT CELLS ───
-      const sx = cssW / simW;
-      const sy = cssH / simH;
+      // ─── 2. O(1) BUCKET LOOKUP FOR ACTIVE FLAME & SMOKE ANCHORS ───
+      activeAnchors.length = 0;
+      scorchAnchors.length = 0;
+      const bMin = Math.max(0, Math.floor((frontT - 0.028) * FRONT_BUCKETS));
+      const bMax = Math.min(FRONT_BUCKETS - 1, Math.ceil((frontT + 0.14) * FRONT_BUCKETS));
+      for (let b = bMin; b <= bMax; b += 1) {
+        const list = buckets[b];
+        for (let k = 0; k < list.length; k += 1) {
+          const a = list[k];
+          const d = frontT - a.bt + a.jit;
+          if (d >= -0.024 && d <= 0.018) {
+            activeAnchors.push(a);
+          } else if (d >= -0.14 && d < -0.024) {
+            scorchAnchors.push(a);
+          }
+        }
+      }
 
+      // ─── 3. SPAWN VOLUMETRIC SMOKE, EMBERS & ASH ───
       if (normT < 0.98) {
-        // Smoke pours strongest from the pyrolyzing / smoldering rim
-        const smokeSource = scorchFront.length > 0 ? scorchFront : activeFront;
-        smokeAccum += dt * (smokeSource.length > 0 ? 58 : 0) * Math.max(0.25, flameEnv);
+        const smokeSource = scorchAnchors.length > 0 ? scorchAnchors : activeAnchors;
+        smokeAccum += dt * (smokeSource.length > 0 ? 44 : 0) * Math.max(0.28, flameEnv);
         while (smokeAccum >= 1 && particles.length < MAX_SMOKE + MAX_EMBERS + MAX_ASH) {
           smokeAccum -= 1;
-          const idx = smokeSource[Math.floor(rng() * smokeSource.length)];
-          const px = (idx % simW) * sx;
-          const py = Math.floor(idx / simW) * sy;
+          const a = smokeSource[Math.floor(rng() * smokeSource.length)];
           particles.push({
             kind: 'smoke',
-            x: px + (rng() - 0.5) * 10,
-            y: py + (rng() - 0.5) * 8,
-            vx: (rng() - 0.5) * 20 - 6,
-            vy: -(18 + rng() * 28),
-            radius: 7 + rng() * 8,
-            maxRadius: 34 + rng() * 44,
+            x: a.nx * cssW + (rng() - 0.5) * 10,
+            y: a.ny * cssH + (rng() - 0.5) * 8,
+            vx: (rng() - 0.5) * 18 - 5,
+            vy: -(20 + rng() * 26),
+            radius: 8 + rng() * 9,
+            maxRadius: 36 + rng() * 42,
             age: 0,
-            life: 0.9 + rng() * 0.85,
-            alpha: (isDark ? 0.14 : 0.19) * (0.65 + rng() * 0.55),
+            life: 0.85 + rng() * 0.78,
+            alpha: (isDark ? 0.13 : 0.18) * (0.65 + rng() * 0.5),
             shade: rng(),
             rot: rng() * Math.PI * 2,
-            vrot: (rng() - 0.5) * 1.4,
+            vrot: (rng() - 0.5) * 1.2,
             seed: rng() * 100,
           });
         }
 
-        // Fast glowing embers snapped upward from the incandescent front
-        if (activeFront.length > 0) {
-          emberAccum += dt * 42 * flameEnv;
+        if (activeAnchors.length > 0) {
+          emberAccum += dt * 38 * flameEnv;
           while (emberAccum >= 1 && particles.length < MAX_SMOKE + MAX_EMBERS + MAX_ASH) {
             emberAccum -= 1;
-            const idx = activeFront[Math.floor(rng() * activeFront.length)];
-            const px = (idx % simW) * sx;
-            const py = Math.floor(idx / simW) * sy;
+            const a = activeAnchors[Math.floor(rng() * activeAnchors.length)];
             particles.push({
               kind: 'ember',
-              x: px + (rng() - 0.5) * 8,
-              y: py + (rng() - 0.5) * 6,
-              vx: (rng() - 0.5) * 44 - (gradX ? gradX[idx] * 18 : 0),
-              vy: -(48 + rng() * 88) - (gradY ? Math.max(0, -gradY[idx]) * 18 : 0),
-              size: 0.9 + rng() * 1.9,
+              x: a.nx * cssW + (rng() - 0.5) * 8,
+              y: a.ny * cssH + (rng() - 0.5) * 6,
+              vx: (rng() - 0.5) * 42 - a.gx * 16,
+              vy: -(48 + rng() * 82) - Math.max(0, -a.gy) * 18,
+              size: 1.0 + rng() * 1.9,
               age: 0,
-              life: 0.35 + rng() * 0.65,
+              life: 0.35 + rng() * 0.62,
               heat: 1,
               popPhase: rng() * Math.PI * 2,
             });
           }
 
-          // Occasional tumbling curled black ash chips flaking off behind the rim
-          ashAccum += dt * 16 * flameEnv;
+          ashAccum += dt * 14 * flameEnv;
           while (ashAccum >= 1 && particles.length < MAX_SMOKE + MAX_EMBERS + MAX_ASH) {
             ashAccum -= 1;
-            const idx = activeFront[Math.floor(rng() * activeFront.length)];
-            const px = (idx % simW) * sx;
-            const py = Math.floor(idx / simW) * sy;
+            const a = activeAnchors[Math.floor(rng() * activeAnchors.length)];
             particles.push({
               kind: 'ash',
-              x: px + (rng() - 0.5) * 10,
-              y: py + (rng() - 0.5) * 8,
-              vx: (rng() - 0.5) * 28,
-              vy: -(22 + rng() * 38),
-              w: 3.5 + rng() * 5.5,
-              h: 2.0 + rng() * 3.5,
+              x: a.nx * cssW + (rng() - 0.5) * 10,
+              y: a.ny * cssH + (rng() - 0.5) * 8,
+              vx: (rng() - 0.5) * 26,
+              vy: -(22 + rng() * 34),
+              w: 3.5 + rng() * 5.0,
+              h: 2.0 + rng() * 3.2,
               rot: rng() * Math.PI * 2,
-              vrot: (rng() - 0.5) * 5.2,
+              vrot: (rng() - 0.5) * 4.8,
               tilt: rng() * Math.PI,
-              vtilt: (rng() - 0.5) * 7.5,
+              vtilt: (rng() - 0.5) * 7.0,
               age: 0,
-              life: 0.68 + rng() * 0.72,
-              alpha: 0.52 + rng() * 0.32,
+              life: 0.62 + rng() * 0.68,
+              alpha: 0.52 + rng() * 0.3,
               seed: rng() * 50,
             });
           }
         }
       }
 
-      // ─── 3. STEP ATMOSPHERE THROUGH CURL-NOISE BUOYANCY FIELD ───
-      stepBurnAtmosphere(particles, dt, timeSec, seed);
+      // ─── 4. FAST ANALYTICAL CURL-FLOW STEP ───
+      fastStepAtmosphere(particles, dt, timeSec, seed);
 
-      // ─── 4. DRAW SMOKE LAYER (soft ambient plume behind bright flames) ───
+      // ─── 5. DRAW SOFT SMOKE PLUMES ───
       fCtx.save();
       for (let i = 0; i < particles.length; i += 1) {
         const p = particles[i];
         if (p.kind !== 'smoke') continue;
         const lifeT = p.age / p.life;
-        // Soft fade-in then long billowing fade-out
         const env = lifeT < 0.16 ? lifeT / 0.16 : Math.pow(Math.max(0, 1 - (lifeT - 0.16) / 0.84), 1.45);
         const alpha = p.alpha * env;
         if (alpha <= 0.004 || p.radius <= 1) continue;
@@ -622,55 +957,49 @@ export function BurningPageOverlay({
       }
       fCtx.restore();
 
-      // ─── 5. DRAW TRANSLUCENT ADDITIVE FLAME WISPS ON REAL FRONT ───
-      if (activeFront.length > 0 && flameEnv > 0.04) {
+      // ─── 6. DRAW ORGANIC TEARDROP FLAME TONGUES & SOFT RIM GLOW ───
+      if (activeAnchors.length > 0 && flameEnv > 0.04) {
         fCtx.save();
         fCtx.globalCompositeOperation = 'lighter';
 
-        const maxWisps = Math.min(30, Math.max(8, Math.round(activeFront.length * 0.22)));
-        const step = Math.max(1, Math.floor(activeFront.length / maxWisps));
-        for (let k = 0; k < activeFront.length; k += step) {
-          const idx = activeFront[k];
-          const px = (idx % simW) * sx;
-          const py = Math.floor(idx / simW) * sy;
-          const f1 = Math.sin(timeSec * 16.5 + k * 2.1 + seed * 3);
-          const f2 = Math.cos(timeSec * 25.3 - idx * 0.13);
-          const intensity = (0.58 + 0.28 * f1 + 0.18 * f2) * flameEnv;
-          if (intensity <= 0.03) continue;
-          const wispH = (22 + ((k * 13) % 24) + f1 * 9) * (0.65 + 0.35 * flameEnv);
-          const wispW = 9 + ((k * 7) % 9);
-          // Slight natural updraft tilt to the left with organic sway
-          const leanX = -6 + Math.sin(timeSec * 9.2 + k * 1.4 + seed) * 10;
-          const heatShift = Math.max(0, Math.min(1, 0.5 + 0.5 * f2));
+        const maxWisps = Math.min(28, Math.max(8, Math.round(activeAnchors.length * 0.28)));
+        const step = Math.max(1, Math.floor(activeAnchors.length / maxWisps));
+        for (let k = 0; k < activeAnchors.length; k += step) {
+          const a = activeAnchors[k];
+          const px = a.nx * cssW;
+          const py = a.ny * cssH;
+          const f1 = Math.sin(timeSec * 15.8 + k * 2.1 + seed * 3);
+          const f2 = Math.cos(timeSec * 23.1 - k * 1.3);
+          const intensity = (0.52 + 0.26 * f1 + 0.18 * f2) * flameEnv;
+          if (intensity <= 0.04) continue;
 
-          const cx = px + leanX * 0.35;
-          const cy = py - wispH * 0.42;
-          const halfW = wispW * 0.88;
-          const halfH = wispH * 0.72;
-          fCtx.globalAlpha = Math.min(1, intensity * 0.95);
+          // Soft ambient radiant wash hugging the glowing rim
+          const glowR = 24 + (k % 5) * 6;
+          fCtx.globalAlpha = Math.min(0.45, intensity * 0.36);
+          fCtx.drawImage(glowSprite, px - glowR, py - glowR, glowR * 2, glowR * 2);
+
+          // Swaying organic teardrop flame tongue
+          const wispH = (26 + ((k * 13) % 28) + f1 * 10) * (0.68 + 0.32 * flameEnv);
+          const wispW = 14 + ((k * 7) % 10);
+          const tilt = -0.14 + Math.sin(timeSec * 8.4 + k * 1.5 + seed) * 0.24;
+
+          fCtx.save();
+          fCtx.translate(px, py + 4);
+          fCtx.rotate(tilt);
+          fCtx.globalAlpha = Math.min(1, intensity * 0.88);
           fCtx.drawImage(
-            heatShift > 0.55 ? flameSpriteHot : flameSpriteWarm,
-            cx - halfW,
-            cy - halfH,
-            halfW * 2,
-            halfH * 2,
+            f2 > 0.1 ? flameHot : flameWarm,
+            -wispW * 0.5,
+            -wispH * 0.92,
+            wispW,
+            wispH,
           );
-
-          // Subtle hot blue-amber oxygen boundary right at the paper edge
-          if (heatShift > 0.35) {
-            const blueAlpha = 0.16 * intensity * heatShift;
-            if (blueAlpha > 0.004) {
-              const blueR = wispW * 0.62;
-              fCtx.globalAlpha = Math.min(1, blueAlpha);
-              fCtx.drawImage(oxygenSprite, px - blueR, py - blueR, blueR * 2, blueR * 2);
-            }
-          }
+          fCtx.restore();
         }
-
         fCtx.restore();
       }
 
-      // ─── 6. DRAW TUMBLING CHARRED ASH FLAKES ───
+      // ─── 7. DRAW TUMBLING CHARRED ASH FLAKES ───
       for (let i = 0; i < particles.length; i += 1) {
         const p = particles[i];
         if (p.kind !== 'ash') continue;
@@ -693,7 +1022,7 @@ export function BurningPageOverlay({
         fCtx.restore();
       }
 
-      // ─── 7. DRAW CRISP GLOWING EMBERS ───
+      // ─── 8. DRAW CRISP GLOWING EMBERS ───
       fCtx.save();
       fCtx.globalCompositeOperation = 'lighter';
       for (let i = 0; i < particles.length; i += 1) {
@@ -701,7 +1030,7 @@ export function BurningPageOverlay({
         if (p.kind !== 'ember') continue;
         const h = p.heat;
         if (h <= 0.01) continue;
-        const rad = p.size * (0.45 + 0.55 * h);
+        const rad = p.size * (0.48 + 0.52 * h);
         const haloRadius = rad * 2.8;
         fCtx.globalAlpha = Math.min(1, 0.92 * h);
         fCtx.drawImage(emberSprite, p.x - haloRadius, p.y - haloRadius, haloRadius * 2, haloRadius * 2);
@@ -722,8 +1051,9 @@ export function BurningPageOverlay({
       finished = true;
       if (rafId !== null) window.cancelAnimationFrame(rafId);
       resizeObserver?.disconnect();
+      glState?.dispose();
     };
-  }, [delayMs, durationMs, originX, originY, seed, snapshot]);
+  }, [delayMs, durationMs, opaqueCharredBackdrop, originX, originY, seed, snapshot]);
 
   return (
     <div
@@ -732,12 +1062,12 @@ export function BurningPageOverlay({
       aria-hidden="true"
       className="pointer-events-none absolute inset-0 z-30"
     >
-      {/* Clipped pixel-accurate burning paper buffer (shows charred edges, scorching, islands & shadow) */}
+      {/* Full-DPR GPU WebGL combustion buffer (or 2D fallback) */}
       <canvas
         ref={paperCanvasRef}
         className={`absolute inset-0 h-full w-full ${roundedClassName}`}
       />
-      {/* Full-DPR atmospheric smoke plumes, volumetric flame wisps, embers & ash */}
+      {/* Atmospheric smoke plumes, organic teardrop flames, embers & ash */}
       <canvas
         ref={fxCanvasRef}
         className={`absolute inset-0 h-full w-full ${roundedClassName}`}

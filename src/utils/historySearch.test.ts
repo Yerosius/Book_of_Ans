@@ -5,10 +5,13 @@ import type { ReadingRecord } from '../types/oracle';
 import { createReadingRecord } from './oracle';
 import {
   countActiveHistoryStatusFilters,
+  DEFAULT_HISTORY_DATE_RANGE,
   DEFAULT_HISTORY_STATUS_FILTER,
   DEFAULT_HISTORY_VIEW_PREFS,
   filterAndSortHistoryRecords,
+  formatHistoryDateRangeLabel,
   getHistorySearchText,
+  isDefaultHistoryDateRange,
   isDefaultHistoryStatusFilter,
   isEmptyHistoryQuery,
   isHistorySortOrder,
@@ -21,6 +24,7 @@ import {
   normalizeSearchHistoryTerms,
   pushSearchHistoryTerm,
   removeSearchHistoryTerm,
+  resolveDateRangeBounds,
   saveHistoryViewPrefs,
   saveSearchHistoryToStorage,
   searchHistoryTermsEqual,
@@ -290,4 +294,116 @@ test('removeSearchHistoryTerm and searchHistoryTermsEqual work on trimmed case-i
   assert.equal(searchHistoryTermsEqual(['a', 'b'], ['b', 'a']), false);
   assert.equal(searchHistoryTermsEqual(['a'], ['a', 'b']), false);
   assert.equal(searchHistoryTermsEqual([], []), true);
+});
+
+test('isDefaultHistoryDateRange recognizes any and empty custom ranges', () => {
+  assert.equal(isDefaultHistoryDateRange(null), true);
+  assert.equal(isDefaultHistoryDateRange(undefined), true);
+  assert.equal(isDefaultHistoryDateRange(DEFAULT_HISTORY_DATE_RANGE), true);
+  assert.equal(isDefaultHistoryDateRange({ preset: 'custom', from: '  ', to: '' }), true);
+  assert.equal(isDefaultHistoryDateRange({ preset: '7d' }), false);
+  assert.equal(isDefaultHistoryDateRange({ preset: 'custom', from: '2026-01-10' }), false);
+  assert.equal(isDefaultHistoryDateRange({ preset: 'custom', to: '2026-01-20' }), false);
+});
+
+test('resolveDateRangeBounds handles presets, custom dates, and swapped custom bounds', () => {
+  const now = new Date(2026, 4, 15, 14, 30, 0, 0).getTime();
+
+  assert.deepEqual(resolveDateRangeBounds({ preset: 'any' }, now), {
+    startMs: null,
+    endMs: null,
+  });
+
+  const today = resolveDateRangeBounds({ preset: 'today' }, now);
+  assert.equal(today.startMs, new Date(2026, 4, 15, 0, 0, 0, 0).getTime());
+  assert.equal(today.endMs, new Date(2026, 4, 15, 23, 59, 59, 999).getTime());
+
+  const week = resolveDateRangeBounds({ preset: '7d' }, now);
+  assert.equal(week.startMs, new Date(2026, 4, 9, 0, 0, 0, 0).getTime());
+  assert.equal(week.endMs, new Date(2026, 4, 15, 23, 59, 59, 999).getTime());
+
+  const month = resolveDateRangeBounds({ preset: '30d' }, now);
+  assert.equal(month.startMs, new Date(2026, 3, 16, 0, 0, 0, 0).getTime());
+  assert.equal(month.endMs, new Date(2026, 4, 15, 23, 59, 59, 999).getTime());
+
+  const year = resolveDateRangeBounds({ preset: '1y' }, now);
+  assert.equal(year.startMs, new Date(2025, 4, 16, 0, 0, 0, 0).getTime());
+  assert.equal(year.endMs, new Date(2026, 4, 15, 23, 59, 59, 999).getTime());
+
+  const swapped = resolveDateRangeBounds(
+    { preset: 'custom', from: '2026-05-20', to: '2026-05-10' },
+    now,
+  );
+  assert.equal(swapped.startMs, new Date(2026, 4, 10, 0, 0, 0, 0).getTime());
+  assert.equal(swapped.endMs, new Date(2026, 4, 20, 23, 59, 59, 999).getTime());
+
+  const onlyFrom = resolveDateRangeBounds({ preset: 'custom', from: '2026-05-01' }, now);
+  assert.equal(onlyFrom.startMs, new Date(2026, 4, 1, 0, 0, 0, 0).getTime());
+  assert.equal(onlyFrom.endMs, null);
+});
+
+test('formatHistoryDateRangeLabel formats presets and custom ranges', () => {
+  assert.equal(formatHistoryDateRangeLabel({ preset: 'any' }), '');
+  assert.equal(formatHistoryDateRangeLabel({ preset: 'today' }), '今天');
+  assert.equal(formatHistoryDateRangeLabel({ preset: '7d' }), '近7天');
+  assert.equal(formatHistoryDateRangeLabel({ preset: '30d' }), '近30天');
+  assert.equal(formatHistoryDateRangeLabel({ preset: '1y' }), '近一年');
+  assert.equal(
+    formatHistoryDateRangeLabel({ preset: 'custom', from: '2026-01-05', to: '2026-02-12' }),
+    '1/5–2/12',
+  );
+  assert.equal(
+    formatHistoryDateRangeLabel({ preset: 'custom', from: '2026-03-08' }),
+    '3/8 起',
+  );
+  assert.equal(
+    formatHistoryDateRangeLabel({ preset: 'custom', to: '2026-04-09' }),
+    '至 4/9',
+  );
+  assert.equal(formatHistoryDateRangeLabel({ preset: 'custom' }), '');
+});
+
+test('filterAndSortHistoryRecords filters inclusively by dateRange combined with status and query', () => {
+  const now = new Date(2026, 4, 15, 18, 0, 0, 0).getTime();
+  const rToday = makeRecord(
+    { createdAt: new Date(2026, 4, 15, 9, 0, 0, 0).getTime(), isFavorite: true, question: '今天的问题' },
+    0,
+  );
+  const rFiveDays = makeRecord(
+    { createdAt: new Date(2026, 4, 10, 0, 0, 0, 0).getTime(), question: '五天前' },
+    1,
+  );
+  const rFortyDays = makeRecord(
+    { createdAt: new Date(2026, 3, 5, 12, 0, 0, 0).getTime(), isFavorite: true, question: '四十天前' },
+    2,
+  );
+  const records = [rToday, rFiveDays, rFortyDays];
+
+  assert.deepEqual(
+    filterAndSortHistoryRecords(records, { dateRange: { preset: 'today' }, nowMs: now }).map(
+      (r) => r.question,
+    ),
+    ['今天的问题'],
+  );
+  assert.deepEqual(
+    filterAndSortHistoryRecords(records, { dateRange: { preset: '7d' }, nowMs: now }).map(
+      (r) => r.question,
+    ),
+    ['今天的问题', '五天前'],
+  );
+  assert.deepEqual(
+    filterAndSortHistoryRecords(records, {
+      dateRange: { preset: '30d' },
+      favorite: 'only',
+      nowMs: now,
+    }).map((r) => r.question),
+    ['今天的问题'],
+  );
+  assert.deepEqual(
+    filterAndSortHistoryRecords(records, {
+      dateRange: { preset: 'custom', from: '2026-04-05', to: '2026-05-10' },
+      nowMs: now,
+    }).map((r) => r.question),
+    ['五天前', '四十天前'],
+  );
 });

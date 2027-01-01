@@ -28,19 +28,26 @@ function drawRoundedRectPath(
   y: number,
   w: number,
   h: number,
-  r: number,
+  tl: number,
+  tr: number = tl,
+  br: number = tl,
+  bl: number = tl,
 ): void {
-  const rad = Math.max(0, Math.min(r, w / 2, h / 2));
+  const maxR = Math.min(w / 2, h / 2);
+  const rTL = Math.max(0, Math.min(tl, maxR));
+  const rTR = Math.max(0, Math.min(tr, maxR));
+  const rBR = Math.max(0, Math.min(br, maxR));
+  const rBL = Math.max(0, Math.min(bl, maxR));
   ctx.beginPath();
-  ctx.moveTo(x + rad, y);
-  ctx.lineTo(x + w - rad, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
-  ctx.lineTo(x + w, y + h - rad);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
-  ctx.lineTo(x + rad, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
-  ctx.lineTo(x, y + rad);
-  ctx.quadraticCurveTo(x, y, x + rad, y);
+  ctx.moveTo(x + rTL, y);
+  ctx.lineTo(x + w - rTR, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rTR);
+  ctx.lineTo(x + w, y + h - rBR);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rBR, y + h);
+  ctx.lineTo(x + rBL, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rBL);
+  ctx.lineTo(x, y + rTL);
+  ctx.quadraticCurveTo(x, y, x + rTL, y);
   ctx.closePath();
 }
 
@@ -245,7 +252,10 @@ function paintGradientFill(
   y: number,
   w: number,
   h: number,
-  radius: number,
+  tl: number,
+  tr: number = tl,
+  br: number = tl,
+  bl: number = tl,
 ): boolean {
   const parsed = parseLinearGradient(backgroundImage);
   if (!parsed) return false;
@@ -257,7 +267,7 @@ function paintGradientFill(
     const pos = stop.position ?? (stops.length > 1 ? idx / (stops.length - 1) : 0);
     grad.addColorStop(Math.max(0, Math.min(1, pos)), stop.color);
   });
-  drawRoundedRectPath(ctx, x, y, w, h, radius);
+  drawRoundedRectPath(ctx, x, y, w, h, tl, tr, br, bl);
   ctx.fillStyle = grad;
   ctx.fill();
   return true;
@@ -333,14 +343,28 @@ function paintElementSubtree(
     const y = rect.top - rootRect.top;
     if (y > cssH || y + rect.height < 0 || x > cssW || x + rect.width < 0) continue;
 
-    const radius = parseFloat(style.borderTopLeftRadius) || 0;
+    const rTL = parseFloat(style.borderTopLeftRadius) || 0;
+    const rTR = parseFloat(style.borderTopRightRadius) || 0;
+    const rBR = parseFloat(style.borderBottomRightRadius) || 0;
+    const rBL = parseFloat(style.borderBottomLeftRadius) || 0;
 
     // Background color or CSS gradient (buttons, ribbon tabs, camera dock)
     const bg = parseRgba(style.backgroundColor);
     const bgImage = style.backgroundImage;
     const hasGradient = Boolean(bgImage && bgImage !== 'none' && bgImage.includes('gradient'));
     if (hasGradient && node.tagName === 'BUTTON') {
-      const painted = paintGradientFill(ctx, bgImage, x, y, rect.width, rect.height, radius);
+      const painted = paintGradientFill(
+        ctx,
+        bgImage,
+        x,
+        y,
+        rect.width,
+        rect.height,
+        rTL,
+        rTR,
+        rBR,
+        rBL,
+      );
       if (!painted) {
         const grad = ctx.createLinearGradient(x, y, x, y + rect.height);
         if (isDark) {
@@ -353,12 +377,12 @@ function paintElementSubtree(
           grad.addColorStop(0, '#d8b67b');
           grad.addColorStop(1, '#b98f4d');
         }
-        drawRoundedRectPath(ctx, x, y, rect.width, rect.height, radius);
+        drawRoundedRectPath(ctx, x, y, rect.width, rect.height, rTL, rTR, rBR, rBL);
         ctx.fillStyle = grad;
         ctx.fill();
       }
     } else if (bg && bg.a > 0.02) {
-      drawRoundedRectPath(ctx, x, y, rect.width, rect.height, radius);
+      drawRoundedRectPath(ctx, x, y, rect.width, rect.height, rTL, rTR, rBR, rBL);
       ctx.fillStyle = `rgba(${bg.r},${bg.g},${bg.b},${bg.a})`;
       ctx.fill();
     }
@@ -368,14 +392,53 @@ function paintElementSubtree(
     const bb = parseFloat(style.borderBottomWidth) || 0;
     const bl = parseFloat(style.borderLeftWidth) || 0;
     const br = parseFloat(style.borderRightWidth) || 0;
+    const hasRoundedCorners = rTL > 0.5 || rTR > 0.5 || rBR > 0.5 || rBL > 0.5;
 
     if (bt > 0 && bb > 0 && bl > 0 && br > 0) {
       const bc = parseRgba(style.borderTopColor);
       if (bc && bc.a > 0.02) {
-        drawRoundedRectPath(ctx, x + 0.5, y + 0.5, rect.width - 1, rect.height - 1, radius);
+        drawRoundedRectPath(ctx, x + 0.5, y + 0.5, rect.width - 1, rect.height - 1, rTL, rTR, rBR, rBL);
         ctx.strokeStyle = `rgba(${bc.r},${bc.g},${bc.b},${bc.a})`;
         ctx.lineWidth = bt;
         ctx.stroke();
+      }
+    } else if (hasRoundedCorners && (bt > 0 || bb > 0 || bl > 0 || br > 0)) {
+      // Three-sided rounded borders (e.g. right-edge tabs with border-l-0 rounded-r-xl)
+      const strokeW = Math.max(bt, bb, bl, br);
+      const bc = parseRgba(
+        bt > 0
+          ? style.borderTopColor
+          : br > 0
+            ? style.borderRightColor
+            : bb > 0
+              ? style.borderBottomColor
+              : style.borderLeftColor,
+      );
+      if (bc && bc.a > 0.02) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(
+          bl > 0 ? x - 1 : x + 0.1,
+          bt > 0 ? y - 1 : y + 0.1,
+          rect.width + (bl > 0 ? 1 : -0.1) + (br > 0 ? 1 : -0.1),
+          rect.height + (bt > 0 ? 1 : -0.1) + (bb > 0 ? 1 : -0.1),
+        );
+        ctx.clip();
+        drawRoundedRectPath(
+          ctx,
+          x + strokeW * 0.5,
+          y + strokeW * 0.5,
+          rect.width - strokeW,
+          rect.height - strokeW,
+          rTL,
+          rTR,
+          rBR,
+          rBL,
+        );
+        ctx.strokeStyle = `rgba(${bc.r},${bc.g},${bc.b},${bc.a})`;
+        ctx.lineWidth = strokeW;
+        ctx.stroke();
+        ctx.restore();
       }
     } else {
       if (bt > 0) {
@@ -642,8 +705,17 @@ export function captureTargetsToCanvas(
   for (const item of measured) {
     ctx.save();
     ctx.translate(item.rect.left - minLeft, item.rect.top - minTop);
-    ctx.beginPath();
-    ctx.rect(0, 0, item.rect.width, item.rect.height);
+    const itemStyle = getCachedStyle(paint, item.element);
+    const itemTL = parseFloat(itemStyle.borderTopLeftRadius) || 0;
+    const itemTR = parseFloat(itemStyle.borderTopRightRadius) || 0;
+    const itemBR = parseFloat(itemStyle.borderBottomRightRadius) || 0;
+    const itemBL = parseFloat(itemStyle.borderBottomLeftRadius) || 0;
+    if (itemTL > 0.5 || itemTR > 0.5 || itemBR > 0.5 || itemBL > 0.5) {
+      drawRoundedRectPath(ctx, 0, 0, item.rect.width, item.rect.height, itemTL, itemTR, itemBR, itemBL);
+    } else {
+      ctx.beginPath();
+      ctx.rect(0, 0, item.rect.width, item.rect.height);
+    }
     ctx.clip();
 
     if (item.paper === 'spread') {
