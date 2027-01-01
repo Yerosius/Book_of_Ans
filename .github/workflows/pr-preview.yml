@@ -43,6 +43,7 @@ jobs:
         run: |
           bun install --frozen-lockfile
           bun run build
+          node scripts/mark-deployment.mjs production "$(git rev-parse --short=7 HEAD)" dist/index.html
 
       - name: Check and build preview
         working-directory: preview
@@ -51,6 +52,12 @@ jobs:
           bun run lint
           bun run test
           bun run build
+
+      - name: Mark preview build
+        env:
+          PR_NUMBER: ${{ inputs.pr_number }}
+        run: |
+          node main/scripts/mark-deployment.mjs preview "$PR_NUMBER" "$(git -C preview rev-parse --short=7 HEAD)" preview/dist/index.html
 
       - name: Combine main site and preview
         env:
