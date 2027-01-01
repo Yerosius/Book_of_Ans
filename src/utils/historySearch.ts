@@ -163,12 +163,6 @@ export function resolveDateRangeBounds(
   return { startMs, endMs };
 }
 
-function formatShortDate(dateStr: string): string {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
-  if (!match) return dateStr;
-  return `${Number(match[2])}/${Number(match[3])}`;
-}
-
 export function formatHistoryDateRangeLabel(range?: HistoryDateRange | null): string {
   if (!range || range.preset === 'any') return '';
   if (range.preset === 'today') return '今天';
@@ -177,11 +171,7 @@ export function formatHistoryDateRangeLabel(range?: HistoryDateRange | null): st
   if (range.preset === '1y') return '近壹年';
   const from = range.from?.trim() ?? '';
   const to = range.to?.trim() ?? '';
-  if (from && to) {
-    return `${formatShortDate(from)}–${formatShortDate(to)}`;
-  }
-  if (from) return `${formatShortDate(from)} 起`;
-  if (to) return `至 ${formatShortDate(to)}`;
+  if (from || to) return '按时间段';
   return '';
 }
 
@@ -287,45 +277,62 @@ export function saveHistoryViewPrefs(
   }
 }
 
-export function normalizeSearchHistoryTerms(input: unknown): string[] {
+export interface SearchHistoryEntry {
+  term: string;
+  searchedAt: number;
+}
+
+export function normalizeSearchHistoryEntries(input: unknown): SearchHistoryEntry[] {
   if (!Array.isArray(input)) return [];
   const seen = new Set<string>();
-  const terms: string[] = [];
+  const entries: SearchHistoryEntry[] = [];
   for (const item of input) {
-    if (typeof item !== 'string') continue;
-    const trimmed = item.trim().slice(0, MAX_SEARCH_HISTORY_TERM_LENGTH);
+    let rawTerm: string | null = null;
+    let rawTs = 0;
+    if (typeof item === 'string') {
+      rawTerm = item;
+    } else if (item && typeof item === 'object') {
+      const obj = item as Record<string, unknown>;
+      if (typeof obj.term === 'string') {
+        rawTerm = obj.term;
+      }
+      if (typeof obj.searchedAt === 'number' && Number.isFinite(obj.searchedAt) && obj.searchedAt > 0) {
+        rawTs = Math.floor(obj.searchedAt);
+      }
+    }
+    if (rawTerm === null) continue;
+    const trimmed = rawTerm.trim().slice(0, MAX_SEARCH_HISTORY_TERM_LENGTH);
     if (!trimmed) continue;
     const dedupeKey = trimmed.toLowerCase();
     if (seen.has(dedupeKey)) continue;
     seen.add(dedupeKey);
-    terms.push(trimmed);
-    if (terms.length >= MAX_SEARCH_HISTORY_TERMS) break;
+    entries.push({ term: trimmed, searchedAt: rawTs });
+    if (entries.length >= MAX_SEARCH_HISTORY_TERMS) break;
   }
-  return terms;
+  return entries;
 }
 
-export function loadSearchHistoryFromStorage(
+export function loadSearchHistoryEntriesFromStorage(
   storage: MinimalStorage | null | undefined,
-): string[] {
+): SearchHistoryEntry[] {
   if (!storage) return [];
   try {
     const raw = storage.getItem(SEARCH_HISTORY_STORAGE_KEY);
     if (!raw) return [];
-    return normalizeSearchHistoryTerms(JSON.parse(raw));
+    return normalizeSearchHistoryEntries(JSON.parse(raw));
   } catch {
     return [];
   }
 }
 
-export function saveSearchHistoryToStorage(
+export function saveSearchHistoryEntriesToStorage(
   storage: MinimalStorage | null | undefined,
-  terms: readonly string[],
+  entries: readonly SearchHistoryEntry[],
 ): void {
   if (!storage) return;
   try {
-    const normalized = normalizeSearchHistoryTerms(terms);
+    const normalized = normalizeSearchHistoryEntries(entries);
     if (normalized.length === 0) {
-      // Keep an empty array marker; clearAllSiteLocalData wipes localStorage entirely
       storage.setItem(SEARCH_HISTORY_STORAGE_KEY, '[]');
     } else {
       storage.setItem(SEARCH_HISTORY_STORAGE_KEY, JSON.stringify(normalized));
@@ -335,16 +342,67 @@ export function saveSearchHistoryToStorage(
   }
 }
 
+export function pushSearchHistoryEntry(
+  entries: readonly SearchHistoryEntry[],
+  rawTerm: string,
+  searchedAt: number = Date.now(),
+): SearchHistoryEntry[] {
+  const trimmed = rawTerm.trim().slice(0, MAX_SEARCH_HISTORY_TERM_LENGTH);
+  if (!trimmed) return [...entries];
+  const dedupeKey = trimmed.toLowerCase();
+  const next = entries.filter((entry) => entry.term.trim().toLowerCase() !== dedupeKey);
+  next.unshift({ term: trimmed, searchedAt: Math.floor(searchedAt) });
+  return next.slice(0, MAX_SEARCH_HISTORY_TERMS);
+}
+
+export function removeSearchHistoryEntry(
+  entries: readonly SearchHistoryEntry[],
+  rawTerm: string,
+): SearchHistoryEntry[] {
+  const dedupeKey = rawTerm.trim().toLowerCase();
+  return entries.filter((entry) => entry.term.trim().toLowerCase() !== dedupeKey);
+}
+
+export function searchHistoryEntriesEqual(
+  a: readonly SearchHistoryEntry[],
+  b: readonly SearchHistoryEntry[],
+): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i].term !== b[i].term || a[i].searchedAt !== b[i].searchedAt) return false;
+  }
+  return true;
+}
+
+export function normalizeSearchHistoryTerms(input: unknown): string[] {
+  return normalizeSearchHistoryEntries(input).map((entry) => entry.term);
+}
+
+export function loadSearchHistoryFromStorage(
+  storage: MinimalStorage | null | undefined,
+): string[] {
+  return loadSearchHistoryEntriesFromStorage(storage).map((entry) => entry.term);
+}
+
+export function saveSearchHistoryToStorage(
+  storage: MinimalStorage | null | undefined,
+  terms: readonly string[],
+): void {
+  saveSearchHistoryEntriesToStorage(
+    storage,
+    terms.map((term) => ({ term, searchedAt: 0 })),
+  );
+}
+
 export function pushSearchHistoryTerm(
   terms: readonly string[],
   rawTerm: string,
 ): string[] {
-  const trimmed = rawTerm.trim().slice(0, MAX_SEARCH_HISTORY_TERM_LENGTH);
-  if (!trimmed) return [...terms];
-  const dedupeKey = trimmed.toLowerCase();
-  const next = terms.filter((term) => term.trim().toLowerCase() !== dedupeKey);
-  next.unshift(trimmed);
-  return next.slice(0, MAX_SEARCH_HISTORY_TERMS);
+  return pushSearchHistoryEntry(
+    terms.map((term) => ({ term, searchedAt: 0 })),
+    rawTerm,
+    0,
+  ).map((entry) => entry.term);
 }
 
 export function removeSearchHistoryTerm(

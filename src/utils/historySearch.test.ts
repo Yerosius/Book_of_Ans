@@ -16,16 +16,19 @@ import {
   isEmptyHistoryQuery,
   isHistorySortOrder,
   loadHistoryViewPrefs,
+  loadSearchHistoryEntriesFromStorage,
   loadSearchHistoryFromStorage,
   matchesHistoryQuery,
   MAX_SEARCH_HISTORY_TERMS,
   MAX_SEARCH_HISTORY_TERM_LENGTH,
   normalizeHistoryViewPrefs,
   normalizeSearchHistoryTerms,
+  pushSearchHistoryEntry,
   pushSearchHistoryTerm,
   removeSearchHistoryTerm,
   resolveDateRangeBounds,
   saveHistoryViewPrefs,
+  saveSearchHistoryEntriesToStorage,
   saveSearchHistoryToStorage,
   searchHistoryTermsEqual,
 } from './historySearch';
@@ -350,17 +353,24 @@ test('formatHistoryDateRangeLabel formats presets and custom ranges', () => {
   assert.equal(formatHistoryDateRangeLabel({ preset: '1y' }), '近壹年');
   assert.equal(
     formatHistoryDateRangeLabel({ preset: 'custom', from: '2026-01-05', to: '2026-02-12' }),
-    '1/5–2/12',
+    '按时间段',
   );
   assert.equal(
     formatHistoryDateRangeLabel({ preset: 'custom', from: '2026-03-08' }),
-    '3/8 起',
+    '按时间段',
   );
   assert.equal(
     formatHistoryDateRangeLabel({ preset: 'custom', to: '2026-04-09' }),
-    '至 4/9',
+    '按时间段',
   );
   assert.equal(formatHistoryDateRangeLabel({ preset: 'custom' }), '');
+
+  const tsStorage = createMemoryStorage();
+  const entries = pushSearchHistoryEntry([], '工作', 1767225600000);
+  saveSearchHistoryEntriesToStorage(tsStorage, entries);
+  assert.deepEqual(loadSearchHistoryEntriesFromStorage(tsStorage), [
+    { term: '工作', searchedAt: 1767225600000 },
+  ]);
 });
 
 test('filterAndSortHistoryRecords filters inclusively by dateRange combined with status and query', () => {

@@ -21,10 +21,14 @@ import type {
   DarkThemeId,
   LightThemeId,
   ReducedMotionPreference,
+  ScriptPreference,
   ThemePreference,
 } from '../types/oracle';
 import type { BackupScope } from '../utils/backup';
-import { toChineseUppercaseNumber } from '../utils/oracle';
+import {
+  toChineseUppercaseNumber,
+  type CalendarDateFormat,
+} from '../utils/oracle';
 import {
   formatVersionTooltipText,
   getRunningAppVersion,
@@ -45,11 +49,16 @@ interface BookAboutSpreadProps {
   activeThemeId: BookThemeId;
   reducedMotion: boolean;
   reducedMotionPreference?: ReducedMotionPreference;
+  calendarFormat?: CalendarDateFormat;
+  scriptPreference?: ScriptPreference;
   onToggleSound: () => void;
   onToggleMusic: () => void;
   onChangeTheme: (pref: ThemePreference) => void;
   onSelectThemePalette: (themeId: BookThemeId) => void;
   onToggleReducedMotion: () => void;
+  onChangeReducedMotionPreference?: (pref: ReducedMotionPreference) => void;
+  onChangeCalendarFormat?: (format: CalendarDateFormat) => void;
+  onChangeScriptPreference?: (pref: ScriptPreference) => void;
   recordCount?: number;
   bookmarkCount?: number;
   hasMoreRecords?: boolean;
@@ -72,10 +81,28 @@ const THEME_OPTIONS: Array<{ id: ThemePreference; label: string; Icon: typeof Mo
   { id: 'dark', label: '深色', Icon: Moon },
 ];
 
+const CALENDAR_OPTIONS: Array<{ id: CalendarDateFormat; label: string }> = [
+  { id: 'ganzhi', label: '干支纪年' },
+  { id: 'gregorian', label: '公元纪年' },
+];
+
+const SCRIPT_OPTIONS: Array<{ id: ScriptPreference; label: string; noConvert?: boolean }> = [
+  { id: 'auto', label: '自动' },
+  { id: 'zh-hans', label: '简体中文', noConvert: true },
+  { id: 'zh-hant', label: '繁體中文', noConvert: true },
+];
+
+const REDUCED_MOTION_OPTIONS: Array<{ id: ReducedMotionPreference; label: string }> = [
+  { id: 'auto', label: '自动' },
+  { id: 'reduce', label: '开启' },
+  { id: 'no-preference', label: '关闭' },
+];
+
 const LIGHT_THEMES = BOOK_THEMES.filter((t) => t.isLight);
 const DARK_THEMES = BOOK_THEMES.filter((t) => !t.isLight);
 
 type OpenThemeMenu = 'light' | 'dark' | null;
+type OpenSettingMenu = 'calendar' | 'script' | 'motion' | null;
 
 export function BookAboutSpread({
   isPortrait = false,
@@ -86,11 +113,17 @@ export function BookAboutSpread({
   darkThemeId,
   activeThemeId,
   reducedMotion,
+  reducedMotionPreference = 'auto',
+  calendarFormat = 'ganzhi',
+  scriptPreference = 'auto',
   onToggleSound,
   onToggleMusic,
   onChangeTheme,
   onSelectThemePalette,
   onToggleReducedMotion,
+  onChangeReducedMotionPreference,
+  onChangeCalendarFormat,
+  onChangeScriptPreference,
   recordCount = 0,
   bookmarkCount = 0,
   hasMoreRecords = false,
@@ -106,6 +139,7 @@ export function BookAboutSpread({
 }: BookAboutSpreadProps) {
   const [leftTab, setLeftTab] = useState<'colophon' | 'catalog'>('colophon');
   const [openMenu, setOpenMenu] = useState<OpenThemeMenu>(null);
+  const [openSettingMenu, setOpenSettingMenu] = useState<OpenSettingMenu>(null);
   const [backupScope, setBackupScope] = useState<BackupScope>('all');
   const [backupStatus, setBackupStatus] = useState<{ ok: boolean; message: string } | null>(null);
   const [isExportingBackup, setIsExportingBackup] = useState(false);
@@ -113,6 +147,9 @@ export function BookAboutSpread({
   const [isClearingCache, setIsClearingCache] = useState(false);
   const [cacheStatus, setCacheStatus] = useState<{ ok: boolean; message: string } | null>(null);
   const themeGroupRef = useRef<HTMLDivElement>(null);
+  const calendarMenuWrapRef = useRef<HTMLDivElement>(null);
+  const scriptMenuWrapRef = useRef<HTMLDivElement>(null);
+  const motionMenuWrapRef = useRef<HTMLDivElement>(null);
   const lightTriggerRef = useRef<HTMLButtonElement>(null);
   const darkTriggerRef = useRef<HTMLButtonElement>(null);
   const lightMenuRef = useRef<HTMLDivElement>(null);
@@ -194,6 +231,38 @@ export function BookAboutSpread({
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, [openMenu]);
+
+  useEffect(() => {
+    if (!openSettingMenu) return;
+    const activeWrap =
+      openSettingMenu === 'calendar'
+        ? calendarMenuWrapRef
+        : openSettingMenu === 'script'
+          ? scriptMenuWrapRef
+          : motionMenuWrapRef;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (
+        activeWrap.current &&
+        event.target instanceof Node &&
+        !activeWrap.current.contains(event.target)
+      ) {
+        setOpenSettingMenu(null);
+      }
+    };
+    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        setOpenSettingMenu(null);
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [openSettingMenu]);
 
   useEffect(() => {
     if (!openMenu) return;
@@ -639,8 +708,151 @@ export function BookAboutSpread({
             </div>
           </div>
 
+          {/* Calendar format & display script */}
+          <div
+            className={`relative space-y-2.5 border-b border-[#231d17]/10 pb-4 dark:border-[#d7b982]/14 [@media(max-height:540px)]:space-y-1.5 [@media(max-height:540px)]:pb-2.5 ${
+              openSettingMenu === 'calendar' || openSettingMenu === 'script' ? 'z-20' : ''
+            }`}
+          >
+            <p className="text-sm font-medium text-[#231d17] dark:text-[#f2ede2] [@media(max-height:540px)]:text-xs">
+              历法与语言
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              {/* Default Calendar Format Dropdown */}
+              <div ref={calendarMenuWrapRef} className="relative">
+                <button
+                  type="button"
+                  data-testid="calendar-format-trigger"
+                  aria-haspopup="menu"
+                  aria-expanded={openSettingMenu === 'calendar'}
+                  aria-label="默认纪年法"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    setOpenSettingMenu((prev) => (prev === 'calendar' ? null : 'calendar'));
+                  }}
+                  className="archival-btn-surface flex min-h-[38px] w-full cursor-pointer items-center justify-between gap-1.5 rounded-xl border px-3 py-1.5 text-left text-xs transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:min-h-[30px] [@media(max-height:540px)]:px-2.5 [@media(max-height:540px)]:py-1 [@media(max-height:540px)]:text-[11px]"
+                >
+                  <span className="truncate font-medium">
+                    {CALENDAR_OPTIONS.find((opt) => opt.id === calendarFormat)?.label ?? '干支纪年'}
+                  </span>
+                  <ChevronDown
+                    className={`h-3 w-3 shrink-0 opacity-75 transition-transform duration-150 ${
+                      openSettingMenu === 'calendar' ? 'rotate-180' : ''
+                    }`}
+                    aria-hidden="true"
+                  />
+                </button>
+                {openSettingMenu === 'calendar' ? (
+                  <div
+                    role="menu"
+                    aria-label="选择默认纪年法"
+                    data-testid="calendar-format-menu"
+                    className="theme-dropdown-panel absolute top-full left-0 z-30 mt-1.5 min-w-full rounded-xl border p-1.5"
+                  >
+                    {CALENDAR_OPTIONS.map((opt) => {
+                      const isSelected = calendarFormat === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={isSelected}
+                          data-testid={`calendar-format-option-${opt.id}`}
+                          onClick={() => {
+                            onChangeCalendarFormat?.(opt.id);
+                            setOpenSettingMenu(null);
+                          }}
+                          className="theme-dropdown-item flex min-h-[32px] w-full cursor-pointer items-center justify-between gap-2 whitespace-nowrap rounded-lg px-2.5 py-1 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982]"
+                        >
+                          <span>{opt.label}</span>
+                          {isSelected ? (
+                            <Check className="h-3.5 w-3.5 shrink-0 text-[#8d6833] dark:text-[#d7b982]" aria-hidden="true" />
+                          ) : (
+                            <span className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </div>
+
+              {/* Display Script Language Dropdown */}
+              <div ref={scriptMenuWrapRef} className="relative">
+                <button
+                  type="button"
+                  data-testid="script-preference-trigger"
+                  aria-haspopup="menu"
+                  aria-expanded={openSettingMenu === 'script'}
+                  aria-label="显示语言"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    setOpenSettingMenu((prev) => (prev === 'script' ? null : 'script'));
+                  }}
+                  className="archival-btn-surface flex min-h-[38px] w-full cursor-pointer items-center justify-between gap-1.5 rounded-xl border px-3 py-1.5 text-left text-xs transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:min-h-[30px] [@media(max-height:540px)]:px-2.5 [@media(max-height:540px)]:py-1 [@media(max-height:540px)]:text-[11px]"
+                >
+                  <span
+                    data-no-convert={
+                      SCRIPT_OPTIONS.find((opt) => opt.id === scriptPreference)?.noConvert
+                        ? 'true'
+                        : undefined
+                    }
+                    className="truncate font-medium"
+                  >
+                    {SCRIPT_OPTIONS.find((opt) => opt.id === scriptPreference)?.label ?? '自动'}
+                  </span>
+                  <ChevronDown
+                    className={`h-3 w-3 shrink-0 opacity-75 transition-transform duration-150 ${
+                      openSettingMenu === 'script' ? 'rotate-180' : ''
+                    }`}
+                    aria-hidden="true"
+                  />
+                </button>
+                {openSettingMenu === 'script' ? (
+                  <div
+                    role="menu"
+                    aria-label="选择显示语言"
+                    data-testid="script-preference-menu"
+                    className="theme-dropdown-panel absolute top-full right-0 z-30 mt-1.5 min-w-full rounded-xl border p-1.5"
+                  >
+                    {SCRIPT_OPTIONS.map((opt) => {
+                      const isSelected = scriptPreference === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={isSelected}
+                          data-testid={`script-preference-option-${opt.id}`}
+                          onClick={() => {
+                            onChangeScriptPreference?.(opt.id);
+                            setOpenSettingMenu(null);
+                          }}
+                          className="theme-dropdown-item flex min-h-[32px] w-full cursor-pointer items-center justify-between gap-2 whitespace-nowrap rounded-lg px-2.5 py-1 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982]"
+                        >
+                          <span data-no-convert={opt.noConvert ? 'true' : undefined}>
+                            {opt.label}
+                          </span>
+                          {isSelected ? (
+                            <Check className="h-3.5 w-3.5 shrink-0 text-[#8d6833] dark:text-[#d7b982]" aria-hidden="true" />
+                          ) : (
+                            <span className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          </div>
+
           {/* Performance options */}
-          <div className="space-y-2.5 border-b border-[#231d17]/10 pb-4 dark:border-[#d7b982]/14 [@media(max-height:540px)]:space-y-1.5 [@media(max-height:540px)]:pb-2.5">
+          <div
+            className={`relative space-y-2.5 border-b border-[#231d17]/10 pb-4 dark:border-[#d7b982]/14 [@media(max-height:540px)]:space-y-1.5 [@media(max-height:540px)]:pb-2.5 ${
+              openSettingMenu === 'motion' ? 'z-20' : ''
+            }`}
+          >
             <p className="text-sm font-medium text-[#231d17] dark:text-[#f2ede2] [@media(max-height:540px)]:text-xs">
               性能选项
             </p>
@@ -648,35 +860,77 @@ export function BookAboutSpread({
               <p className="text-xs font-medium text-[#231d17] dark:text-[#f2ede2] [@media(max-height:540px)]:text-[11px]">
                 精简动效
               </p>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={reducedMotion}
-                aria-label="精简动效"
-                data-testid="performance-mode-toggle"
-                onClick={onToggleReducedMotion}
-                className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] tracking-wider transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982] ${
-                  reducedMotion
-                    ? 'border-[#b58c4c] bg-[#c29b5f]/20 text-[#4e3310] dark:border-[#d7b982]/55 dark:bg-[#d7b982]/20 dark:text-[#f2ede2]'
-                    : 'border-[#231d17]/15 text-[#6a5e50] hover:bg-[#231d17]/5 dark:border-[#d7b982]/20 dark:text-[#98a2b4] dark:hover:bg-[#d7b982]/8'
-                }`}
-              >
-                <span
-                  aria-hidden="true"
-                  className={`relative inline-flex h-3.5 w-6 items-center rounded-full transition-colors ${
-                    reducedMotion
-                      ? 'bg-[#9a7338] dark:bg-[#d7b982]'
-                      : 'bg-[#231d17]/22 dark:bg-white/20'
-                  }`}
+              <div ref={motionMenuWrapRef} className="relative shrink-0">
+                <button
+                  type="button"
+                  data-testid="performance-mode-toggle"
+                  aria-haspopup="menu"
+                  aria-expanded={openSettingMenu === 'motion'}
+                  aria-label="精简动效"
+                  data-tooltip={
+                    reducedMotionPreference === 'auto'
+                      ? reducedMotion
+                        ? '当前自动开启'
+                        : '当前自动关闭'
+                      : undefined
+                  }
+                  onClick={() => {
+                    setOpenMenu(null);
+                    setOpenSettingMenu((prev) => (prev === 'motion' ? null : 'motion'));
+                  }}
+                  className="archival-btn-surface inline-flex min-w-[78px] cursor-pointer items-center justify-between gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] tracking-wider transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982]"
                 >
-                  <span
-                    className={`h-2.5 w-2.5 rounded-full bg-[#fffdf8] transition-transform dark:bg-[#141a26] ${
-                      reducedMotion ? 'translate-x-3' : 'translate-x-0.5'
+                  <span>
+                    {REDUCED_MOTION_OPTIONS.find((opt) => opt.id === reducedMotionPreference)?.label ?? '自动'}
+                  </span>
+                  <ChevronDown
+                    className={`h-3 w-3 shrink-0 opacity-75 transition-transform duration-150 ${
+                      openSettingMenu === 'motion' ? 'rotate-180' : ''
                     }`}
+                    aria-hidden="true"
                   />
-                </span>
-                <span>{reducedMotion ? '开' : '关'}</span>
-              </button>
+                </button>
+                {openSettingMenu === 'motion' ? (
+                  <div
+                    role="menu"
+                    aria-label="选择精简动效模式"
+                    data-testid="performance-mode-menu"
+                    className="theme-dropdown-panel absolute top-full right-0 z-30 mt-1.5 min-w-[104px] rounded-xl border p-1.5"
+                  >
+                    {REDUCED_MOTION_OPTIONS.map((opt) => {
+                      const isSelected = reducedMotionPreference === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={isSelected}
+                          data-testid={`performance-mode-option-${opt.id}`}
+                          onClick={() => {
+                            if (onChangeReducedMotionPreference) {
+                              onChangeReducedMotionPreference(opt.id);
+                            } else if (
+                              (opt.id === 'reduce' && !reducedMotion) ||
+                              (opt.id === 'no-preference' && reducedMotion)
+                            ) {
+                              onToggleReducedMotion();
+                            }
+                            setOpenSettingMenu(null);
+                          }}
+                          className="theme-dropdown-item flex min-h-[30px] w-full cursor-pointer items-center justify-between gap-2 whitespace-nowrap rounded-lg px-2.5 py-1 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982]"
+                        >
+                          <span>{opt.label}</span>
+                          {isSelected ? (
+                            <Check className="h-3.5 w-3.5 shrink-0 text-[#8d6833] dark:text-[#d7b982]" aria-hidden="true" />
+                          ) : (
+                            <span className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </div>
             </div>
           </div>
 

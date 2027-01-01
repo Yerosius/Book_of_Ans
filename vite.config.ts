@@ -64,6 +64,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
           globIgnores: [
             '**/noto-serif-sc-extra-*.woff2',
@@ -151,7 +152,7 @@ export default defineConfig(() => {
     // Pre-bundle pre-installed React hook libraries at boot so lazy discovery
     // with HMR disabled cannot split React across mismatched .vite/deps hashes.
     optimizeDeps: {
-      include: ['react', 'react-dom', 'react-dom/client', 'lucide-react', 'qrcode', 'workbox-window'],
+      include: ['react', 'react-dom', 'react-dom/client', 'lucide-react', 'qrcode', 'workbox-window', 'opencc-js'],
     },
     resolve: {
       dedupe: ['react', 'react-dom'],

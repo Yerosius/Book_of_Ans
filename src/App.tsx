@@ -22,6 +22,7 @@ import type {
   LightThemeId,
   ReadingRecord,
   ReducedMotionPreference,
+  ScriptPreference,
   SpreadKind,
   ThemePreference,
 } from './types/oracle';
@@ -33,11 +34,13 @@ import {
 } from './utils/bookPhysics';
 import {
   ACTIVE_RECORD_ID_SESSION_KEY,
+  CALENDAR_FORMAT_STORAGE_KEY,
   canResolveRecord,
   canShareQuestionInLink,
   computePatinaLevel,
   createReadingRecord,
   getQuestionThreadKey,
+  isValidCalendarDateFormat,
   loadHistoryFromStorage,
   loadUsageCountFromStorage,
   MAX_HISTORY_RECORDS,
@@ -45,6 +48,7 @@ import {
   pickOracleAnswer,
   resolveSharedDeepLinkRecord,
   validateQuestion,
+  type CalendarDateFormat,
 } from './utils/oracle';
 import {
   buildBackupFilename,
@@ -121,6 +125,13 @@ import {
   resolveReducedMotion,
   resolveThemePalettePick,
 } from './utils/themes';
+import {
+  buildScriptPathname,
+  createDomScriptController,
+  isValidScriptPreference,
+  resolveEffectiveScript,
+  SCRIPT_PREF_STORAGE_KEY,
+} from './utils/i18n';
 
 const DESK_BACKDROP_SRC = './src/assets/images/desk_overhead_walnut_1798561316141.avif';
 const SOUND_PREF_KEY = 'book_of_answers_sound_v1';
@@ -237,6 +248,25 @@ export default function App() {
       const saved = window.localStorage.getItem(REDUCED_MOTION_KEY);
       return isValidReducedMotionPreference(saved) ? saved : 'auto';
     });
+
+  const [calendarFormat, setCalendarFormat] = useState<CalendarDateFormat>(() => {
+    if (typeof window === 'undefined') return 'ganzhi';
+    const saved = window.localStorage.getItem(CALENDAR_FORMAT_STORAGE_KEY);
+    return isValidCalendarDateFormat(saved) ? saved : 'ganzhi';
+  });
+
+  const [scriptPreference, setScriptPreference] = useState<ScriptPreference>(() => {
+    if (typeof window === 'undefined') return 'auto';
+    const saved = window.localStorage.getItem(SCRIPT_PREF_STORAGE_KEY);
+    return isValidScriptPreference(saved) ? saved : 'auto';
+  });
+
+  const domScriptControllerRef = useRef<ReturnType<typeof createDomScriptController> | null>(null);
+  const effectiveScript = resolveEffectiveScript(
+    scriptPreference,
+    undefined,
+    typeof window !== 'undefined' ? window.location.pathname : undefined,
+  );
 
   const [systemIsDark, setSystemIsDark] = useState<boolean>(() =>
     typeof window !== 'undefined' &&
@@ -559,6 +589,53 @@ export default function App() {
     }
   }, [reducedMotionPreference]);
 
+  useEffect(() => {
+    if (suppressPersistRef.current) return;
+    try {
+      window.localStorage.setItem(CALENDAR_FORMAT_STORAGE_KEY, calendarFormat);
+    } catch {
+      // Ignore storage failures
+    }
+  }, [calendarFormat]);
+
+  useEffect(() => {
+    if (suppressPersistRef.current) return;
+    try {
+      window.localStorage.setItem(SCRIPT_PREF_STORAGE_KEY, scriptPreference);
+    } catch {
+      // Ignore storage failures
+    }
+  }, [scriptPreference]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const controller = createDomScriptController();
+    domScriptControllerRef.current = controller;
+    controller.apply(effectiveScript);
+    return () => {
+      controller.dispose();
+      domScriptControllerRef.current = null;
+    };
+    // Initial mount creates controller; updates handled below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    domScriptControllerRef.current?.apply(effectiveScript);
+    try {
+      if (window.history?.replaceState) {
+        const nextPathname = buildScriptPathname(window.location.pathname, effectiveScript);
+        if (window.location.pathname !== nextPathname) {
+          const nextUrl = `${nextPathname}${window.location.search}${window.location.hash}`;
+          window.history.replaceState(window.history.state, '', nextUrl);
+        }
+      }
+    } catch {
+      // Ignore history API errors in restricted contexts
+    }
+  }, [effectiveScript]);
+
   const handleSelectThemePalette = useCallback(
     (pickedThemeId: BookThemeId) => {
       const next = resolveThemePalettePick({
@@ -591,6 +668,43 @@ export default function App() {
     dismissPerfNotice();
     announce(nextPref === 'reduce' ? '已开启精简动效' : '已关闭精简动效');
   }, [announce, dismissPerfNotice, reducedMotion]);
+
+  const handleChangeReducedMotionPreference = useCallback(
+    (pref: ReducedMotionPreference) => {
+      setReducedMotionPreference(pref);
+      dismissPerfNotice();
+      announce(
+        pref === 'auto'
+          ? '精简动效已设为自动'
+          : pref === 'reduce'
+            ? '已开启精简动效'
+            : '已关闭精简动效',
+      );
+    },
+    [announce, dismissPerfNotice],
+  );
+
+  const handleChangeCalendarFormat = useCallback(
+    (format: CalendarDateFormat) => {
+      setCalendarFormat(format);
+      announce(format === 'gregorian' ? '默认纪年法已切换为公元纪年' : '默认纪年法已切换为干支纪年');
+    },
+    [announce],
+  );
+
+  const handleChangeScriptPreference = useCallback(
+    (pref: ScriptPreference) => {
+      setScriptPreference(pref);
+      announce(
+        pref === 'auto'
+          ? '显示语言已设为自动'
+          : pref === 'zh-hant'
+            ? '已切换为繁體中文'
+            : '已切换为简体中文',
+      );
+    },
+    [announce],
+  );
 
   const handleDisablePerfModeFromNotice = useCallback(() => {
     setReducedMotionPreference('no-preference');
@@ -1507,6 +1621,8 @@ export default function App() {
     setLightThemeId(DEFAULT_LIGHT_THEME_ID);
     setDarkThemeId(DEFAULT_DARK_THEME_ID);
     setReducedMotionPreference('auto');
+    setCalendarFormat('ganzhi');
+    setScriptPreference('auto');
     setPerfNoticeVisible(false);
     setSpreadKind('answer');
     setPhase('closed');
@@ -2034,6 +2150,8 @@ export default function App() {
           activeThemeId={activeThemeId}
           reducedMotion={reducedMotion}
           reducedMotionPreference={reducedMotionPreference}
+          calendarFormat={calendarFormat}
+          scriptPreference={scriptPreference}
           patinaLevel={patinaLevel}
           afterglow={afterglow}
           onChangeQuestion={(val) => {
@@ -2070,6 +2188,9 @@ export default function App() {
           onChangeTheme={setThemePreference}
           onSelectThemePalette={handleSelectThemePalette}
           onToggleReducedMotion={handleToggleReducedMotion}
+          onChangeReducedMotionPreference={handleChangeReducedMotionPreference}
+          onChangeCalendarFormat={handleChangeCalendarFormat}
+          onChangeScriptPreference={handleChangeScriptPreference}
           onExportBackup={handleExportBackup}
           onImportBackup={handleImportBackup}
           onForceClearCache={handleForceClearCache}
@@ -2139,6 +2260,7 @@ export default function App() {
         cycleNumber={cycleNumber}
         endingCycleStartedAt={endingCycleStartedAt}
         nextCycleStartedAt={nextCycleStartedAt}
+        calendarFormat={calendarFormat}
         reducedMotion={reducedMotion}
         updateStatusText={resetUpdateText}
         onBurnComplete={handleResetBurnFinished}

@@ -444,8 +444,26 @@ export function formatNoteTimestamp(
 
 export type CalendarDateFormat = 'ganzhi' | 'gregorian';
 
+export const CALENDAR_FORMAT_STORAGE_KEY = 'book_of_answers_calendar_format_v1';
+
+export function isValidCalendarDateFormat(value: unknown): value is CalendarDateFormat {
+  return value === 'ganzhi' || value === 'gregorian';
+}
+
+export function getOppositeCalendarFormat(format: CalendarDateFormat): CalendarDateFormat {
+  return format === 'ganzhi' ? 'gregorian' : 'ganzhi';
+}
+
 function padTwoDigits(num: number): string {
   return String(Math.max(0, Math.floor(num))).padStart(2, '0');
+}
+
+/**
+ * Formats a timestamp as pure Ganzhi date without hour (e.g. `丙午年 辛丑月 庚辰日`).
+ */
+export function formatGanzhiDateOnly(timestamp: number): string {
+  const { yearStr, monthStr, dayStr } = getGanzhiDateInfo(timestamp);
+  return `${yearStr} ${monthStr} ${dayStr}`;
 }
 
 /**
@@ -479,19 +497,51 @@ export function formatDateByCalendar(
     : formatChineseDate(timestamp);
 }
 
+/**
+ * Formats a date-only string (no time component) in the requested calendar system.
+ */
+export function formatDateOnlyByCalendar(
+  timestamp: number,
+  format: CalendarDateFormat = 'ganzhi',
+): string {
+  return format === 'gregorian'
+    ? formatUppercaseGregorianDate(timestamp)
+    : formatGanzhiDateOnly(timestamp);
+}
+
+/**
+ * Returns the hover tooltip timestamp in the OPPOSITE calendar format from the displayed one.
+ */
+export function formatDateTooltipByCalendar(
+  timestamp: number,
+  displayFormat: CalendarDateFormat = 'ganzhi',
+): string {
+  return formatDateByCalendar(timestamp, getOppositeCalendarFormat(displayFormat));
+}
+
 export function getDaysInMonth(year: number, month: number): number {
   return new Date(year, month, 0).getDate();
 }
 
-export function formatGanzhiYearLabel(year: number): string {
-  const midYearMs = new Date(year, 5, 15, 12, 0, 0).getTime();
-  const { yearStr } = getGanzhiDateInfo(midYearMs);
+export function formatGanzhiYearLabel(
+  year: number,
+  month: number = 6,
+  day: number = 15,
+): string {
+  const safeDay = Math.max(1, Math.min(day, getDaysInMonth(year, month)));
+  const sampleMs = new Date(year, month - 1, safeDay, 12, 0, 0).getTime();
+  const { yearStr } = getGanzhiDateInfo(sampleMs);
   return `${yearStr}（${toChineseUppercaseDigits(year)}年）`;
 }
 
-export function formatGanzhiMonthLabel(year: number, month: number): string {
-  const midMonthMs = new Date(year, month - 1, 15, 12, 0, 0).getTime();
-  const { monthStr } = getGanzhiDateInfo(midMonthMs);
+export function formatGanzhiMonthLabel(
+  year: number,
+  month: number,
+  day: number = 15,
+): string {
+  const safeDay = Math.max(1, Math.min(day, getDaysInMonth(year, month)));
+  const sampleMs = new Date(year, month - 1, safeDay, 12, 0, 0).getTime();
+  const { monthStr } = getGanzhiDateInfo(sampleMs);
   return `${monthStr}（${toChineseUppercaseNumber(month)}月）`;
 }
 
@@ -502,13 +552,17 @@ export function formatGanzhiDayLabel(year: number, month: number, day: number): 
   return `${dayStr}（${toChineseUppercaseNumber(safeDay)}日）`;
 }
 
-export function formatIsoDateTooltip(isoDate: string): string {
+export function formatIsoDateTooltip(
+  isoDate: string,
+  displayFormat: CalendarDateFormat = 'ganzhi',
+): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
   if (!match) return isoDate;
   const year = Number(match[1]);
   const month = Number(match[2]);
   const day = Number(match[3]);
-  return formatUppercaseGregorianDate(new Date(year, month - 1, day, 12, 0, 0).getTime());
+  const ts = new Date(year, month - 1, day, 12, 0, 0).getTime();
+  return formatDateOnlyByCalendar(ts, getOppositeCalendarFormat(displayFormat));
 }
 
 export function formatPageNumber(page: number): string {

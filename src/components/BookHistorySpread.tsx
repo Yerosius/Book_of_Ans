@@ -36,13 +36,13 @@ import {
 } from '../utils/capturePageCanvas';
 import {
   canResolveRecord,
-  formatChineseDate,
-  formatNoteTimestamp,
+  formatDateByCalendar,
+  formatDateTooltipByCalendar,
   formatRecordPageLabel,
-  formatUppercaseGregorianDateTime,
   getGanzhiDateInfo,
   getQuestionThreadKey,
   toChineseUppercaseNumber,
+  type CalendarDateFormat,
 } from '../utils/oracle';
 import {
   countActiveHistoryStatusFilters,
@@ -52,15 +52,16 @@ import {
   isDefaultHistoryDateRange,
   isDefaultHistoryStatusFilter,
   loadHistoryViewPrefs,
-  loadSearchHistoryFromStorage,
-  pushSearchHistoryTerm,
-  removeSearchHistoryTerm,
+  loadSearchHistoryEntriesFromStorage,
+  pushSearchHistoryEntry,
+  removeSearchHistoryEntry,
   saveHistoryViewPrefs,
-  saveSearchHistoryToStorage,
-  searchHistoryTermsEqual,
+  saveSearchHistoryEntriesToStorage,
+  searchHistoryEntriesEqual,
   type HistoryDatePreset,
   type HistoryDateRange,
   type HistoryViewPrefs,
+  type SearchHistoryEntry,
 } from '../utils/historySearch';
 import { resolvePlateAsset } from '../utils/plates';
 import {
@@ -103,6 +104,7 @@ interface BookHistorySpreadProps {
   onLoadMoreRecords?: () => Promise<unknown>;
   onEnsureAllRecordsLoaded?: () => Promise<ReadingRecord[] | unknown>;
   isPortrait?: boolean;
+  calendarFormat?: CalendarDateFormat;
   reducedMotion?: boolean;
   onReopen: (record: ReadingRecord) => void;
   onToggleFavorite: (id: string) => void;
@@ -137,6 +139,7 @@ export function BookHistorySpread({
   onLoadMoreRecords,
   onEnsureAllRecordsLoaded,
   isPortrait = false,
+  calendarFormat = 'ganzhi',
   reducedMotion = false,
   onReopen,
   onToggleFavorite,
@@ -160,8 +163,8 @@ export function BookHistorySpread({
     loadHistoryViewPrefs(getLocalStorageSafe()),
   );
   const [dateRange, setDateRange] = useState<HistoryDateRange>(DEFAULT_HISTORY_DATE_RANGE);
-  const [searchHistory, setSearchHistory] = useState<string[]>(() =>
-    loadSearchHistoryFromStorage(getLocalStorageSafe()),
+  const [searchHistory, setSearchHistory] = useState<SearchHistoryEntry[]>(() =>
+    loadSearchHistoryEntriesFromStorage(getLocalStorageSafe()),
   );
   const [searchHistoryOpen, setSearchHistoryOpen] = useState(false);
   const [timelineAnchorId, setTimelineAnchorId] = useState<string | null>(null);
@@ -255,7 +258,7 @@ export function BookHistorySpread({
   }, [viewPrefs]);
 
   useEffect(() => {
-    saveSearchHistoryToStorage(getLocalStorageSafe(), searchHistory);
+    saveSearchHistoryEntriesToStorage(getLocalStorageSafe(), searchHistory);
   }, [searchHistory]);
 
   useEffect(() => {
@@ -820,8 +823,8 @@ export function BookHistorySpread({
     const trimmed = raw.trim();
     if (!trimmed) return;
     setSearchHistory((prev) => {
-      const next = pushSearchHistoryTerm(prev, trimmed);
-      return searchHistoryTermsEqual(prev, next) ? prev : next;
+      const next = pushSearchHistoryEntry(prev, trimmed, Date.now());
+      return searchHistoryEntriesEqual(prev, next) ? prev : next;
     });
   }, []);
 
@@ -1500,7 +1503,7 @@ export function BookHistorySpread({
   };
 
   const handleRemoveSearchHistoryTerm = (term: string) => {
-    setSearchHistory((prev) => removeSearchHistoryTerm(prev, term));
+    setSearchHistory((prev) => removeSearchHistoryEntry(prev, term));
   };
 
   const handleClearSearchHistory = () => {
@@ -1659,10 +1662,14 @@ export function BookHistorySpread({
         >
           <Check className="h-3 w-3 shrink-0 stroke-[2.5]" aria-hidden="true" />
           <span
-            data-tooltip={record.resolvedAt ? formatUppercaseGregorianDateTime(record.resolvedAt) : undefined}
+            data-tooltip={
+              record.resolvedAt
+                ? formatDateTooltipByCalendar(record.resolvedAt, calendarFormat)
+                : undefined
+            }
           >
             {record.resolvedAt
-              ? `已解决 · ${formatChineseDate(record.resolvedAt)}`
+              ? `已解决 · ${formatDateByCalendar(record.resolvedAt, calendarFormat)}`
               : '已解决'}
           </span>
         </p>
@@ -1723,10 +1730,10 @@ export function BookHistorySpread({
           </span>
           {record.noteUpdatedAt ? (
             <span
-              data-tooltip={formatUppercaseGregorianDateTime(record.noteUpdatedAt)}
+              data-tooltip={formatDateTooltipByCalendar(record.noteUpdatedAt, calendarFormat)}
               className="text-[10px] tracking-[0.06em] opacity-70"
             >
-              {formatNoteTimestamp(record.noteUpdatedAt, record.createdAt)} 记
+              {formatDateByCalendar(record.noteUpdatedAt, calendarFormat)} 记
             </span>
           ) : null}
         </button>
@@ -1989,6 +1996,7 @@ export function BookHistorySpread({
                         testId="history-date-from"
                         ariaLabel="起始日期"
                         placeholder="起始日期"
+                        calendarFormat={calendarFormat}
                         align="left"
                         value={dateRange.preset === 'custom' ? dateRange.from ?? '' : ''}
                         onChange={(val) => updateCustomDateBound('from', val)}
@@ -1998,6 +2006,7 @@ export function BookHistorySpread({
                         testId="history-date-to"
                         ariaLabel="结束日期"
                         placeholder="结束日期"
+                        calendarFormat={calendarFormat}
                         align="right"
                         value={dateRange.preset === 'custom' ? dateRange.to ?? '' : ''}
                         onChange={(val) => updateCustomDateBound('to', val)}
@@ -2024,26 +2033,31 @@ export function BookHistorySpread({
                         </button>
                       </div>
                       <div className="flex max-h-[84px] flex-wrap gap-1 overflow-y-auto">
-                        {searchHistory.map((term) => (
+                        {searchHistory.map((entry) => (
                           <span
-                            key={term}
+                            key={entry.term}
+                            data-tooltip={
+                              entry.searchedAt > 0
+                                ? `搜索于 ${formatDateByCalendar(entry.searchedAt, calendarFormat)}`
+                                : undefined
+                            }
                             className="inline-flex max-w-full items-center gap-0.5 rounded-full border border-[#8d6833]/24 bg-[#fbf7ee]/70 pr-0.5 dark:border-[#d7b982]/22 dark:bg-white/[0.05]"
                           >
                             <button
                               type="button"
                               data-testid="history-search-recent-item"
                               onMouseDown={(e) => e.preventDefault()}
-                              onClick={() => applySearchHistoryTerm(term)}
+                              onClick={() => applySearchHistoryTerm(entry.term)}
                               className="max-w-[140px] cursor-pointer truncate py-0.5 pl-2 text-[11px] text-[#4a4138] hover:text-[#231d17] dark:text-[#d6d0c4] dark:hover:text-[#f2ede2]"
                             >
-                              {term}
+                              {entry.term}
                             </button>
                             <button
                               type="button"
                               data-testid="history-search-recent-remove"
-                              aria-label={`删除最近搜索 ${term}`}
+                              aria-label={`删除最近搜索 ${entry.term}`}
                               onMouseDown={(e) => e.preventDefault()}
-                              onClick={() => handleRemoveSearchHistoryTerm(term)}
+                              onClick={() => handleRemoveSearchHistoryTerm(entry.term)}
                               className="inline-flex h-4 w-4 cursor-pointer items-center justify-center rounded-full text-[#857463] transition-colors hover:bg-[#8d6833]/14 hover:text-[#231d17] dark:text-[#8d98ac] dark:hover:text-[#f2ede2]"
                             >
                               <X className="h-2.5 w-2.5" aria-hidden="true" />
@@ -2179,12 +2193,12 @@ export function BookHistorySpread({
                   <span
                     data-tooltip={
                       timelineResolvedAt
-                        ? formatUppercaseGregorianDateTime(timelineResolvedAt)
+                        ? formatDateTooltipByCalendar(timelineResolvedAt, calendarFormat)
                         : undefined
                     }
                   >
                     {timelineResolvedAt
-                      ? `已于 ${formatChineseDate(timelineResolvedAt)} 解决`
+                      ? `已于 ${formatDateByCalendar(timelineResolvedAt, calendarFormat)} 解决`
                       : '已解决'}
                   </span>
                 </p>
@@ -2441,10 +2455,10 @@ export function BookHistorySpread({
                               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                                 <div className="flex items-center justify-between gap-2 text-[10.5px] text-[#6d6051] dark:text-[#98a2b4]">
                                   <span
-                                    data-tooltip={formatUppercaseGregorianDateTime(rec.createdAt)}
+                                    data-tooltip={formatDateTooltipByCalendar(rec.createdAt, calendarFormat)}
                                     className="truncate tabular-nums"
                                   >
-                                    第{toChineseUppercaseNumber(ordinal)}问 · {formatChineseDate(rec.createdAt)}
+                                    第{toChineseUppercaseNumber(ordinal)}问 · {formatDateByCalendar(rec.createdAt, calendarFormat)}
                                   </span>
                                   {rec.isFavorite ? (
                                     <Bookmark
@@ -2680,10 +2694,10 @@ export function BookHistorySpread({
                                                 {child.answer}
                                               </p>
                                               <p
-                                                data-tooltip={formatUppercaseGregorianDateTime(child.createdAt)}
+                                                data-tooltip={formatDateTooltipByCalendar(child.createdAt, calendarFormat)}
                                                 className="truncate text-[10px] tabular-nums text-[#67736a] dark:text-[#8ea096]"
                                               >
-                                                {formatChineseDate(child.createdAt)}
+                                                {formatDateByCalendar(child.createdAt, calendarFormat)}
                                               </p>
                                             </div>
                                             <div className="flex shrink-0 items-center gap-1.5 text-[10.5px] tabular-nums text-[#735222]/90 dark:text-[#d7b982]/90">
@@ -3078,11 +3092,13 @@ export function BookHistorySpread({
         <div className="book-bar-top relative z-10 flex shrink-0 items-center justify-between gap-2 border-b border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
           <span
             data-tooltip={
-              activeRecord ? formatUppercaseGregorianDateTime(activeRecord.createdAt) : undefined
+              activeRecord
+                ? formatDateTooltipByCalendar(activeRecord.createdAt, calendarFormat)
+                : undefined
             }
             className="truncate text-[11px] tabular-nums tracking-[0.04em] [@media(max-height:540px)]:text-[10px]"
           >
-            {activeRecord ? formatChineseDate(activeRecord.createdAt) : '页签回看'}
+            {activeRecord ? formatDateByCalendar(activeRecord.createdAt, calendarFormat) : '页签回看'}
           </span>
           {activeRecord ? (
             <span className="shrink-0 tabular-nums text-[#8d6833] dark:text-[#d7b982]">

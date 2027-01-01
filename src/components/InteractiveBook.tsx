@@ -17,6 +17,7 @@ import type {
   LightThemeId,
   ReadingRecord,
   ReducedMotionPreference,
+  ScriptPreference,
   SpreadKind,
   ThemePreference,
 } from '../types/oracle';
@@ -31,14 +32,14 @@ import {
 } from '../utils/bookPhysics';
 import {
   canResolveRecord,
-  formatChineseDate,
-  formatNoteTimestamp,
+  formatDateByCalendar,
+  formatDateTooltipByCalendar,
   formatPageNumber,
   formatRecordPageLabel,
-  formatUppercaseGregorianDateTime,
   getGanzhiDateInfo,
   SHARED_PLACEHOLDER_QUESTION,
   toChineseUppercaseNumber,
+  type CalendarDateFormat,
 } from '../utils/oracle';
 import type { BackupScope } from '../utils/backup';
 import {
@@ -107,6 +108,8 @@ interface InteractiveBookProps {
   activeThemeId: BookThemeId;
   reducedMotion: boolean;
   reducedMotionPreference: ReducedMotionPreference;
+  calendarFormat?: CalendarDateFormat;
+  scriptPreference?: ScriptPreference;
   patinaLevel?: number;
   afterglow?: boolean;
   onChangeQuestion: (value: string) => void;
@@ -146,6 +149,9 @@ interface InteractiveBookProps {
   onChangeTheme: (pref: ThemePreference) => void;
   onSelectThemePalette: (themeId: BookThemeId) => void;
   onToggleReducedMotion: () => void;
+  onChangeReducedMotionPreference?: (pref: ReducedMotionPreference) => void;
+  onChangeCalendarFormat?: (format: CalendarDateFormat) => void;
+  onChangeScriptPreference?: (pref: ScriptPreference) => void;
   onExportBackup?: (
     scope: BackupScope,
   ) => Promise<{ ok: boolean; message: string }> | { ok: boolean; message: string };
@@ -197,6 +203,7 @@ interface CoverFaceContentProps {
   onSubmitFlip: (e?: FormEvent) => void;
   onRandomFlip: () => void;
   disabled: boolean;
+  calendarFormat?: CalendarDateFormat;
   reducedMotion?: boolean;
 }
 
@@ -212,6 +219,7 @@ function CoverFaceContent({
   onSubmitFlip,
   onRandomFlip,
   disabled,
+  calendarFormat = 'ganzhi',
   reducedMotion = false,
 }: CoverFaceContentProps) {
   const hasQuestion = question.trim().length > 0;
@@ -499,10 +507,10 @@ function CoverFaceContent({
           />
           <p
             data-testid="cover-ganzhi"
-            data-tooltip={formatUppercaseGregorianDateTime(nowMs)}
+            data-tooltip={formatDateTooltipByCalendar(nowMs, calendarFormat)}
             className="cursor-default whitespace-nowrap text-[10.5px] tracking-[0.12em] text-[#d5deef]/84 drop-shadow-[0_1px_6px_rgba(0,0,0,0.85)] sm:text-[11px] sm:tracking-[0.18em] [@media(max-height:540px)]:text-[9.5px]"
           >
-            {coverGanzhi.yearStr} {coverGanzhi.monthStr} {coverGanzhi.dayStr} {coverGanzhi.hourStr}
+            {formatDateByCalendar(nowMs, calendarFormat)}
           </p>
         </footer>
       </div>
@@ -568,8 +576,13 @@ export function InteractiveBook({
   activeThemeId,
   reducedMotion,
   reducedMotionPreference,
+  calendarFormat = 'ganzhi',
+  scriptPreference = 'auto',
   onSelectThemePalette,
   onToggleReducedMotion,
+  onChangeReducedMotionPreference,
+  onChangeCalendarFormat,
+  onChangeScriptPreference,
   onExportBackup,
   onImportBackup,
   onForceClearCache,
@@ -1135,6 +1148,7 @@ export function InteractiveBook({
           onLoadMoreRecords={onLoadMoreHistory}
           onEnsureAllRecordsLoaded={onEnsureAllHistoryLoaded}
           isPortrait={isPortraitPhone}
+          calendarFormat={calendarFormat}
           reducedMotion={reducedMotion}
           onReopen={onReopenRecord}
           onToggleFavorite={onToggleFavorite}
@@ -1164,11 +1178,16 @@ export function InteractiveBook({
           activeThemeId={activeThemeId}
           reducedMotion={reducedMotion}
           reducedMotionPreference={reducedMotionPreference}
+          calendarFormat={calendarFormat}
+          scriptPreference={scriptPreference}
           onToggleSound={onToggleSound}
           onToggleMusic={onToggleMusic}
           onChangeTheme={onChangeTheme}
           onSelectThemePalette={onSelectThemePalette}
           onToggleReducedMotion={onToggleReducedMotion}
+          onChangeReducedMotionPreference={onChangeReducedMotionPreference}
+          onChangeCalendarFormat={onChangeCalendarFormat}
+          onChangeScriptPreference={onChangeScriptPreference}
           recordCount={totalHistoryCount ?? history.length}
           bookmarkCount={history.filter((r) => r.isFavorite).length}
           hasMoreRecords={hasMoreHistory}
@@ -1306,10 +1325,10 @@ export function InteractiveBook({
             <span className="shrink-0 tracking-wider opacity-80">答案之書</span>
             {currentRecord && !isTurningAnswer ? (
               <span
-                data-tooltip={formatUppercaseGregorianDateTime(currentRecord.createdAt)}
+                data-tooltip={formatDateTooltipByCalendar(currentRecord.createdAt, calendarFormat)}
                 className="truncate text-[11px] tabular-nums tracking-[0.04em] opacity-85 [@media(max-height:540px)]:text-[10px]"
               >
-                {formatChineseDate(currentRecord.createdAt)}
+                {formatDateByCalendar(currentRecord.createdAt, calendarFormat)}
               </span>
             ) : null}
           </div>
@@ -1442,12 +1461,12 @@ export function InteractiveBook({
                       <span
                         data-tooltip={
                           currentRecord.resolvedAt
-                            ? formatUppercaseGregorianDateTime(currentRecord.resolvedAt)
+                            ? formatDateTooltipByCalendar(currentRecord.resolvedAt, calendarFormat)
                             : undefined
                         }
                       >
                         {currentRecord.resolvedAt
-                          ? `已解决 · ${formatChineseDate(currentRecord.resolvedAt)}`
+                          ? `已解决 · ${formatDateByCalendar(currentRecord.resolvedAt, calendarFormat)}`
                           : '已解决'}
                       </span>
                     </p>
@@ -1508,10 +1527,10 @@ export function InteractiveBook({
                       {currentRecord.noteUpdatedAt ? (
                         <span
                           data-testid="note-timestamp"
-                          data-tooltip={formatUppercaseGregorianDateTime(currentRecord.noteUpdatedAt)}
+                          data-tooltip={formatDateTooltipByCalendar(currentRecord.noteUpdatedAt, calendarFormat)}
                           className="text-[10px] tracking-[0.06em] opacity-70"
                         >
-                          {formatNoteTimestamp(currentRecord.noteUpdatedAt, currentRecord.createdAt)} 记
+                          {formatDateByCalendar(currentRecord.noteUpdatedAt, calendarFormat)} 记
                         </span>
                       ) : null}
                     </button>
@@ -1945,6 +1964,7 @@ export function InteractiveBook({
               onSubmitFlip={onSubmitFlip}
               onRandomFlip={onRandomFlip}
               disabled={phase === 'opening' || phase === 'closing'}
+              calendarFormat={calendarFormat}
               reducedMotion={reducedMotion}
             />
           </div>

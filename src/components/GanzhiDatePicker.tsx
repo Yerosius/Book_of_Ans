@@ -1,14 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar, ChevronDown, X } from 'lucide-react';
 import {
+  formatDateOnlyByCalendar,
   formatGanzhiDayLabel,
   formatGanzhiMonthLabel,
   formatGanzhiYearLabel,
   formatIsoDateTooltip,
   getDaysInMonth,
-  getGanzhiDateInfo,
-  toChineseUppercaseDigits,
-  toChineseUppercaseNumber,
+  type CalendarDateFormat,
 } from '../utils/oracle';
 
 interface GanzhiDatePickerProps {
@@ -16,6 +15,7 @@ interface GanzhiDatePickerProps {
   onChange: (nextIsoDate: string) => void;
   placeholder: string;
   ariaLabel: string;
+  calendarFormat?: CalendarDateFormat;
   testId?: string;
   align?: 'left' | 'right';
 }
@@ -49,6 +49,7 @@ export function GanzhiDatePicker({
   onChange,
   placeholder,
   ariaLabel,
+  calendarFormat = 'ganzhi',
   testId,
   align = 'left',
 }: GanzhiDatePickerProps) {
@@ -114,17 +115,17 @@ export function GanzhiDatePicker({
     const maxYear = Math.max(currentYear + 1, draftYear + 1);
     const list: Array<{ value: number; label: string }> = [];
     for (let y = maxYear; y >= minYear; y -= 1) {
-      list.push({ value: y, label: formatGanzhiYearLabel(y) });
+      list.push({ value: y, label: formatGanzhiYearLabel(y, draftMonth, draftDay) });
     }
     return list;
-  }, [draftYear, today.year]);
+  }, [draftDay, draftMonth, draftYear, today.year]);
 
   const monthOptions = useMemo(() => {
     return Array.from({ length: 12 }, (_, idx) => {
       const m = idx + 1;
-      return { value: m, label: formatGanzhiMonthLabel(draftYear, m) };
+      return { value: m, label: formatGanzhiMonthLabel(draftYear, m, draftDay) };
     });
-  }, [draftYear]);
+  }, [draftDay, draftYear]);
 
   const dayOptions = useMemo(() => {
     const count = getDaysInMonth(draftYear, draftMonth);
@@ -145,14 +146,13 @@ export function GanzhiDatePicker({
   const triggerText = useMemo(() => {
     if (!parsed) return placeholder;
     const midday = new Date(parsed.year, parsed.month - 1, parsed.day, 12, 0, 0).getTime();
-    const { yearStr } = getGanzhiDateInfo(midday);
-    return `${yearStr} ${toChineseUppercaseNumber(parsed.month)}月${toChineseUppercaseNumber(parsed.day)}日`;
-  }, [parsed, placeholder]);
+    return formatDateOnlyByCalendar(midday, calendarFormat);
+  }, [calendarFormat, parsed, placeholder]);
 
   const triggerTooltip = useMemo(() => {
     if (!parsed) return ariaLabel;
-    return formatIsoDateTooltip(value);
-  }, [ariaLabel, parsed, value]);
+    return formatIsoDateTooltip(value, calendarFormat);
+  }, [ariaLabel, calendarFormat, parsed, value]);
 
   const partLabelClass =
     'flex w-full cursor-pointer items-center justify-between gap-1.5 rounded-lg border border-[#231d17]/16 bg-[#fbf8f1] px-2 py-1 text-left text-[11px] text-[#231d17] transition-colors hover:border-[#8d6833]/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:border-[#d7b982]/22 dark:bg-[#10151f] dark:text-[#f2ede2] dark:hover:border-[#d7b982]/55 dark:focus-visible:ring-[#d7b982]';
@@ -231,7 +231,7 @@ export function GanzhiDatePicker({
               onClick={() => setOpenPart((p) => (p === 'year' ? null : 'year'))}
               className={partLabelClass}
             >
-              <span className="truncate">{formatGanzhiYearLabel(draftYear)}</span>
+              <span className="truncate">{formatGanzhiYearLabel(draftYear, draftMonth, draftDay)}</span>
               <ChevronDown
                 className={`h-3 w-3 shrink-0 opacity-65 transition-transform ${openPart === 'year' ? 'rotate-180' : ''}`}
                 aria-hidden="true"
@@ -279,7 +279,7 @@ export function GanzhiDatePicker({
               onClick={() => setOpenPart((p) => (p === 'month' ? null : 'month'))}
               className={partLabelClass}
             >
-              <span className="truncate">{formatGanzhiMonthLabel(draftYear, draftMonth)}</span>
+              <span className="truncate">{formatGanzhiMonthLabel(draftYear, draftMonth, draftDay)}</span>
               <ChevronDown
                 className={`h-3 w-3 shrink-0 opacity-65 transition-transform ${openPart === 'month' ? 'rotate-180' : ''}`}
                 aria-hidden="true"
@@ -372,7 +372,7 @@ export function GanzhiDatePicker({
               }}
               className="cursor-pointer rounded-md px-2 py-0.5 text-[10.5px] text-[#785624] transition-colors hover:bg-[#8d6833]/12 dark:text-[#d7b982] dark:hover:bg-[#d7b982]/14"
             >
-              今日（{toChineseUppercaseDigits(today.year)}）
+              今日
             </button>
             <button
               type="button"

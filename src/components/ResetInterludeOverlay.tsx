@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import type { CapturedPageSnapshot } from '../utils/capturePageCanvas';
 import {
   formatDateByCalendar,
-  formatUppercaseGregorianDateTime,
+  formatDateTooltipByCalendar,
+  type CalendarDateFormat,
 } from '../utils/oracle';
 import { formatCycleLabel } from '../utils/storageReset';
 import { BurningPageOverlay } from './BurningPageOverlay';
@@ -20,6 +21,7 @@ interface ResetInterludeOverlayProps {
   cycleNumber: number;
   endingCycleStartedAt: number;
   nextCycleStartedAt: number;
+  calendarFormat?: CalendarDateFormat;
   reducedMotion: boolean;
   updateStatusText: string | null;
   onBurnComplete: () => void;
@@ -42,6 +44,7 @@ export function ResetInterludeOverlay({
   cycleNumber,
   endingCycleStartedAt,
   nextCycleStartedAt,
+  calendarFormat = 'ganzhi',
   reducedMotion,
   updateStatusText,
   onBurnComplete,
@@ -94,9 +97,9 @@ export function ResetInterludeOverlay({
   const stageTimestamp = isEndingStage ? endingCycleStartedAt : nextCycleStartedAt;
   const stageTitle = isEndingStage ? '本回终' : formatCycleLabel(cycleNumber);
   const stageSubtitle = isEndingStage
-    ? `始于 ${formatDateByCalendar(stageTimestamp, 'ganzhi')}`
-    : formatDateByCalendar(stageTimestamp, 'ganzhi');
-  const stageTooltip = formatUppercaseGregorianDateTime(stageTimestamp);
+    ? `始于 ${formatDateByCalendar(stageTimestamp, calendarFormat)}`
+    : formatDateByCalendar(stageTimestamp, calendarFormat);
+  const stageTooltip = formatDateTooltipByCalendar(stageTimestamp, calendarFormat);
 
   return (
     <div
