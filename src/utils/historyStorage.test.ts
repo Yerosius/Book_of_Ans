@@ -5,6 +5,9 @@ import type { ReadingRecord } from '../types/oracle';
 import {
   createHistoryStorageManager,
   computeRecordDiff,
+  mergeDescendingRecordLists,
+  recordsShallowEqual,
+  sanitizeRecordList,
   type HistoryBatchMutation,
   type HistoryDbDriver,
   type StorageLike,
@@ -14,6 +17,20 @@ import {
   HISTORY_STORAGE_KEY,
   USAGE_COUNT_STORAGE_KEY,
 } from './oracle';
+
+
+function makeRecord(
+  overrides: Partial<ReadingRecord> & { createdAt: number },
+  answerIndex = 0,
+): ReadingRecord {
+  const base = createReadingRecord(
+    ORACLE_ANSWERS[answerIndex % ORACLE_ANSWERS.length],
+    overrides.question ?? '这个问题怎么样',
+    false,
+    overrides.createdAt,
+  );
+  return { ...base, ...overrides } as ReadingRecord;
+}
 
 function createMemoryStorage(initial: Record<string, string> = {}): StorageLike & {
   dump: () => Record<string, string>;
@@ -341,4 +358,66 @@ test('syncRecords while partially hydrated never deletes unloaded IndexedDB reco
   assert.equal(full.hasMore, false);
   assert.equal(full.records.length, 7);
   assert.equal(full.records.find((r) => r.id === editedFirst.id)?.note, '新加批注');
+});
+
+test('sanitizeRecordList keeps order without sorting when input is already descending', () => {
+  const descending = [
+    makeRecord({ createdAt: 300, question: '三' }, 0),
+    makeRecord({ createdAt: 200, question: '二' }, 1),
+    makeRecord({ createdAt: 100, question: '一' }, 2),
+  ];
+  const result = sanitizeRecordList(descending, 50);
+  assert.deepEqual(result.map((r) => r.createdAt), [300, 200, 100]);
+  // Distinct objects, valid shapes only
+  assert.notEqual(result[0], descending[0]);
+});
+
+test('sanitizeRecordList sorts unsorted input, drops invalid shapes and caps at maxRecords', () => {
+  const valid = (createdAt: number, question: string, answerIndex: number) =>
+    makeRecord({ createdAt, question }, answerIndex);
+  const missingId = { ...valid(50, '缺 id', 0) } as Partial<ReadingRecord>;
+  delete (missingId as { id?: string }).id;
+
+  const mixed = [
+    valid(100, '旧', 1),
+    valid(400, '新', 2),
+    valid(250, '中', 3),
+    'junk' as unknown as ReadingRecord,
+    null as unknown as ReadingRecord,
+    missingId as unknown as ReadingRecord,
+    valid(50, '最旧', 4),
+  ];
+  const result = sanitizeRecordList(mixed, 3);
+  assert.equal(result.length, 3);
+  assert.deepEqual(result.map((r) => r.createdAt), [400, 250, 100]);
+  assert.equal(result.some((r) => r.question === '最旧'), false);
+
+  assert.deepEqual(sanitizeRecordList([], 10), []);
+  assert.deepEqual(sanitizeRecordList(mixed, 0), []);
+});
+
+test('mergeDescendingRecordLists linearly merges two descending lists with primary-first ties', () => {
+  const primary = [
+    makeRecord({ createdAt: 500, question: 'p1' }, 0),
+    makeRecord({ createdAt: 300, question: 'p2' }, 1),
+  ];
+  const secondary = [
+    makeRecord({ createdAt: 500, question: 's1' }, 2),
+    makeRecord({ createdAt: 400, question: 's2' }, 3),
+    makeRecord({ createdAt: 100, question: 's3' }, 4),
+  ];
+  const merged = mergeDescendingRecordLists(primary, secondary);
+  assert.deepEqual(merged.map((r) => r.question), ['p1', 's1', 's2', 'p2', 's3']);
+
+  assert.deepEqual(mergeDescendingRecordLists([], secondary).map((r) => r.id), secondary.map((r) => r.id));
+  assert.deepEqual(mergeDescendingRecordLists(primary, []).map((r) => r.id), primary.map((r) => r.id));
+  assert.deepEqual(mergeDescendingRecordLists([], []), []);
+});
+
+test('recordsShallowEqual treats differing original fields as unequal', () => {
+  const base = makeRecord({ createdAt: 1 }, 0);
+  const same = { ...base };
+  const diffOriginal = { ...base, original: 'different original' };
+  assert.equal(recordsShallowEqual(base, same), true);
+  assert.equal(recordsShallowEqual(base, diffOriginal), false);
 });

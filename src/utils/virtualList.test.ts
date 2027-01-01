@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  buildVirtualListMetrics,
   computeScrollTargetForIndex,
   computeVirtualListLayout,
+  sliceVirtualListLayout,
 } from './virtualList';
 
 test('computeVirtualListLayout slices visible window cleanly with overscan and spacer padding', () => {
@@ -118,4 +120,73 @@ test('computeScrollTargetForIndex brings above, below, and visible items into vi
     }),
     108,
   );
+});
+
+test('buildVirtualListMetrics + sliceVirtualListLayout equal computeVirtualListLayout output', () => {
+  const keys = Array.from({ length: 800 }, (_, i) => `row-${i}`);
+  const measured = new Map<string, number>();
+  for (let i = 0; i < keys.length; i += 7) {
+    measured.set(keys[i], 90); // simulate expanded accordion rows
+  }
+
+  for (const scrollTop of [0, 1300, 2800, 30000, 120000]) {
+    const metrics = buildVirtualListMetrics({
+      itemCount: keys.length,
+      getItemKey: (i) => keys[i],
+      measuredHeights: measured,
+      estimatedItemHeight: 50,
+      gap: 2,
+    });
+    const sliced = sliceVirtualListLayout(metrics, {
+      scrollTop,
+      viewportHeight: 300,
+      overscanPx: 320,
+    });
+    const reference = computeVirtualListLayout({
+      itemCount: keys.length,
+      getItemKey: (i) => keys[i],
+      measuredHeights: measured,
+      estimatedItemHeight: 50,
+      gap: 2,
+      scrollTop,
+      viewportHeight: 300,
+      overscanPx: 320,
+    });
+    assert.deepEqual(sliced, reference);
+    // Metrics table itself is scroll-independent and cacheable
+    assert.equal(metrics.itemCount, keys.length);
+    assert.equal(metrics.heights.length, keys.length);
+    assert.equal(metrics.offsets.length, keys.length);
+  }
+});
+
+test('sliceVirtualListLayout clamps to bounds and returns empty layout for zero items', () => {
+  const metrics = buildVirtualListMetrics({
+    itemCount: 5,
+    getItemKey: (i) => `k${i}`,
+    measuredHeights: new Map(),
+    estimatedItemHeight: 40,
+    gap: 4,
+  });
+  // Total = 5*40 + 4*4 = 216
+  assert.equal(metrics.totalHeight, 216);
+
+  const clamped = sliceVirtualListLayout(metrics, { scrollTop: 999999, viewportHeight: 200 });
+  assert.equal(clamped.startIndex, 4);
+  assert.equal(clamped.endIndex, 4);
+  assert.ok(clamped.paddingTop > 0);
+  assert.equal(clamped.paddingBottom, 0);
+
+  const above = sliceVirtualListLayout(metrics, { scrollTop: -500, viewportHeight: 200 });
+  assert.equal(above.startIndex, 0);
+
+  const emptyMetrics = buildVirtualListMetrics({
+    itemCount: 0,
+    getItemKey: () => 'k',
+    measuredHeights: new Map(),
+    estimatedItemHeight: 40,
+  });
+  const emptyLayout = sliceVirtualListLayout(emptyMetrics, { scrollTop: 0, viewportHeight: 100 });
+  assert.equal(emptyLayout.endIndex, -1);
+  assert.equal(emptyLayout.totalHeight, 0);
 });

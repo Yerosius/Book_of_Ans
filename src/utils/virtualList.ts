@@ -19,34 +19,40 @@ export interface ComputeVirtualLayoutInput {
   overscanPx?: number;
 }
 
+export interface VirtualListMetrics {
+  itemCount: number;
+  offsets: number[];
+  heights: number[];
+  totalHeight: number;
+}
+
+export interface BuildVirtualListMetricsInput {
+  itemCount: number;
+  getItemKey: (index: number) => string;
+  measuredHeights: ReadonlyMap<string, number>;
+  estimatedItemHeight: number;
+  gap?: number;
+}
+
+export interface SliceVirtualListLayoutInput {
+  scrollTop: number;
+  viewportHeight: number;
+  overscanPx?: number;
+}
+
 /**
- * Computes visible slice indices and spacer padding for a variable-height
- * virtualized list using cached ResizeObserver item heights with safe fallbacks.
+ * Builds the cumulative offsets/heights table for a variable-height virtual list.
+ * This is O(n) and only depends on item count + measured heights, so callers can
+ * memoize it and reuse it across scroll frames instead of rebuilding it on every
+ * scroll event.
  */
-export function computeVirtualListLayout(
-  input: ComputeVirtualLayoutInput,
-): VirtualListLayout {
-  const {
-    itemCount,
-    getItemKey,
-    measuredHeights,
-    estimatedItemHeight,
-    gap = 0,
-    scrollTop,
-    viewportHeight,
-    overscanPx = 280,
-  } = input;
+export function buildVirtualListMetrics(
+  input: BuildVirtualListMetricsInput,
+): VirtualListMetrics {
+  const { itemCount, getItemKey, measuredHeights, estimatedItemHeight, gap = 0 } = input;
 
   if (itemCount <= 0) {
-    return {
-      startIndex: 0,
-      endIndex: -1,
-      totalHeight: 0,
-      paddingTop: 0,
-      paddingBottom: 0,
-      offsets: [],
-      heights: [],
-    };
+    return { itemCount: 0, offsets: [], heights: [], totalHeight: 0 };
   }
 
   const safeEstimate = Math.max(16, estimatedItemHeight);
@@ -66,10 +72,36 @@ export function computeVirtualListLayout(
     cursor += h + (i < itemCount - 1 ? safeGap : 0);
   }
 
-  const totalHeight = cursor;
-  const safeViewport = Math.max(1, viewportHeight);
-  const minVisibleY = Math.max(0, scrollTop - overscanPx);
-  const maxVisibleY = Math.min(totalHeight, scrollTop + safeViewport + overscanPx);
+  return { itemCount, offsets, heights, totalHeight: cursor };
+}
+
+/**
+ * Slices the visible window for a given scroll position using the prebuilt
+ * metrics table. Complexity is O(log n) per scroll frame and allocations are
+ * limited to the small returned layout object.
+ */
+export function sliceVirtualListLayout(
+  metrics: VirtualListMetrics,
+  input: SliceVirtualListLayoutInput,
+): VirtualListLayout {
+  const { offsets, heights, totalHeight, itemCount } = metrics;
+  const safeViewport = Math.max(1, input.viewportHeight);
+  const overscanPx = input.overscanPx ?? 280;
+
+  if (itemCount <= 0) {
+    return {
+      startIndex: 0,
+      endIndex: -1,
+      totalHeight: 0,
+      paddingTop: 0,
+      paddingBottom: 0,
+      offsets: [],
+      heights: [],
+    };
+  }
+
+  const minVisibleY = Math.max(0, input.scrollTop - overscanPx);
+  const maxVisibleY = Math.min(totalHeight, input.scrollTop + safeViewport + overscanPx);
 
   // Binary search for first item whose bottom exceeds minVisibleY
   let lo = 0;
@@ -84,6 +116,12 @@ export function computeVirtualListLayout(
     } else {
       lo = mid + 1;
     }
+  }
+  // Every item ends before minVisibleY (scrollTop overshot the content, e.g.
+  // after filtering shrank the list) — clamp to the last item so the viewport
+  // stays visually anchored at the list tail instead of rendering everything.
+  if (lo >= itemCount) {
+    startIndex = itemCount - 1;
   }
 
   // Binary search for last item whose top is <= maxVisibleY
@@ -113,6 +151,17 @@ export function computeVirtualListLayout(
     offsets,
     heights,
   };
+}
+
+/**
+ * Computes visible slice indices and spacer padding for a variable-height
+ * virtualized list using cached ResizeObserver item heights with safe fallbacks.
+ */
+export function computeVirtualListLayout(
+  input: ComputeVirtualLayoutInput,
+): VirtualListLayout {
+  const metrics = buildVirtualListMetrics(input);
+  return sliceVirtualListLayout(metrics, input);
 }
 
 /**

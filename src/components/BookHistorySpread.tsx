@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useDeferredValue,
   useEffect,
   useId,
   useLayoutEffect,
@@ -9,6 +10,8 @@ import {
   type UIEvent,
 } from 'react';
 import {
+  ArrowDownWideNarrow,
+  ArrowUpNarrowWide,
   Bookmark,
   BookOpen,
   Check,
@@ -16,10 +19,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  History,
   ListChecks,
   PenLine,
   Search,
   Share2,
+  SlidersHorizontal,
   Trash2,
   X,
 } from 'lucide-react';
@@ -31,7 +36,6 @@ import {
 } from '../utils/capturePageCanvas';
 import {
   canResolveRecord,
-  filterHistoryRecords,
   formatChineseDate,
   formatNoteTimestamp,
   formatRecordPageLabel,
@@ -39,15 +43,38 @@ import {
   getQuestionThreadKey,
   toChineseUppercaseNumber,
 } from '../utils/oracle';
+import {
+  countActiveHistoryStatusFilters,
+  filterAndSortHistoryRecords,
+  isDefaultHistoryStatusFilter,
+  loadHistoryViewPrefs,
+  loadSearchHistoryFromStorage,
+  pushSearchHistoryTerm,
+  removeSearchHistoryTerm,
+  saveHistoryViewPrefs,
+  saveSearchHistoryToStorage,
+  searchHistoryTermsEqual,
+  type HistoryViewPrefs,
+} from '../utils/historySearch';
 import { resolvePlateAsset } from '../utils/plates';
 import {
+  buildVirtualListMetrics,
   computeScrollTargetForIndex,
-  computeVirtualListLayout,
+  sliceVirtualListLayout,
 } from '../utils/virtualList';
 import { BurningPageOverlay } from './BurningPageOverlay';
 import { CelestialAstrolabe } from './CelestialAstrolabe';
 
 const EMPTY_PLATE_SRC = './src/assets/images/oracle_plate_sun_1798557575233.avif';
+
+function getLocalStorageSafe(): Storage | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
 
 interface ActiveBurnState {
   key: number;
@@ -120,8 +147,16 @@ export function BookHistorySpread({
 }: BookHistorySpreadProps) {
   const searchInputId = useId();
   const [query, setQuery] = useState('');
+  const deferredQuery = useDeferredValue(query);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const [historyTab, setHistoryTab] = useState<'all' | 'favorites' | 'resolved'>('all');
+  const [viewPrefs, setViewPrefs] = useState<HistoryViewPrefs>(() =>
+    loadHistoryViewPrefs(getLocalStorageSafe()),
+  );
+  const [searchHistory, setSearchHistory] = useState<string[]>(() =>
+    loadSearchHistoryFromStorage(getLocalStorageSafe()),
+  );
+  const [searchHistoryOpen, setSearchHistoryOpen] = useState(false);
+  const [filterPopoverOpen, setFilterPopoverOpen] = useState(false);
   const [timelineAnchorId, setTimelineAnchorId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(records[0]?.id ?? null);
   const [expandedResolvedKeys, setExpandedResolvedKeys] = useState<Set<string>>(() => new Set());
@@ -149,6 +184,7 @@ export function BookHistorySpread({
   const clearPopoverWrapRef = useRef<HTMLDivElement>(null);
   const multiDeletePopoverWrapRef = useRef<HTMLDivElement>(null);
   const deletePopoverWrapRef = useRef<HTMLDivElement>(null);
+  const filterPopoverWrapRef = useRef<HTMLDivElement>(null);
   const copyFlashTimerRef = useRef<number | null>(null);
   const wheelAccumRef = useRef<number>(0);
   const wheelResetTimerRef = useRef<number | null>(null);
@@ -182,14 +218,40 @@ export function BookHistorySpread({
     : '';
   const isTimelineMode = Boolean(timelineAnchorRecord && timelineThreadKey);
   const showSearchInput = isSearchOpen || query.length > 0;
-  const favoritesOnly = historyTab === 'favorites';
+  const showSearchHistoryPanel =
+    showSearchInput &&
+    isSearchOpen &&
+    query.trim().length === 0 &&
+    searchHistoryOpen &&
+    searchHistory.length > 0;
+  const favoritesOnly = viewPrefs.favorite === 'only';
+  const resolvedOnly = viewPrefs.resolved === 'only';
+  const sortOrder = viewPrefs.sort;
+  const activeFilterCount = countActiveHistoryStatusFilters(viewPrefs);
+  const isDefaultStatusFilter = isDefaultHistoryStatusFilter(viewPrefs);
+  const historyTab: 'all' | 'favorites' | 'resolved' | 'custom' =
+    viewPrefs.favorite === 'only' && viewPrefs.resolved === 'any'
+      ? 'favorites'
+      : viewPrefs.resolved === 'only' && viewPrefs.favorite === 'any'
+        ? 'resolved'
+        : isDefaultStatusFilter
+          ? 'all'
+          : 'custom';
+
+  // Persist list view preferences and recent search terms
+  useEffect(() => {
+    saveHistoryViewPrefs(getLocalStorageSafe(), viewPrefs);
+  }, [viewPrefs]);
+
+  useEffect(() => {
+    saveSearchHistoryToStorage(getLocalStorageSafe(), searchHistory);
+  }, [searchHistory]);
 
   useEffect(() => {
     if (isSearchOpen) {
       searchInputRef.current?.focus();
     }
   }, [isSearchOpen]);
-  const resolvedOnly = historyTab === 'resolved';
 
   const displayTotalRecordCount = Math.max(
     records.length,
@@ -207,31 +269,41 @@ export function BookHistorySpread({
 
   const showFavoritesTab = favoriteCount > 0 || hasAnyFavoriteArchive;
   const showResolvedTab = resolvedCount > 0 || hasAnyResolvedArchive;
-  const showTabBar = showFavoritesTab || showResolvedTab;
 
-  // Hydrate remaining archive records whenever search, filtered tabs, or timeline view require 100% of history
+  const needsFullArchive =
+    showSearchInput || !isDefaultStatusFilter || isTimelineMode || sortOrder === 'oldest';
+
+  // Hydrate remaining archive records whenever search, filtered tabs, timeline or oldest sort require 100% of history
   useEffect(() => {
     if (!hasMoreRecords || !onEnsureAllRecordsLoaded) return;
-    if (showSearchInput || historyTab !== 'all' || isTimelineMode) {
+    if (needsFullArchive) {
       void onEnsureAllRecordsLoaded();
+    }
+  }, [hasMoreRecords, needsFullArchive, onEnsureAllRecordsLoaded]);
+
+  // Auto-fallback to "全部" once archive is fully loaded and the active preset tab becomes empty
+  useEffect(() => {
+    if (hasMoreRecords) return;
+    if (isDefaultStatusFilter) return;
+    if (favoritesOnly && viewPrefs.resolved === 'any' && favoriteCount === 0) {
+      setViewPrefs((prev) => ({ ...prev, favorite: 'any' }));
+    } else if (
+      resolvedOnly &&
+      viewPrefs.favorite === 'any' &&
+      resolvedCount === 0
+    ) {
+      setViewPrefs((prev) => ({ ...prev, resolved: 'any' }));
     }
   }, [
     hasMoreRecords,
-    historyTab,
-    isTimelineMode,
-    onEnsureAllRecordsLoaded,
-    showSearchInput,
+    isDefaultStatusFilter,
+    favoritesOnly,
+    resolvedOnly,
+    viewPrefs.favorite,
+    viewPrefs.resolved,
+    favoriteCount,
+    resolvedCount,
   ]);
-
-  // Auto-fallback to "全部" once archive is fully loaded and the active tab becomes empty
-  useEffect(() => {
-    if (hasMoreRecords) return;
-    if (historyTab === 'favorites' && favoriteCount === 0) {
-      setHistoryTab('all');
-    } else if (historyTab === 'resolved' && resolvedCount === 0) {
-      setHistoryTab('all');
-    }
-  }, [hasMoreRecords, historyTab, favoriteCount, resolvedCount]);
 
   const timelineThreadRecords = useMemo(() => {
     if (!isTimelineMode || !timelineThreadKey) return [];
@@ -250,16 +322,34 @@ export function BookHistorySpread({
 
   const visibleRecords = useMemo(() => {
     if (isTimelineMode && timelineThreadKey) {
-      return query.trim()
-        ? filterHistoryRecords(timelineThreadRecords, query, false, false)
+      return deferredQuery.trim()
+        ? filterAndSortHistoryRecords(timelineThreadRecords, {
+            query: deferredQuery,
+            sort: 'preserve',
+          })
         : timelineThreadRecords;
     }
-    return filterHistoryRecords(records, query, favoritesOnly, resolvedOnly);
-  }, [records, isTimelineMode, timelineThreadKey, timelineThreadRecords, query, favoritesOnly, resolvedOnly]);
+    return filterAndSortHistoryRecords(records, {
+      query: deferredQuery,
+      favorite: viewPrefs.favorite,
+      resolved: viewPrefs.resolved,
+      sort: viewPrefs.sort,
+    });
+  }, [
+    records,
+    isTimelineMode,
+    timelineThreadKey,
+    timelineThreadRecords,
+    deferredQuery,
+    viewPrefs.favorite,
+    viewPrefs.resolved,
+    viewPrefs.sort,
+  ]);
 
-  // Build display rows folding multi-echo resolved threads independently under their latest echo
+  // Build display rows folding multi-echo resolved threads independently under their leading echo
   const displayRows = useMemo(() => {
     if (isTimelineMode) return [];
+    const ascending = viewPrefs.sort === 'oldest';
     const resolvedGroups = new Map<string, ReadingRecord[]>();
     for (const rec of visibleRecords) {
       if (rec.resolved && !rec.isSilentQuestion) {
@@ -274,10 +364,12 @@ export function BookHistorySpread({
         }
       }
     }
-    // Sort each group newest-first so index 0 is always the latest echo (accordion header)
+    // Order each group along the active sort direction so index 0 is the row header echo
     resolvedGroups.forEach((group) => {
       if (group.length > 1) {
-        group.sort((a, b) => b.createdAt - a.createdAt);
+        group.sort((a, b) =>
+          ascending ? a.createdAt - b.createdAt : b.createdAt - a.createdAt,
+        );
       }
     });
 
@@ -307,13 +399,22 @@ export function BookHistorySpread({
       rows.push({ kind: 'single', record: rec });
     }
     return rows;
-  }, [visibleRecords, isTimelineMode]);
+  }, [visibleRecords, isTimelineMode, viewPrefs.sort]);
+
+  const visibleIndexById = useMemo(() => {
+    const map = new Map<string, number>();
+    visibleRecords.forEach((record, index) => {
+      map.set(record.id, index);
+    });
+    return map;
+  }, [visibleRecords]);
 
   const activeIndex = useMemo(() => {
     if (visibleRecords.length === 0) return -1;
-    const idx = visibleRecords.findIndex((r) => r.id === selectedId);
-    return idx >= 0 ? idx : 0;
-  }, [visibleRecords, selectedId]);
+    if (!selectedId) return 0;
+    const idx = visibleIndexById.get(selectedId);
+    return idx !== undefined ? idx : 0;
+  }, [visibleRecords.length, selectedId, visibleIndexById]);
 
   const activeRecord = activeIndex >= 0 ? visibleRecords[activeIndex] : null;
   const hasPrevRecord = activeIndex > 0;
@@ -350,24 +451,17 @@ export function BookHistorySpread({
   const virtualGap = isTimelineMode ? 0 : 2;
   virtualEstimateRef.current = virtualEstimatedItemHeight;
 
-  const virtualLayout = useMemo(
-    () => {
-      void measureVersion;
-      return computeVirtualListLayout({
+  const virtualMetrics = useMemo(
+    () =>
+      buildVirtualListMetrics({
         itemCount: virtualItemCount,
         getItemKey: getVirtualRowKey,
         measuredHeights: measuredHeightsRef.current,
         estimatedItemHeight: virtualEstimatedItemHeight,
         gap: virtualGap,
-        scrollTop: listScrollTop,
-        viewportHeight: listViewportHeight,
-        overscanPx: 320,
-      });
-    },
+      }),
     [
       getVirtualRowKey,
-      listScrollTop,
-      listViewportHeight,
       measureVersion,
       virtualEstimatedItemHeight,
       virtualGap,
@@ -375,21 +469,42 @@ export function BookHistorySpread({
     ],
   );
 
-  virtualOffsetsRef.current = virtualLayout.offsets;
-  virtualHeightsRef.current = virtualLayout.heights;
+  const virtualLayout = useMemo(
+    () =>
+      sliceVirtualListLayout(virtualMetrics, {
+        scrollTop: listScrollTop,
+        viewportHeight: listViewportHeight,
+        overscanPx: 320,
+      }),
+    [virtualMetrics, listScrollTop, listViewportHeight],
+  );
+
+  virtualOffsetsRef.current = virtualMetrics.offsets;
+  virtualHeightsRef.current = virtualMetrics.heights;
+
+  const rowIndexByRecordId = useMemo(() => {
+    const map = new Map<string, number>();
+    if (isTimelineMode) return map;
+    displayRows.forEach((row, index) => {
+      if (row.kind === 'single') {
+        map.set(row.record.id, index);
+      } else {
+        map.set(row.latest.id, index);
+        for (const child of row.children) {
+          map.set(child.id, index);
+        }
+      }
+    });
+    return map;
+  }, [displayRows, isTimelineMode]);
 
   const activeVirtualIndex = useMemo(() => {
     if (!activeRecord) return -1;
     if (isTimelineMode) {
       return activeIndex;
     }
-    return displayRows.findIndex((row) =>
-      row.kind === 'single'
-        ? row.record.id === activeRecord.id
-        : row.latest.id === activeRecord.id ||
-          row.children.some((child) => child.id === activeRecord.id),
-    );
-  }, [activeIndex, activeRecord, displayRows, isTimelineMode]);
+    return rowIndexByRecordId.get(activeRecord.id) ?? -1;
+  }, [activeIndex, activeRecord, isTimelineMode, rowIndexByRecordId]);
 
   useLayoutEffect(() => {
     if (typeof ResizeObserver === 'undefined') return;
@@ -461,7 +576,11 @@ export function BookHistorySpread({
   useLayoutEffect(() => {
     const el = listRef.current;
     if (!el) return;
-    const modeKey = `${isTimelineMode ? `tl:${timelineThreadKey}` : historyTab}`;
+    const modeKey = `${
+      isTimelineMode
+        ? `tl:${timelineThreadKey}`
+        : `${historyTab}:${viewPrefs.favorite}:${viewPrefs.resolved}`
+    }|${viewPrefs.sort}|${deferredQuery.trim()}`;
     if (prevViewModeRef.current && prevViewModeRef.current !== modeKey) {
       el.scrollTop = 0;
       setListScrollTop(0);
@@ -480,7 +599,16 @@ export function BookHistorySpread({
     const viewportObserver = new ResizeObserver(updateHeight);
     viewportObserver.observe(el);
     return () => viewportObserver.disconnect();
-  }, [historyTab, isTimelineMode, timelineThreadKey, visibleRecords.length === 0]);
+  }, [
+    historyTab,
+    isTimelineMode,
+    timelineThreadKey,
+    viewPrefs.favorite,
+    viewPrefs.resolved,
+    viewPrefs.sort,
+    deferredQuery,
+    visibleRecords.length === 0,
+  ]);
 
   const handleListScroll = useCallback(
     (event: UIEvent<HTMLDivElement>) => {
@@ -546,10 +674,19 @@ export function BookHistorySpread({
     [activeRecord],
   );
 
-  const sameQuestionTotalCount = useMemo(() => {
-    if (!activeThreadKey) return 0;
-    return records.filter((r) => getQuestionThreadKey(r) === activeThreadKey).length;
-  }, [activeThreadKey, records]);
+  const threadCountByKey = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const record of records) {
+      const key = getQuestionThreadKey(record);
+      if (!key) continue;
+      map.set(key, (map.get(key) ?? 0) + 1);
+    }
+    return map;
+  }, [records]);
+
+  const sameQuestionTotalCount = activeThreadKey
+    ? (threadCountByKey.get(activeThreadKey) ?? 0)
+    : 0;
 
   const isTimelineResolved = useMemo(
     () => (isTimelineMode ? timelineThreadRecords.some((r) => r.resolved) : false),
@@ -604,9 +741,11 @@ export function BookHistorySpread({
     }
   }, [timelineAnchorId, timelineAnchorRecord, timelineThreadKey]);
 
-  // Dismiss confirmation popovers on outside click or Escape
+  // Dismiss popovers on outside click or Escape
   useEffect(() => {
-    if (!confirmClearOpen && !confirmDeleteOpen && !confirmMultiDeleteOpen) return;
+    if (!confirmClearOpen && !confirmDeleteOpen && !confirmMultiDeleteOpen && !filterPopoverOpen) {
+      return;
+    }
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Node | null;
       if (!target) return;
@@ -623,12 +762,20 @@ export function BookHistorySpread({
       ) {
         setConfirmMultiDeleteOpen(false);
       }
+      if (
+        filterPopoverOpen &&
+        filterPopoverWrapRef.current &&
+        !filterPopoverWrapRef.current.contains(target)
+      ) {
+        setFilterPopoverOpen(false);
+      }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setConfirmClearOpen(false);
         setConfirmDeleteOpen(false);
         setConfirmMultiDeleteOpen(false);
+        setFilterPopoverOpen(false);
       }
     };
     document.addEventListener('pointerdown', onPointerDown);
@@ -637,7 +784,7 @@ export function BookHistorySpread({
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [confirmClearOpen, confirmDeleteOpen, confirmMultiDeleteOpen]);
+  }, [confirmClearOpen, confirmDeleteOpen, confirmMultiDeleteOpen, filterPopoverOpen]);
 
   useEffect(() => {
     return () => {
@@ -645,6 +792,25 @@ export function BookHistorySpread({
       if (resolveWashTimerRef.current !== null) window.clearTimeout(resolveWashTimerRef.current);
     };
   }, []);
+
+  const commitSearchHistoryTerm = useCallback((raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    setSearchHistory((prev) => {
+      const next = pushSearchHistoryTerm(prev, trimmed);
+      return searchHistoryTermsEqual(prev, next) ? prev : next;
+    });
+  }, []);
+
+  // Remember settled search phrases (debounced), so intermediate IME/typing fragments are not stored
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!trimmed) return;
+    const timer = window.setTimeout(() => {
+      commitSearchHistoryTerm(trimmed);
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [query, commitSearchHistoryTerm]);
 
   const flashResolvedIds = useCallback((ids: string[]) => {
     if (ids.length === 0) return;
@@ -869,7 +1035,7 @@ export function BookHistorySpread({
       return;
     }
     let sourceRecords = visibleRecords;
-    if (hasMoreRecords && onEnsureAllRecordsLoaded && historyTab === 'all' && !query.trim()) {
+    if (hasMoreRecords && onEnsureAllRecordsLoaded && isDefaultStatusFilter && !query.trim()) {
       const loaded = await onEnsureAllRecordsLoaded();
       if (Array.isArray(loaded) && loaded.length > 0) {
         sourceRecords = loaded as ReadingRecord[];
@@ -887,6 +1053,8 @@ export function BookHistorySpread({
     if (!activeRecord || !activeThreadKey) return;
     setConfirmClearOpen(false);
     setConfirmDeleteOpen(false);
+    setFilterPopoverOpen(false);
+    setSearchHistoryOpen(false);
     exitMultiSelect();
     if (isTimelineMode && timelineThreadKey === activeThreadKey) {
       setTimelineAnchorId(null);
@@ -896,7 +1064,7 @@ export function BookHistorySpread({
       return;
     }
     setTimelineAnchorId(activeRecord.id);
-    setHistoryTab('all');
+    setViewPrefs((prev) => ({ ...prev, favorite: 'any', resolved: 'any' }));
     setQuery('');
     setIsSearchOpen(false);
     setSelectedId(activeRecord.id);
@@ -1134,7 +1302,7 @@ export function BookHistorySpread({
       return;
     }
 
-    if (favoritesOnly) {
+    if (historyTab === 'favorites') {
       if (favoriteCount === 0) return;
       if (!prefersReducedMotion() && spreadRef.current) {
         const nextKey = burnSeqRef.current + 1;
@@ -1176,6 +1344,7 @@ export function BookHistorySpread({
     }
 
     // Default "全部" tab clears ONLY non-bookmarked records
+    if (historyTab !== 'all') return;
     if (nonFavoriteCount === 0) return;
     if (!prefersReducedMotion() && spreadRef.current) {
       const nextKey = burnSeqRef.current + 1;
@@ -1224,6 +1393,69 @@ export function BookHistorySpread({
     setEditingNoteId(null);
   };
 
+  const handleClearStatusFilters = () => {
+    exitMultiSelect();
+    setViewPrefs((prev) => ({ ...prev, favorite: 'any', resolved: 'any' }));
+  };
+
+  const applyStatusPreset = (preset: 'all' | 'favorites' | 'resolved') => {
+    exitMultiSelect();
+    setFilterPopoverOpen(false);
+    setViewPrefs((prev) => ({
+      ...prev,
+      favorite: preset === 'favorites' ? 'only' : 'any',
+      resolved: preset === 'resolved' ? 'only' : 'any',
+    }));
+  };
+
+  const toggleFavoriteFilter = (value: 'only' | 'exclude') => {
+    exitMultiSelect();
+    setViewPrefs((prev) => ({
+      ...prev,
+      favorite: prev.favorite === value ? 'any' : value,
+    }));
+  };
+
+  const toggleResolvedFilter = (value: 'only' | 'exclude') => {
+    exitMultiSelect();
+    setViewPrefs((prev) => ({
+      ...prev,
+      resolved: prev.resolved === value ? 'any' : value,
+    }));
+  };
+
+  const toggleSortOrder = () => {
+    exitMultiSelect();
+    setViewPrefs((prev) => ({
+      ...prev,
+      sort: prev.sort === 'newest' ? 'oldest' : 'newest',
+    }));
+  };
+
+  const applySearchHistoryTerm = (term: string) => {
+    setQuery(term);
+    setIsSearchOpen(true);
+    setSearchHistoryOpen(false);
+    setFilterPopoverOpen(false);
+    commitSearchHistoryTerm(term);
+  };
+
+  const handleRemoveSearchHistoryTerm = (term: string) => {
+    setSearchHistory((prev) => removeSearchHistoryTerm(prev, term));
+  };
+
+  const handleClearSearchHistory = () => {
+    setSearchHistory([]);
+    setSearchHistoryOpen(false);
+  };
+
+  const statusChipClass = (active: boolean) =>
+    `cursor-pointer whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982] ${
+      active
+        ? 'border-[#8d6833]/45 bg-[#c29b5f]/22 font-medium text-[#5f4318] dark:border-[#d7b982]/40 dark:bg-[#d7b982]/20 dark:text-[#f2e2c2]'
+        : 'border-[#231d17]/14 bg-transparent text-[#5c5043] hover:border-[#8d6833]/28 hover:text-[#231d17] dark:border-[#d7b982]/16 dark:text-[#9ea7b8] dark:hover:text-[#f2ede2]'
+    }`;
+
   // Determine left-bottom clear button state based on active view mode
   const clearActionConfig = isTimelineMode
     ? {
@@ -1232,47 +1464,59 @@ export function BookHistorySpread({
         confirmText: `删除此时间线（${toChineseUppercaseNumber(timelineThreadRecords.length)}则）？`,
         confirmBtn: '确认删除',
       }
-    : favoritesOnly
+    : historyTab === 'favorites'
       ? {
           available: favoriteCount > 0,
           tooltip: '清除书签',
           confirmText: `清除全部 ${toChineseUppercaseNumber(favoriteCount)} 则书签？`,
           confirmBtn: '确认清除',
         }
-      : resolvedOnly
+      : historyTab === 'resolved'
         ? {
             available: resolvedCount > 0,
             tooltip: '清除已解决记录',
             confirmText: `清除全部 ${toChineseUppercaseNumber(resolvedCount)} 则已解决记录？`,
             confirmBtn: '确认清除',
           }
-        : {
-            available: nonFavoriteCount > 0 || hasMoreRecords,
-            tooltip: '清空记录（保留书签）',
-            confirmText: hasMoreRecords
-              ? '清空未加书签的历史记录，保留书签？'
-              : favoriteCount > 0
-                ? `清空 ${toChineseUppercaseNumber(nonFavoriteCount)} 则记录，保留书签？`
-                : `清空全部 ${toChineseUppercaseNumber(nonFavoriteCount)} 则记录？`,
-            confirmBtn: '确认清空',
-          };
+        : historyTab === 'all'
+          ? {
+              available: nonFavoriteCount > 0 || hasMoreRecords,
+              tooltip: '清空记录（保留书签）',
+              confirmText: hasMoreRecords
+                ? '清空未加书签的历史记录，保留书签？'
+                : favoriteCount > 0
+                  ? `清空 ${toChineseUppercaseNumber(nonFavoriteCount)} 则记录，保留书签？`
+                  : `清空全部 ${toChineseUppercaseNumber(nonFavoriteCount)} 则记录？`,
+              confirmBtn: '确认清空',
+            }
+          : {
+              available: false,
+              tooltip: '筛选状态下不可批量清空',
+              confirmText: '',
+              confirmBtn: '确认清空',
+            };
 
   const shareAllTooltip = isTimelineMode
     ? '分享时间线'
     : visibleRecords.length === 1
       ? '分享此页'
-      : favoritesOnly
+      : historyTab === 'favorites'
         ? '分享书签合集'
-        : resolvedOnly
+        : historyTab === 'resolved'
           ? '分享已解决合集'
-          : '分享记录合集';
+          : historyTab === 'custom'
+            ? '分享筛选结果'
+            : '分享记录合集';
 
   const headerStatsText = (() => {
     if (isTimelineMode) {
-      if (query.trim()) {
+      if (deferredQuery.trim()) {
         return `筛出 ${toChineseUppercaseNumber(visibleRecords.length)} / ${toChineseUppercaseNumber(timelineThreadRecords.length)} 次回响`;
       }
       return `共 ${toChineseUppercaseNumber(timelineThreadRecords.length)} 次回响`;
+    }
+    if (deferredQuery.trim() || !isDefaultStatusFilter) {
+      return `筛出 ${toChineseUppercaseNumber(visibleRecords.length)} / ${toChineseUppercaseNumber(displayTotalRecordCount)}`;
     }
     const parts = [`记录 ${toChineseUppercaseNumber(displayTotalRecordCount)}`];
     if (favoriteCount > 0) parts.push(`书签 ${toChineseUppercaseNumber(favoriteCount)}`);
@@ -1402,6 +1646,8 @@ export function BookHistorySpread({
       <section
         ref={leftPageRef}
         aria-label="记录左页"
+        data-sort-order={sortOrder}
+        data-status-filter={`${viewPrefs.favorite}:${viewPrefs.resolved}`}
         className="paper-page-left book-page-pad relative flex h-full min-h-0 flex-1 flex-col justify-between overflow-clip rounded-l-[12px] text-[#231d17] dark:text-[#ece6d9]"
       >
         <div className="book-bar-top flex shrink-0 items-center justify-between gap-2 border-b border-[#231d17]/10 text-xs text-[#5c5043] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
@@ -1457,16 +1703,14 @@ export function BookHistorySpread({
                 </p>
               ) : null}
             </div>
-          ) : showTabBar ? (
-            <div className="mb-2.5 flex shrink-0 items-center [@media(max-height:540px)]:mb-1.5">
-              <div className="inline-flex items-center gap-0.5 rounded-xl border border-[#8d6833]/24 bg-[#fbf7ee]/65 p-0.5 text-xs dark:border-[#d7b982]/22 dark:bg-white/[0.04]">
+          ) : records.length > 0 ? (
+            <div className="mb-2.5 flex shrink-0 items-center justify-between gap-1.5 [@media(max-height:540px)]:mb-1.5">
+              <div className="inline-flex min-w-0 items-center gap-0.5 rounded-xl border border-[#8d6833]/24 bg-[#fbf7ee]/65 p-0.5 text-xs dark:border-[#d7b982]/22 dark:bg-white/[0.04]">
                 <button
                   type="button"
+                  data-testid="history-tab-all"
                   aria-pressed={historyTab === 'all'}
-                  onClick={() => {
-                    exitMultiSelect();
-                    setHistoryTab('all');
-                  }}
+                  onClick={() => applyStatusPreset('all')}
                   className={`cursor-pointer whitespace-nowrap rounded-lg border px-2 py-1 transition-all ${
                     historyTab === 'all'
                       ? 'archival-btn-active font-medium'
@@ -1478,11 +1722,9 @@ export function BookHistorySpread({
                 {showFavoritesTab ? (
                   <button
                     type="button"
+                    data-testid="history-tab-favorites"
                     aria-pressed={historyTab === 'favorites'}
-                    onClick={() => {
-                      exitMultiSelect();
-                      setHistoryTab('favorites');
-                    }}
+                    onClick={() => applyStatusPreset('favorites')}
                     className={`cursor-pointer whitespace-nowrap rounded-lg border px-2 py-1 transition-all ${
                       historyTab === 'favorites'
                         ? 'archival-btn-active font-medium'
@@ -1497,10 +1739,7 @@ export function BookHistorySpread({
                     type="button"
                     data-testid="history-tab-resolved"
                     aria-pressed={historyTab === 'resolved'}
-                    onClick={() => {
-                      exitMultiSelect();
-                      setHistoryTab('resolved');
-                    }}
+                    onClick={() => applyStatusPreset('resolved')}
                     className={`cursor-pointer whitespace-nowrap rounded-lg border px-2 py-1 transition-all ${
                       historyTab === 'resolved'
                         ? 'archival-btn-active font-medium'
@@ -1510,6 +1749,145 @@ export function BookHistorySpread({
                     已解决
                   </button>
                 ) : null}
+              </div>
+              <div className="flex shrink-0 items-center gap-0.5">
+                <div ref={filterPopoverWrapRef} className="relative">
+                  <button
+                    type="button"
+                    data-testid="history-filter-toggle"
+                    aria-label="筛选书签与解决状态"
+                    aria-expanded={filterPopoverOpen}
+                    aria-pressed={activeFilterCount > 0}
+                    data-tooltip={filterPopoverOpen ? undefined : '筛选状态'}
+                    onClick={() => {
+                      setConfirmClearOpen(false);
+                      setConfirmDeleteOpen(false);
+                      setConfirmMultiDeleteOpen(false);
+                      setSearchHistoryOpen(false);
+                      setFilterPopoverOpen((open) => !open);
+                    }}
+                    className={`relative inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982] ${
+                      activeFilterCount > 0
+                        ? 'bg-[#c29b5f]/22 text-[#6e4a18] dark:bg-[#d7b982]/22 dark:text-[#f2e2c2]'
+                        : 'text-[#6a5e50] hover:bg-[#8d6833]/10 hover:text-[#231d17] dark:text-[#a8b3c6] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2]'
+                    }`}
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    {activeFilterCount > 0 ? (
+                      <span
+                        data-testid="history-filter-badge"
+                        className="absolute -top-0.5 -right-0.5 inline-flex h-3 min-w-3 items-center justify-center rounded-full bg-[#8d6833] px-0.5 text-[8px] leading-none font-semibold text-[#fbf7ee] dark:bg-[#d7b982] dark:text-[#141a26]"
+                      >
+                        {activeFilterCount}
+                      </span>
+                    ) : null}
+                  </button>
+                  {filterPopoverOpen ? (
+                    <div
+                      role="dialog"
+                      aria-label="筛选书签与解决状态"
+                      data-testid="history-filter-popover"
+                      className="archival-popover-surface absolute top-full right-0 z-40 mt-1.5 flex w-[216px] max-w-[78vw] flex-col gap-2 rounded-xl border px-3 py-2.5 text-[11px]"
+                    >
+                      <div>
+                        <p className="mb-1 text-[10px] tracking-widest text-[#7c7060] dark:text-[#98a2b4]">
+                          书签
+                        </p>
+                        <div className="flex flex-wrap gap-1">
+                          <button
+                            type="button"
+                            data-testid="history-filter-favorite-only"
+                            aria-pressed={viewPrefs.favorite === 'only'}
+                            onClick={() => toggleFavoriteFilter('only')}
+                            className={statusChipClass(viewPrefs.favorite === 'only')}
+                          >
+                            书签
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="history-filter-favorite-exclude"
+                            aria-pressed={viewPrefs.favorite === 'exclude'}
+                            onClick={() => toggleFavoriteFilter('exclude')}
+                            className={statusChipClass(viewPrefs.favorite === 'exclude')}
+                          >
+                            未加书签
+                          </button>
+                        </div>
+                      </div>
+                      <div>
+                        <p className="mb-1 text-[10px] tracking-widest text-[#7c7060] dark:text-[#98a2b4]">
+                          解决状态
+                        </p>
+                        <div className="flex flex-wrap gap-1">
+                          <button
+                            type="button"
+                            data-testid="history-filter-resolved-only"
+                            aria-pressed={viewPrefs.resolved === 'only'}
+                            onClick={() => toggleResolvedFilter('only')}
+                            className={statusChipClass(viewPrefs.resolved === 'only')}
+                          >
+                            已解决
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="history-filter-resolved-exclude"
+                            aria-pressed={viewPrefs.resolved === 'exclude'}
+                            onClick={() => toggleResolvedFilter('exclude')}
+                            className={statusChipClass(viewPrefs.resolved === 'exclude')}
+                          >
+                            未解决
+                          </button>
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 border-t border-[#231d17]/10 pt-1.5 dark:border-[#d7b982]/14">
+                        <span
+                          data-testid="history-filter-result-count"
+                          className="tabular-nums text-[#5c5043] dark:text-[#98a2b4]"
+                        >
+                          筛出 {toChineseUppercaseNumber(visibleRecords.length)} 则
+                        </span>
+                        <button
+                          type="button"
+                          data-testid="history-filter-clear"
+                          disabled={activeFilterCount === 0}
+                          onClick={handleClearStatusFilters}
+                          className="cursor-pointer rounded-md px-1.5 py-0.5 text-[11px] font-medium text-[#785624] transition-colors hover:bg-[#8d6833]/12 disabled:cursor-not-allowed disabled:opacity-40 dark:text-[#d7b982] dark:hover:bg-[#d7b982]/14"
+                        >
+                          重置
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+                <button
+                  type="button"
+                  data-testid="history-sort-toggle"
+                  data-sort-order={sortOrder}
+                  aria-label={
+                    sortOrder === 'newest'
+                      ? '当前按最新在前，切换为最旧在前'
+                      : '当前按最旧在前，切换为最新在前'
+                  }
+                  aria-pressed={sortOrder === 'oldest'}
+                  data-tooltip={
+                    sortOrder === 'newest' ? '最新在前 · 点击切换最旧' : '最旧在前 · 点击切换最新'
+                  }
+                  onClick={() => {
+                    setFilterPopoverOpen(false);
+                    toggleSortOrder();
+                  }}
+                  className={`inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982] ${
+                    sortOrder === 'oldest'
+                      ? 'bg-[#c29b5f]/22 text-[#6e4a18] dark:bg-[#d7b982]/22 dark:text-[#f2e2c2]'
+                      : 'text-[#6a5e50] hover:bg-[#8d6833]/10 hover:text-[#231d17] dark:text-[#a8b3c6] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2]'
+                  }`}
+                >
+                  {sortOrder === 'newest' ? (
+                    <ArrowDownWideNarrow className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <ArrowUpNarrowWide className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  )}
+                </button>
               </div>
             </div>
           ) : null}
@@ -1571,13 +1949,15 @@ export function BookHistorySpread({
                 <p className="text-xs tracking-wider text-[#5c5043] dark:text-[#98a2b4]">
                   {records.length === 0
                     ? '还没有翻过书页。'
-                    : isTimelineMode && query.trim()
+                    : isTimelineMode && deferredQuery.trim()
                       ? '没有找到匹配的回响。'
-                      : favoritesOnly && !query.trim()
+                      : favoritesOnly && viewPrefs.resolved === 'any' && !deferredQuery.trim()
                         ? '还没有加过书签。'
-                        : resolvedOnly && !query.trim()
+                        : resolvedOnly && viewPrefs.favorite === 'any' && !deferredQuery.trim()
                           ? '还没有已解决的问题。'
-                          : '没有找到匹配的记录。'}
+                          : activeFilterCount > 0 && !deferredQuery.trim()
+                            ? '没有符合筛选条件的记录。'
+                            : '没有找到匹配的记录。'}
                 </p>
               </div>
             </div>
@@ -2250,21 +2630,40 @@ export function BookHistorySpread({
                     type="text"
                     inputMode="search"
                     value={query}
-                    onChange={(e) => setQuery(e.target.value)}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setQuery(next);
+                      setSearchHistoryOpen(next.trim().length === 0);
+                    }}
+                    onFocus={() => {
+                      if (!query.trim()) setSearchHistoryOpen(true);
+                    }}
                     onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        if (query.trim()) {
+                          commitSearchHistoryTerm(query);
+                          setSearchHistoryOpen(false);
+                        }
+                        return;
+                      }
                       if (e.key === 'Escape') {
                         e.preventDefault();
                         e.stopPropagation();
                         setQuery('');
                         setIsSearchOpen(false);
+                        setSearchHistoryOpen(false);
                       }
                     }}
                     onBlur={() => {
                       if (!query.trim()) {
                         setIsSearchOpen(false);
+                        setSearchHistoryOpen(false);
                       }
                     }}
-                    placeholder={isTimelineMode ? '搜答案 / 批注 / 意象…' : '搜问题 / 答案…'}
+                    placeholder={
+                      isTimelineMode ? '搜答案 / 批注 / 意象…' : '搜问题 / 答案 / 原文 / 批注…'
+                    }
                     className="h-8 w-full rounded-full border border-[#231d17]/22 bg-[#fbf8f1] pr-7 pl-7 text-xs text-[#231d17] placeholder:text-[#66594b] focus:border-[#735222] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:border-[#d7b982]/22 dark:bg-[#10151f] dark:text-[#f2ede2] dark:placeholder:text-[#8a95a8] dark:focus:border-[#d7b982] dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:h-7"
                   />
                   <button
@@ -2274,6 +2673,7 @@ export function BookHistorySpread({
                     onClick={() => {
                       setQuery('');
                       setIsSearchOpen(false);
+                      setSearchHistoryOpen(false);
                     }}
                     aria-label={query ? '清空并收起搜索' : '收起搜索'}
                     data-tooltip={query ? '清空并收起' : '收起搜索'}
@@ -2281,6 +2681,58 @@ export function BookHistorySpread({
                   >
                     <X className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
+                  {showSearchHistoryPanel ? (
+                    <div
+                      role="dialog"
+                      aria-label="最近搜索"
+                      data-testid="history-search-recent"
+                      className="archival-popover-surface absolute right-0 bottom-full z-40 mb-2 flex w-[218px] max-w-[78vw] flex-col gap-1.5 rounded-xl border px-2.5 py-2 text-[11px]"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 text-[10px] tracking-widest text-[#7c7060] dark:text-[#98a2b4]">
+                          <History className="h-3 w-3" aria-hidden="true" />
+                          最近搜索
+                        </span>
+                        <button
+                          type="button"
+                          data-testid="history-search-recent-clear"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={handleClearSearchHistory}
+                          className="cursor-pointer rounded-md px-1 py-0.5 text-[10px] text-[#785624] transition-colors hover:bg-[#8d6833]/12 dark:text-[#d7b982] dark:hover:bg-[#d7b982]/14"
+                        >
+                          清空
+                        </button>
+                      </div>
+                      <div className="flex max-h-[132px] flex-wrap gap-1 overflow-y-auto">
+                        {searchHistory.map((term) => (
+                          <span
+                            key={term}
+                            className="inline-flex max-w-full items-center gap-0.5 rounded-full border border-[#8d6833]/24 bg-[#fbf7ee]/70 pr-0.5 dark:border-[#d7b982]/22 dark:bg-white/[0.05]"
+                          >
+                            <button
+                              type="button"
+                              data-testid="history-search-recent-item"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => applySearchHistoryTerm(term)}
+                              className="max-w-[150px] cursor-pointer truncate py-0.5 pl-2 text-[11px] text-[#4a4138] hover:text-[#231d17] dark:text-[#d6d0c4] dark:hover:text-[#f2ede2]"
+                            >
+                              {term}
+                            </button>
+                            <button
+                              type="button"
+                              data-testid="history-search-recent-remove"
+                              aria-label={`删除最近搜索 ${term}`}
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => handleRemoveSearchHistoryTerm(term)}
+                              className="inline-flex h-4 w-4 cursor-pointer items-center justify-center rounded-full text-[#857463] transition-colors hover:bg-[#8d6833]/14 hover:text-[#231d17] dark:text-[#8d98ac] dark:hover:text-[#f2ede2]"
+                            >
+                              <X className="h-2.5 w-2.5" aria-hidden="true" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
               ) : (
                 <button
@@ -2288,8 +2740,11 @@ export function BookHistorySpread({
                   data-testid="history-search-toggle"
                   onClick={() => {
                     setConfirmClearOpen(false);
+                    setConfirmDeleteOpen(false);
                     setConfirmMultiDeleteOpen(false);
+                    setFilterPopoverOpen(false);
                     setIsSearchOpen(true);
+                    setSearchHistoryOpen(true);
                   }}
                   aria-label={isTimelineMode ? '搜索时间线' : '搜索记录'}
                   aria-expanded={false}
