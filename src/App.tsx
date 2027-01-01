@@ -1581,8 +1581,8 @@ export default function App() {
     const targetCycle = cycleNumber;
     const targetStartedAt = nextCycleStartedAt;
     const startedAt = Date.now();
-    const endingStageMs = reducedMotion ? 1200 : 2000;
-    const totalInterludeMs = reducedMotion ? 2600 : 4400;
+    const endingStageMs = reducedMotion ? 1200 : 2300;
+    const totalInterludeMs = reducedMotion ? 2600 : 5300;
 
     setResetInterludeStage('ending');
     if (resetStageTimerRef.current !== null) {
