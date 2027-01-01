@@ -6,6 +6,12 @@ import {
   getKeepsakeQuestionLabel,
   parsePlateScaleFactor,
 } from './keepsakeCanvas';
+import {
+  drawHistoryStyleAstrolabeBackdrop,
+  getKeepsakeBackdropOpacity,
+  KEEPSAKE_BACKDROP_INK_OPACITY,
+} from './keepsakeCanvas';
+import { getGanzhiDateInfo } from './oracle';
 
 test('getKeepsakeQuestionLabel and getKeepsakeQuestionDisplay enforce unified 静默之问 copy', () => {
   assert.equal(getKeepsakeQuestionLabel(), '所问');
@@ -105,4 +111,85 @@ test('computeTimelineLayout computes non-overlapping chronological entries and a
   });
   assert.ok(tall.height * 3 > 7600);
   assert.equal(tall.scale, 2);
+});
+
+test('keepsake backdrop unifies astrolabe and copperplate watermark opacity', () => {
+  assert.ok(KEEPSAKE_BACKDROP_INK_OPACITY.light > 0 && KEEPSAKE_BACKDROP_INK_OPACITY.light <= 0.3);
+  assert.ok(KEEPSAKE_BACKDROP_INK_OPACITY.dark > 0 && KEEPSAKE_BACKDROP_INK_OPACITY.dark <= 0.3);
+  assert.equal(getKeepsakeBackdropOpacity(true), KEEPSAKE_BACKDROP_INK_OPACITY.light);
+  assert.equal(getKeepsakeBackdropOpacity(false), KEEPSAKE_BACKDROP_INK_OPACITY.dark);
+
+  const createMockCtx = () => {
+    const stack: number[] = [];
+    const paintAlphas: number[] = [];
+    const imageAlphas: number[] = [];
+    const ctx: Record<string, unknown> = {
+      globalAlpha: 1,
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      save() {
+        stack.push(ctx.globalAlpha as number);
+      },
+      restore() {
+        const alpha = stack.pop();
+        if (alpha !== undefined) ctx.globalAlpha = alpha;
+      },
+      beginPath() {},
+      closePath() {},
+      moveTo() {},
+      lineTo() {},
+      arc() {},
+      ellipse() {},
+      clip() {},
+      translate() {},
+      scale() {},
+      rotate() {},
+      stroke() {
+        paintAlphas.push(ctx.globalAlpha as number);
+      },
+      fill() {
+        paintAlphas.push(ctx.globalAlpha as number);
+      },
+      fillRect() {},
+      drawImage() {
+        imageAlphas.push(ctx.globalAlpha as number);
+      },
+      createRadialGradient() {
+        return { addColorStop() {} };
+      },
+      createLinearGradient() {
+        return { addColorStop() {} };
+      },
+    };
+    return { ctx: ctx as unknown as CanvasRenderingContext2D, paintAlphas, imageAlphas };
+  };
+
+  for (const isLight of [true, false]) {
+    const { ctx, paintAlphas, imageAlphas } = createMockCtx();
+    const theme = {
+      isLight,
+      ringInk: isLight ? '#6f5a3a' : '#b4c6e6',
+      accentInk: isLight ? '#8a6a2f' : '#d7b982',
+      bgColor: isLight ? '#f6f1e4' : '#141923',
+      plateInkRgb: [90, 72, 48] as [number, number, number],
+    };
+    drawHistoryStyleAstrolabeBackdrop(
+      ctx,
+      360,
+      420,
+      392,
+      getGanzhiDateInfo(1700000000000),
+      theme,
+      {} as HTMLCanvasElement,
+    );
+
+    const expected = getKeepsakeBackdropOpacity(isLight);
+    assert.deepEqual(imageAlphas, [expected]);
+    assert.ok(paintAlphas.length > 0);
+    const maxPaint = Math.max(...paintAlphas);
+    const minPaint = Math.min(...paintAlphas);
+    assert.ok(maxPaint <= expected + 1e-9, `astrolabe stroke alpha ${maxPaint} exceeds backdrop ${expected}`);
+    assert.ok(minPaint > 0);
+  }
 });

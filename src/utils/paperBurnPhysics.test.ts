@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createPaperBurnField,
+  createPaperBurnFieldBuilder,
   mapIgnitionProgress,
   sampleCurlWind,
   stepBurnAtmosphere,
@@ -67,4 +68,39 @@ test('curl-noise smoke advection lifts puffs upward and expands them over time',
   }
   assert.ok(smoke.y < 205, 'Buoyant smoke should rise upward');
   assert.ok(smoke.radius > 14, 'Smoke puff should expand as it mixes with air');
+});
+
+test('createPaperBurnFieldBuilder yields identical fields to the synchronous builder across time-sliced steps', () => {
+  // 300x200 = 60k cells > 40k triggers the coarse-grid + bilinear upsample path.
+  const width = 300;
+  const height = 200;
+  const seed = 42.5;
+  const reference = createPaperBurnField(width, height, seed, 0.96, 0.96);
+
+  const builder = createPaperBurnFieldBuilder(width, height, seed, 0.96, 0.96);
+  let slices = 0;
+  let field = builder.step(0.05);
+  while (!field) {
+    slices += 1;
+    field = builder.step(0.05);
+    assert.ok(slices < 2000, 'Time-sliced builder should eventually finish');
+  }
+  assert.ok(slices >= 1, 'A tiny budget should split the build across frames');
+  assert.equal(field.width, width);
+  assert.equal(field.height, height);
+  assert.equal(field.seed, reference.seed);
+  assert.deepEqual(field.burnTime, reference.burnTime);
+  assert.deepEqual(field.fuelNoise, reference.fuelNoise);
+  assert.deepEqual(field.fiberNoise, reference.fiberNoise);
+  assert.deepEqual(field.gradX, reference.gradX);
+  assert.deepEqual(field.gradY, reference.gradY);
+});
+
+test('createPaperBurnFieldBuilder returns the exact same field on repeated step calls after completion', () => {
+  const builder = createPaperBurnFieldBuilder(96, 72, 7.25);
+  let field = builder.step(Infinity);
+  while (!field) field = builder.step(Infinity);
+  assert.equal(builder.step(16), field);
+  assert.equal(builder.step(Infinity), field);
+  assert.ok(field.burnTime.every((v) => v >= 0 && v <= 1 && Number.isFinite(v)));
 });

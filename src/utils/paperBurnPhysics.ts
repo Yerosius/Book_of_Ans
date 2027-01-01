@@ -173,66 +173,78 @@ export function mapIgnitionProgress(normTime: number): number {
 }
 
 class MinHeap {
-  private indices: number[] = [];
-  private values: number[] = [];
+  private indices: Int32Array;
+  private values: Float32Array;
+  private count = 0;
+  private capacity: number;
+  lastIndex = -1;
+  lastValue = 0;
+
+  constructor(initialCapacity: number) {
+    this.capacity = Math.max(16, initialCapacity);
+    this.indices = new Int32Array(this.capacity);
+    this.values = new Float32Array(this.capacity);
+  }
 
   get size(): number {
-    return this.indices.length;
+    return this.count;
+  }
+
+  private grow(): void {
+    this.capacity = Math.ceil(this.capacity * 1.6);
+    const nextIndices = new Int32Array(this.capacity);
+    const nextValues = new Float32Array(this.capacity);
+    nextIndices.set(this.indices);
+    nextValues.set(this.values);
+    this.indices = nextIndices;
+    this.values = nextValues;
   }
 
   push(index: number, value: number): void {
-    const i = this.indices.length;
-    this.indices.push(index);
-    this.values.push(value);
-    this.siftUp(i);
-  }
-
-  pop(): { index: number; value: number } | null {
-    if (this.indices.length === 0) return null;
-    const topIndex = this.indices[0];
-    const topValue = this.values[0];
-    const lastIndex = this.indices.pop()!;
-    const lastValue = this.values.pop()!;
-    if (this.indices.length > 0) {
-      this.indices[0] = lastIndex;
-      this.values[0] = lastValue;
-      this.siftDown(0);
-    }
-    return { index: topIndex, value: topValue };
-  }
-
-  private siftUp(pos: number): void {
-    let i = pos;
+    if (this.count === this.capacity) this.grow();
+    let i = this.count;
+    this.count += 1;
+    const indices = this.indices;
+    const values = this.values;
     while (i > 0) {
       const parent = (i - 1) >> 1;
-      if (this.values[parent] <= this.values[i]) break;
-      this.swap(i, parent);
+      if (values[parent] <= value) break;
+      indices[i] = indices[parent];
+      values[i] = values[parent];
       i = parent;
     }
+    indices[i] = index;
+    values[i] = value;
   }
 
-  private siftDown(pos: number): void {
-    let i = pos;
-    const len = this.values.length;
-    while (true) {
-      const left = (i << 1) + 1;
-      const right = left + 1;
-      let smallest = i;
-      if (left < len && this.values[left] < this.values[smallest]) smallest = left;
-      if (right < len && this.values[right] < this.values[smallest]) smallest = right;
-      if (smallest === i) break;
-      this.swap(i, smallest);
-      i = smallest;
+  /** Pops the minimum cell into `lastIndex` / `lastValue` without allocating. */
+  pop(): boolean {
+    if (this.count === 0) return false;
+    this.lastIndex = this.indices[0];
+    this.lastValue = this.values[0];
+    this.count -= 1;
+    if (this.count > 0) {
+      const indices = this.indices;
+      const values = this.values;
+      const lastIndex = indices[this.count];
+      const lastValue = values[this.count];
+      let i = 0;
+      const len = this.count;
+      while (true) {
+        const left = (i << 1) + 1;
+        if (left >= len) break;
+        const right = left + 1;
+        let smallest = left;
+        if (right < len && values[right] < values[left]) smallest = right;
+        if (values[smallest] >= lastValue) break;
+        indices[i] = indices[smallest];
+        values[i] = values[smallest];
+        i = smallest;
+      }
+      indices[i] = lastIndex;
+      values[i] = lastValue;
     }
-  }
-
-  private swap(a: number, b: number): void {
-    const ti = this.indices[a];
-    this.indices[a] = this.indices[b];
-    this.indices[b] = ti;
-    const tv = this.values[a];
-    this.values[a] = this.values[b];
-    this.values[b] = tv;
+    return true;
   }
 }
 
@@ -250,30 +262,83 @@ const NEIGHBORS: ReadonlyArray<readonly [number, number, number]> = [
 /**
  * Generates a unique 2D anisotropic ignition-time field propagating from
  * the given normalized ignition corner (default bottom-right: 0.96, 0.96).
+ *
+ * Large grids are solved on a coarse lattice (2× reduced) and bilinearly
+ * upsampled: the flame front only needs smooth low/mid-frequency structure,
+ * while fine fiber jitter is applied per-pixel in the renderer. This cuts the
+ * build cost by ~4×, and builders can be advanced frame-by-frame with
+ * `step(budgetMs)` so the burn animation stays at 60fps from the first frame.
  */
-export function createPaperBurnField(
-  width: number,
-  height: number,
-  seed: number,
-  originX: number = 0.96,
-  originY: number = 0.96,
-): PaperBurnField {
-  const intSeed = Math.floor(Math.abs(seed) * 9973) + 13;
-  const total = width * height;
-  const burnTime = new Float32Array(total);
-  const fuelNoise = new Float32Array(total);
-  const fiberNoise = new Float32Array(total);
-  const speed = new Float32Array(total);
-  const visited = new Uint8Array(total);
+export interface PaperBurnFieldBuilder {
+  /** Processes up to `budgetMs` milliseconds of work; returns the field once ready. */
+  step(budgetMs?: number): PaperBurnField | null;
+}
 
-  burnTime.fill(Infinity);
+class IncrementalBurnFieldBuilder implements PaperBurnFieldBuilder {
+  private readonly intSeed: number;
+  private readonly total: number;
+  private readonly stepSize: number;
+  private readonly cw: number;
+  private readonly ch: number;
+  private readonly coarseTotal: number;
 
-  // Precompute heterogeneous paper fuel density, damp patches, and directional fibers
-  for (let y = 0; y < height; y += 1) {
-    const ny = y / height;
-    for (let x = 0; x < width; x += 1) {
-      const nx = x / width;
-      const idx = y * width + x;
+  private readonly coarseBurnTime: Float32Array;
+  private readonly coarseFuel: Float32Array;
+  private readonly coarseFiber: Float32Array;
+  private readonly speed: Float32Array;
+  private readonly visited: Uint8Array;
+  private readonly coarseGradX: Float32Array;
+  private readonly coarseGradY: Float32Array;
+  private readonly heap: MinHeap;
+
+  private burnTime!: Float32Array;
+  private fuelNoise!: Float32Array;
+  private fiberNoise!: Float32Array;
+  private gradX!: Float32Array;
+  private gradY!: Float32Array;
+
+  private readonly neighborOffsets = new Int32Array(8);
+  private readonly neighborCosts = new Float64Array(8);
+  private readonly neighborUpBias = new Float32Array(8);
+
+  private phase: 0 | 1 | 2 | 3 | 4 = 0;
+  private noiseY = 0;
+  private gradRowY = 1;
+  private upsampleY = 0;
+  private maxTime = 0;
+  private field: PaperBurnField | null = null;
+
+  constructor(
+    private readonly width: number,
+    private readonly height: number,
+    seed: number,
+    private readonly originX: number,
+    private readonly originY: number,
+  ) {
+    this.intSeed = Math.floor(Math.abs(seed) * 9973) + 13;
+    this.total = width * height;
+    this.stepSize = this.total > 40000 ? 2 : 1;
+    this.cw = Math.ceil(width / this.stepSize);
+    this.ch = Math.ceil(height / this.stepSize);
+    this.coarseTotal = this.cw * this.ch;
+
+    this.coarseBurnTime = new Float32Array(this.coarseTotal);
+    this.coarseFuel = new Float32Array(this.coarseTotal);
+    this.coarseFiber = new Float32Array(this.coarseTotal);
+    this.speed = new Float32Array(this.coarseTotal);
+    this.visited = new Uint8Array(this.coarseTotal);
+    this.coarseGradX = new Float32Array(this.coarseTotal);
+    this.coarseGradY = new Float32Array(this.coarseTotal);
+    this.coarseBurnTime.fill(Infinity);
+    this.heap = new MinHeap(Math.max(64, this.coarseTotal));
+  }
+
+  private computeNoiseRow(y: number): void {
+    const { cw, height, width, stepSize, intSeed, coarseFuel, coarseFiber, speed } = this;
+    const ny = (y * stepSize) / height;
+    for (let x = 0; x < cw; x += 1) {
+      const nx = (x * stepSize) / width;
+      const idx = y * cw + x;
 
       // Coarse flame tongues & damp resistance zones
       const macro = fbm2D(nx * 3.8 + 1.3, ny * 4.1 + 2.7, intSeed, 4);
@@ -289,8 +354,8 @@ export function createPaperBurnField(
       const edgeBoost = edgeDist < 0.08 ? 1 + (0.08 - edgeDist) * 4.2 : 1;
 
       const fuel = 0.56 * macro + 0.44 * meso;
-      fuelNoise[idx] = fuel;
-      fiberNoise[idx] = fiber;
+      coarseFuel[idx] = fuel;
+      coarseFiber[idx] = fiber;
 
       // High contrast speed creates authentic fingers, coves, and occasional isolated islands
       const rawSpeed = 0.24 + Math.pow(fuel, 1.55) * 1.45 + (fiber - 0.5) * 0.26;
@@ -298,93 +363,256 @@ export function createPaperBurnField(
     }
   }
 
-  // Primary ignition seed at bottom-right corner
-  const startX = Math.max(0, Math.min(width - 1, Math.round(originX * (width - 1))));
-  const startY = Math.max(0, Math.min(height - 1, Math.round(originY * (height - 1))));
-  const startIdx = startY * width + startX;
+  private initIgnition(): void {
+    const { cw, ch, coarseBurnTime, heap, originX, originY } = this;
+    const startX = Math.max(0, Math.min(cw - 1, Math.round(originX * (cw - 1))));
+    const startY = Math.max(0, Math.min(ch - 1, Math.round(originY * (ch - 1))));
+    const startIdx = startY * cw + startX;
 
-  const heap = new MinHeap();
-  burnTime[startIdx] = 0;
-  heap.push(startIdx, 0);
+    coarseBurnTime[startIdx] = 0;
+    heap.push(startIdx, 0);
 
-  // Subtle secondary hot-spot slightly offset from corner for a fuller ignited ember arc
-  const sx2 = Math.max(0, Math.min(width - 1, startX - Math.round(width * 0.03)));
-  const sy2 = Math.max(0, Math.min(height - 1, startY - Math.round(height * 0.015)));
-  const idx2 = sy2 * width + sx2;
-  if (idx2 !== startIdx) {
-    burnTime[idx2] = 0.45;
-    heap.push(idx2, 0.45);
+    // Subtle secondary hot-spot slightly offset from corner for a fuller ignited ember arc
+    const sx2 = Math.max(0, Math.min(cw - 1, startX - Math.round(cw * 0.03)));
+    const sy2 = Math.max(0, Math.min(ch - 1, startY - Math.round(ch * 0.015)));
+    const idx2 = sy2 * cw + sx2;
+    if (idx2 !== startIdx) {
+      coarseBurnTime[idx2] = 0.45;
+      heap.push(idx2, 0.45);
+    }
   }
 
-  let maxTime = 0;
+  private normalizeCoarse(): void {
+    const invMax = this.maxTime > 0 ? 1 / this.maxTime : 1;
+    const burnTime = this.coarseBurnTime;
+    for (let i = 0; i < this.coarseTotal; i += 1) {
+      burnTime[i] = Math.min(1, Math.max(0, burnTime[i] * invMax));
+    }
+  }
 
-  while (heap.size > 0) {
-    const popped = heap.pop()!;
-    const currIdx = popped.index;
-    if (visited[currIdx]) continue;
-    visited[currIdx] = 1;
+  private computeGradRow(y: number): void {
+    const { cw, coarseBurnTime, coarseGradX, coarseGradY } = this;
+    for (let x = 1; x < cw - 1; x += 1) {
+      const idx = y * cw + x;
+      const gx = coarseBurnTime[idx + 1] - coarseBurnTime[idx - 1];
+      const gy = coarseBurnTime[idx + cw] - coarseBurnTime[idx - cw];
+      const mag = Math.hypot(gx, gy) || 1;
+      coarseGradX[idx] = gx / mag;
+      coarseGradY[idx] = gy / mag;
+    }
+  }
 
-    const currT = popped.value;
-    if (currT > maxTime) maxTime = currT;
+  private upsampleRow(y: number): void {
+    const {
+      width,
+      stepSize,
+      cw,
+      ch,
+      coarseBurnTime,
+      coarseFuel,
+      coarseFiber,
+      coarseGradX,
+      coarseGradY,
+      burnTime,
+      fuelNoise,
+      fiberNoise,
+      gradX,
+      gradY,
+    } = this;
+    const fy = y / stepSize;
+    const y0 = Math.min(ch - 1, Math.floor(fy));
+    const y1 = Math.min(ch - 1, y0 + 1);
+    const ty = fy - y0;
+    const wy0 = 1 - ty;
+    const wy1 = ty;
+    const row0 = y0 * cw;
+    const row1 = y1 * cw;
+    const outRow = y * width;
+    for (let x = 0; x < width; x += 1) {
+      const fx = x / stepSize;
+      const x0 = Math.min(cw - 1, Math.floor(fx));
+      const x1 = Math.min(cw - 1, x0 + 1);
+      const tx = fx - x0;
+      const w00 = (1 - tx) * wy0;
+      const w10 = tx * wy0;
+      const w01 = (1 - tx) * wy1;
+      const w11 = tx * wy1;
+      const i00 = row0 + x0;
+      const i10 = row0 + x1;
+      const i01 = row1 + x0;
+      const i11 = row1 + x1;
+      const out = outRow + x;
+      burnTime[out] =
+        coarseBurnTime[i00] * w00 +
+        coarseBurnTime[i10] * w10 +
+        coarseBurnTime[i01] * w01 +
+        coarseBurnTime[i11] * w11;
+      fuelNoise[out] =
+        coarseFuel[i00] * w00 + coarseFuel[i10] * w10 + coarseFuel[i01] * w01 + coarseFuel[i11] * w11;
+      fiberNoise[out] =
+        coarseFiber[i00] * w00 +
+        coarseFiber[i10] * w10 +
+        coarseFiber[i01] * w01 +
+        coarseFiber[i11] * w11;
+      gradX[out] =
+        coarseGradX[i00] * w00 + coarseGradX[i10] * w10 + coarseGradX[i01] * w01 + coarseGradX[i11] * w11;
+      gradY[out] =
+        coarseGradY[i00] * w00 + coarseGradY[i10] * w10 + coarseGradY[i01] * w01 + coarseGradY[i11] * w11;
+    }
+  }
 
-    const cx = currIdx % width;
-    const cy = (currIdx - cx) / width;
+  private finalize(): PaperBurnField {
+    this.field = {
+      width: this.width,
+      height: this.height,
+      burnTime: this.burnTime,
+      fuelNoise: this.fuelNoise,
+      fiberNoise: this.fiberNoise,
+      gradX: this.gradX,
+      gradY: this.gradY,
+      originX: this.originX,
+      originY: this.originY,
+      seed: this.intSeed,
+    };
+    this.phase = 4;
+    return this.field;
+  }
 
-    for (let k = 0; k < NEIGHBORS.length; k += 1) {
-      const [dx, dy, dist] = NEIGHBORS[k];
-      const nx = cx + dx;
-      const ny = cy + dy;
-      if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
+  step(budgetMs: number = Infinity): PaperBurnField | null {
+    if (this.field) return this.field;
+    const unlimited = budgetMs === Infinity;
+    const deadline = unlimited ? Infinity : performance.now() + budgetMs;
+    const overBudget = () => !unlimited && performance.now() >= deadline;
 
-      const nIdx = ny * width + nx;
-      if (visited[nIdx]) continue;
+    // Phase 0: heterogeneous fuel density, fibers and regional burn speeds
+    while (this.phase === 0) {
+      this.computeNoiseRow(this.noiseY);
+      this.noiseY += 1;
+      if (this.noiseY >= this.ch) {
+        this.initIgnition();
+        this.phase = 1;
+        break;
+      }
+      if (overBudget()) return null;
+    }
 
-      // Buoyancy bias: flames travel upward faster than downward
-      const upwardBias = dy < 0 ? 0.78 : dy > 0 ? 1.18 : 0.96;
-      const avgSpeed = 0.5 * (speed[currIdx] + speed[nIdx]);
-      const stepCost = (dist * upwardBias) / avgSpeed;
-      const nextT = currT + stepCost;
+    // Phase 1: Dijkstra / fast-marching ignition arrival times on the coarse lattice
+    if (this.phase === 1 && this.heap.size > 0) {
+      const { heap, visited, cw, ch, speed, coarseBurnTime, neighborOffsets, neighborCosts, neighborUpBias } = this;
+      let pops = 0;
+      while (heap.pop()) {
+        const currIdx = heap.lastIndex;
+        const currT = heap.lastValue;
+        pops += 1;
+        if (visited[currIdx]) {
+          if ((pops & 1023) === 0 && overBudget()) return null;
+          continue;
+        }
+        visited[currIdx] = 1;
+        if (currT > this.maxTime) this.maxTime = currT;
 
-      if (nextT < burnTime[nIdx]) {
-        burnTime[nIdx] = nextT;
-        heap.push(nIdx, nextT);
+        const cx = currIdx % cw;
+        const cy = (currIdx - cx) / cw;
+
+        // Cache the 8 neighbor metadata once per popped cell
+        let neighborCount = 0;
+        for (let k = 0; k < NEIGHBORS.length; k += 1) {
+          const [dx, dy, dist] = NEIGHBORS[k];
+          const nx = cx + dx;
+          const ny = cy + dy;
+          if (nx < 0 || nx >= cw || ny < 0 || ny >= ch) continue;
+          neighborOffsets[neighborCount] = currIdx + dy * cw + dx;
+          neighborCosts[neighborCount] = dist;
+          neighborUpBias[neighborCount] = dy < 0 ? 0.78 : dy > 0 ? 1.18 : 0.96;
+          neighborCount += 1;
+        }
+
+        const currSpeed = speed[currIdx];
+        for (let k = 0; k < neighborCount; k += 1) {
+          const nIdx = neighborOffsets[k];
+          if (visited[nIdx]) continue;
+          const avgSpeed = 0.5 * (currSpeed + speed[nIdx]);
+          const nextT = currT + (neighborCosts[k] * neighborUpBias[k]) / avgSpeed;
+          if (nextT < coarseBurnTime[nIdx]) {
+            coarseBurnTime[nIdx] = nextT;
+            heap.push(nIdx, nextT);
+          }
+        }
+        if ((pops & 1023) === 0 && overBudget()) return null;
       }
     }
-  }
-
-  // Normalize arrival times strictly to [0, 1]
-  const invMax = maxTime > 0 ? 1 / maxTime : 1;
-  for (let i = 0; i < total; i += 1) {
-    burnTime[i] = Math.min(1, Math.max(0, burnTime[i] * invMax));
-  }
-
-  // Compute local unit travel gradient for shadow offset & flame orientation
-  const gradX = new Float32Array(total);
-  const gradY = new Float32Array(total);
-  for (let y = 1; y < height - 1; y += 1) {
-    for (let x = 1; x < width - 1; x += 1) {
-      const idx = y * width + x;
-      const gx = burnTime[idx + 1] - burnTime[idx - 1];
-      const gy = burnTime[idx + width] - burnTime[idx - width];
-      const mag = Math.hypot(gx, gy) || 1;
-      gradX[idx] = gx / mag;
-      gradY[idx] = gy / mag;
+    if (this.phase === 1) {
+      this.normalizeCoarse();
+      this.phase = 2;
+      this.gradRowY = 1;
     }
-  }
 
-  return {
-    width,
-    height,
-    burnTime,
-    fuelNoise,
-    fiberNoise,
-    gradX,
-    gradY,
-    originX,
-    originY,
-    seed: intSeed,
-  };
+    // Phase 2: local travel gradient for shadow offset & flame orientation
+    if (this.phase === 2) {
+      while (this.gradRowY < this.ch - 1) {
+        this.computeGradRow(this.gradRowY);
+        this.gradRowY += 1;
+        if (overBudget()) return null;
+      }
+      if (this.stepSize === 1) {
+        this.burnTime = this.coarseBurnTime;
+        this.fuelNoise = this.coarseFuel;
+        this.fiberNoise = this.coarseFiber;
+        this.gradX = this.coarseGradX;
+        this.gradY = this.coarseGradY;
+        return this.finalize();
+      }
+      this.burnTime = new Float32Array(this.total);
+      this.fuelNoise = new Float32Array(this.total);
+      this.fiberNoise = new Float32Array(this.total);
+      this.gradX = new Float32Array(this.total);
+      this.gradY = new Float32Array(this.total);
+      this.phase = 3;
+      this.upsampleY = 0;
+    }
+
+    // Phase 3: bilinear upsample of all fields to full resolution
+    if (this.phase === 3) {
+      while (this.upsampleY < this.height) {
+        this.upsampleRow(this.upsampleY);
+        this.upsampleY += 1;
+        if ((this.upsampleY & 7) === 0 && overBudget()) return null;
+      }
+      return this.finalize();
+    }
+
+    return this.field;
+  }
 }
+
+export function createPaperBurnFieldBuilder(
+  width: number,
+  height: number,
+  seed: number,
+  originX: number = 0.96,
+  originY: number = 0.96,
+): PaperBurnFieldBuilder {
+  return new IncrementalBurnFieldBuilder(width, height, seed, originX, originY);
+}
+
+export function createPaperBurnField(
+  width: number,
+  height: number,
+  seed: number,
+  originX: number = 0.96,
+  originY: number = 0.96,
+): PaperBurnField {
+  const builder = new IncrementalBurnFieldBuilder(width, height, seed, originX, originY);
+  const field = builder.step(Infinity);
+  if (field) return field;
+  // Defensive: an unlimited step always completes, but keep draining if interrupted
+  let next = builder.step(Number.MAX_SAFE_INTEGER);
+  while (!next) {
+    next = builder.step(Number.MAX_SAFE_INTEGER);
+  }
+  return next;
+}
+
 
 /**
  * Steps volumetric smoke puffs, glowing embers, and fluttering ash flakes through
