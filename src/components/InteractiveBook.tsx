@@ -45,12 +45,12 @@ import {
   preloadRelatedPlates,
   resolvePlateAsset,
 } from '../utils/plates';
+import type { AppUpdateStatus, AppVersionInfo } from '../utils/appVersion';
 import { useIsPortraitPhone } from '../hooks/useIsPortraitPhone';
 import { BookAboutSpread } from './BookAboutSpread';
 import { BookHistorySpread } from './BookHistorySpread';
 import { BookIndexSpread } from './BookIndexSpread';
 import { BrandedQuestionInput } from './BrandedQuestionInput';
-import { BurningPageOverlay } from './BurningPageOverlay';
 import { CelestialAstrolabe } from './CelestialAstrolabe';
 import {
   captureTargetsToCanvas,
@@ -116,7 +116,7 @@ interface InteractiveBookProps {
   onFlipAgain: () => void;
   onPrevRecord?: () => void;
   onNextRecord?: () => void;
-  onCopyAnswerText?: (text: string) => void;
+  onCopyAnswerText?: (text: string, lang?: 'zh' | 'en') => void;
   onUpdateNote?: (id: string, note: string) => void;
   onClearChapter: () => void;
   onOpenSpread: (kind: SpreadKind) => void;
@@ -150,10 +150,19 @@ interface InteractiveBookProps {
   ) => Promise<{ ok: boolean; message: string }> | { ok: boolean; message: string };
   onImportBackup?: (file: File, scope: BackupScope) => Promise<{ ok: boolean; message: string }>;
   onForceClearCache?: () => Promise<{ ok: boolean; message: string }>;
-  resetAnimState?: 'idle' | 'burning' | 'rebirth';
+  resetAnimState?: 'idle' | 'burning' | 'interlude' | 'rebirth';
   resetDialogOpen?: boolean;
   onRequestResetAll?: () => void;
-  onResetBurnFinished?: () => void;
+  captureBookSnapshotRef?: React.MutableRefObject<
+    | (() => (CapturedPageSnapshot & {
+        bounds: { left: number; top: number; width: number; height: number };
+      }) | null)
+    | null
+  >;
+  localVersion?: AppVersionInfo;
+  remoteVersion?: AppVersionInfo | null;
+  updateStatus?: AppUpdateStatus;
+  onCheckOrApplyUpdate?: () => void;
 }
 
 function PlateFallbackOrnament() {
@@ -565,7 +574,11 @@ export function InteractiveBook({
   resetAnimState = 'idle',
   resetDialogOpen = false,
   onRequestResetAll,
-  onResetBurnFinished,
+  captureBookSnapshotRef,
+  localVersion,
+  remoteVersion = null,
+  updateStatus = 'idle',
+  onCheckOrApplyUpdate,
 }: InteractiveBookProps) {
   const [coverImgError, setCoverImgError] = useState(false);
   const [plateImgErrors, setPlateImgErrors] = useState<Record<string, boolean>>({});
@@ -576,7 +589,7 @@ export function InteractiveBook({
   const [ribbonAnim, setRibbonAnim] = useState<'idle' | 'in' | 'out'>(() =>
     currentRecord?.isFavorite ? 'in' : 'idle',
   );
-  const [answerCopiedFlash, setAnswerCopiedFlash] = useState(false);
+  const [answerCopiedFlash, setAnswerCopiedFlash] = useState<'zh' | 'en' | null>(null);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
   const [cameraSide, setCameraSide] = useState<'left' | 'right'>('right');
@@ -584,12 +597,6 @@ export function InteractiveBook({
   const [isPendingAnswerReveal, setIsPendingAnswerReveal] = useState(false);
   const [displaySpreadKind, setDisplaySpreadKind] = useState<SpreadKind>(spreadKind);
   const [showRotateHint, setShowRotateHint] = useState(false);
-  const [fullBookBurn, setFullBookBurn] = useState<{
-    key: number;
-    seed: number;
-    snapshot: CapturedPageSnapshot;
-    rect: { left: number; top: number; width: number; height: number };
-  } | null>(null);
   const burnCaptureCacheRef = useRef<{
     snapshot: CapturedPageSnapshot;
     bounds: { left: number; top: number; width: number; height: number };
@@ -602,8 +609,6 @@ export function InteractiveBook({
   const spreadInsetRef = useRef<HTMLDivElement>(null);
   const prevPhaseRef = useRef<BookPhase>(phase);
   const prevRecordIdRef = useRef<string | undefined>(currentRecord?.id);
-  const onResetBurnFinishedRef = useRef(onResetBurnFinished);
-  onResetBurnFinishedRef.current = onResetBurnFinished;
 
   // Collect the whole book (spread + right-edge tabs + portrait dock) as burn targets
   const collectBurnTargets = (): CaptureTarget[] | null => {
@@ -618,6 +623,33 @@ export function InteractiveBook({
     return targets;
   };
 
+  // Expose live/cached book snapshot capture to App for full-viewport burn transition
+  useEffect(() => {
+    if (!captureBookSnapshotRef) return;
+    captureBookSnapshotRef.current = () => {
+      const cache = burnCaptureCacheRef.current;
+      burnCaptureCacheRef.current = null;
+      if (
+        cache &&
+        cache.viewportW === window.innerWidth &&
+        cache.viewportH === window.innerHeight
+      ) {
+        return {
+          canvas: cache.snapshot.canvas,
+          width: cache.snapshot.width,
+          height: cache.snapshot.height,
+          isDark: cache.snapshot.isDark,
+          bounds: cache.bounds,
+        };
+      }
+      const targets = collectBurnTargets();
+      return targets ? captureTargetsToCanvas(targets, 900) : null;
+    };
+    return () => {
+      captureBookSnapshotRef.current = null;
+    };
+  });
+
   // Warm the snapshot while the 5s reset countdown is open so confirming never hitches
   useEffect(() => {
     if (!resetDialogOpen || resetAnimState !== 'idle' || reducedMotion) return;
@@ -627,7 +659,7 @@ export function InteractiveBook({
       if (cancelled) return;
       const targets = collectBurnTargets();
       if (!targets) return;
-      const captured = captureTargetsToCanvas(targets, 720);
+      const captured = captureTargetsToCanvas(targets, 900);
       if (!captured) return;
       burnCaptureCacheRef.current = {
         snapshot: captured,
@@ -662,58 +694,6 @@ export function InteractiveBook({
       burnCaptureCacheRef.current = null;
     }
   }, [resetDialogOpen, resetAnimState]);
-
-  useEffect(() => {
-    if (resetAnimState !== 'burning') {
-      setFullBookBurn(null);
-      return;
-    }
-    const stageEl = bookStageRef.current;
-    const spreadEl = spreadInsetRef.current;
-    if (reducedMotion || !spreadEl || !stageEl) {
-      const timer = window.setTimeout(() => onResetBurnFinishedRef.current?.(), 180);
-      return () => window.clearTimeout(timer);
-    }
-
-    // Prefer the snapshot warmed during the confirm countdown when geometry still matches
-    const cache = burnCaptureCacheRef.current;
-    burnCaptureCacheRef.current = null;
-    let captured: (CapturedPageSnapshot & {
-      bounds: { left: number; top: number; width: number; height: number };
-    }) | null = null;
-    if (
-      cache &&
-      cache.viewportW === window.innerWidth &&
-      cache.viewportH === window.innerHeight
-    ) {
-      captured = {
-        canvas: cache.snapshot.canvas,
-        width: cache.snapshot.width,
-        height: cache.snapshot.height,
-        isDark: cache.snapshot.isDark,
-        bounds: cache.bounds,
-      };
-    } else {
-      const targets = collectBurnTargets();
-      captured = targets ? captureTargetsToCanvas(targets, 720) : null;
-    }
-    if (!captured) {
-      const timer = window.setTimeout(() => onResetBurnFinishedRef.current?.(), 180);
-      return () => window.clearTimeout(timer);
-    }
-    const stageRect = stageEl.getBoundingClientRect();
-    setFullBookBurn({
-      key: Date.now(),
-      seed: Math.random() * 1000 + (Date.now() % 97),
-      snapshot: captured,
-      rect: {
-        left: captured.bounds.left - stageRect.left,
-        top: captured.bounds.top - stageRect.top,
-        width: captured.bounds.width,
-        height: captured.bounds.height,
-      },
-    });
-  }, [resetAnimState, reducedMotion]);
   const prevRibbonStateRef = useRef<{ id: string | undefined; fav: boolean }>({
     id: currentRecord?.id,
     fav: Boolean(currentRecord?.isFavorite),
@@ -904,9 +884,9 @@ export function InteractiveBook({
   );
   const plateFailed = Boolean(plateImgErrors[plateAsset.src]);
 
-  // Eagerly decode the current plate immediately and warm only its same-chapter family during idle time
+  // Eagerly decode the current plate at high priority and warm its same-chapter family during idle time
   useEffect(() => {
-    preloadPlateSrc(plateAsset.src);
+    void preloadPlateSrc(plateAsset.src, true);
     const win = window as Window & {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
       cancelIdleCallback?: (id: number) => void;
@@ -991,16 +971,16 @@ export function InteractiveBook({
     return () => pageEl.removeEventListener('wheel', handleWheel);
   }, [displaySpreadKind, isClosedVisual, isEditingNote, phase, onPrevRecord, onNextRecord]);
 
-  const handleCopyAnswer = (text: string) => {
+  const handleCopyAnswer = (text: string, lang: 'zh' | 'en' = 'zh') => {
     if (!onCopyAnswerText) return;
-    onCopyAnswerText(text);
-    setAnswerCopiedFlash(true);
+    onCopyAnswerText(text, lang);
+    setAnswerCopiedFlash(lang);
     if (copyFlashTimerRef.current !== null) {
       window.clearTimeout(copyFlashTimerRef.current);
     }
     copyFlashTimerRef.current = window.setTimeout(() => {
       copyFlashTimerRef.current = null;
-      setAnswerCopiedFlash(false);
+      setAnswerCopiedFlash(null);
     }, 1800);
   };
 
@@ -1167,6 +1147,10 @@ export function InteractiveBook({
           onImportBackup={onImportBackup}
           onForceClearCache={onForceClearCache}
           onRequestResetAll={onRequestResetAll}
+          localVersion={localVersion}
+          remoteVersion={remoteVersion}
+          updateStatus={updateStatus}
+          onCheckOrApplyUpdate={onCheckOrApplyUpdate}
         />
       );
     }
@@ -1211,11 +1195,14 @@ export function InteractiveBook({
                     key={plateAsset.src}
                     src={plateAsset.src}
                     alt={plateAsset.alt}
+                    loading="eager"
+                    decoding="async"
+                    fetchPriority="high"
                     referrerPolicy="no-referrer"
                     onError={() =>
                       setPlateImgErrors((prev) => ({ ...prev, [plateAsset.src]: true }))
                     }
-                    className={`bookplate-etching h-full w-full object-cover opacity-90 transition-opacity duration-300 dark:opacity-95 ${plateAsset.scaleClass}`}
+                    className={`bookplate-etching h-full w-full object-cover opacity-90 transition-opacity duration-200 dark:opacity-95 ${plateAsset.scaleClass}`}
                   />
                 ) : (
                   <PlateFallbackOrnament />
@@ -1365,22 +1352,34 @@ export function InteractiveBook({
                     <button
                       type="button"
                       data-testid="answer-copy-text"
-                      onClick={() => handleCopyAnswer(currentRecord.answer)}
-                      data-tooltip={answerCopiedFlash ? '已复制' : '轻点复制'}
-                      data-tooltip-tone={answerCopiedFlash ? 'success' : undefined}
-                      className="cursor-pointer rounded-xl px-2.5 py-0.5 text-center transition-colors hover:bg-[#231d17]/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:hover:bg-white/[0.08] dark:focus-visible:ring-[#d7b982]"
+                      onClick={() => handleCopyAnswer(currentRecord.answer, 'zh')}
+                      data-tooltip={answerCopiedFlash === 'zh' ? '已复制' : '轻点复制'}
+                      data-tooltip-tone={answerCopiedFlash === 'zh' ? 'success' : undefined}
+                      className={`cursor-pointer rounded-xl px-2.5 py-0.5 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982] ${
+                        answerCopiedFlash === 'zh'
+                          ? 'bg-[#2f7a44]/10 text-[#235d34] dark:bg-[#78be8a]/16 dark:text-[#a8e0b6]'
+                          : 'hover:bg-[#231d17]/[0.06] dark:hover:bg-white/[0.08]'
+                      }`}
                     >
                       {currentRecord.answer}
                     </button>
                   </h2>
                   {originalAnswer ? (
-                    <p
+                    <button
+                      type="button"
                       lang="en"
                       data-testid="answer-original-text"
-                      className="font-engraved-italic max-w-[17.5rem] text-balance text-[12px] leading-snug tracking-[0.14em] text-[#8a7860] dark:text-[#a8a394] sm:max-w-[21rem] sm:text-[13px] [@media(max-height:540px)]:text-[11px]"
+                      onClick={() => handleCopyAnswer(originalAnswer, 'en')}
+                      data-tooltip={answerCopiedFlash === 'en' ? '已复制' : '轻点复制英文'}
+                      data-tooltip-tone={answerCopiedFlash === 'en' ? 'success' : undefined}
+                      className={`font-engraved-italic max-w-[17.5rem] cursor-pointer rounded-lg px-2 py-0.5 text-balance text-[12px] leading-snug tracking-[0.14em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] sm:max-w-[21rem] sm:text-[13px] dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:text-[11px] ${
+                        answerCopiedFlash === 'en'
+                          ? 'bg-[#2f7a44]/10 text-[#235d34] dark:bg-[#78be8a]/16 dark:text-[#a8e0b6]'
+                          : 'text-[#8a7860] hover:bg-[#231d17]/[0.05] dark:text-[#a8a394] dark:hover:bg-white/[0.07]'
+                      }`}
                     >
                       {originalAnswer}
-                    </p>
+                    </button>
                   ) : null}
                 </div>
                 <div
@@ -1392,7 +1391,6 @@ export function InteractiveBook({
                     type="button"
                     disabled={isTurning}
                     onClick={onFlipAgain}
-                    data-tooltip="再翻一页"
                     className="archival-btn-surface inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-xs tracking-wider transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:cursor-not-allowed disabled:opacity-45 dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:px-3 [@media(max-height:540px)]:text-[11px]"
                   >
                     <Shuffle className="h-3.5 w-3.5 [@media(max-height:540px)]:h-3 [@media(max-height:540px)]:w-3" aria-hidden="true" />
@@ -1633,10 +1631,10 @@ export function InteractiveBook({
     );
   };
 
-  // Hard isolation: inline styles do not depend on stylesheet cascade/cache, so the
-  // live spread, side tabs and portrait dock can never bleed through burned-out pixels.
-  const burnOverlayActive = Boolean(fullBookBurn && resetAnimState === 'burning');
-  const burnHiddenStyle = burnOverlayActive ? { visibility: 'hidden' as const, opacity: 0 } : undefined;
+  const burnHiddenStyle =
+    resetAnimState === 'burning' || resetAnimState === 'interlude'
+      ? { visibility: 'hidden' as const, opacity: 0 }
+      : undefined;
 
   return (
     <div
@@ -1653,7 +1651,6 @@ export function InteractiveBook({
       data-reduced-motion={reducedMotion ? 'reduce' : 'no-preference'}
       data-bookmarked={isBookmarked ? 'true' : 'false'}
       data-reset-anim={resetAnimState}
-      data-burn-overlay={fullBookBurn ? 'true' : undefined}
     >
       {/* ─── ANTIQUE LEATHER TOME (Portrait pans a camera across one half-page; Landscape & Desktop show full 2-page spread) ─── */}
       <div
@@ -2020,34 +2017,6 @@ export function InteractiveBook({
         </div>
       ) : null}
 
-      {/* Full-book burning simulation rendered outside book-assembly so flames & smoke stay bright as the book vanishes */}
-      {fullBookBurn && resetAnimState === 'burning' ? (
-        <div
-          aria-hidden="true"
-          style={{
-            left: `${fullBookBurn.rect.left}px`,
-            top: `${fullBookBurn.rect.top}px`,
-            width: `${fullBookBurn.rect.width}px`,
-            height: `${fullBookBurn.rect.height}px`,
-          }}
-          className="pointer-events-none absolute z-50"
-        >
-          <BurningPageOverlay
-            key={`full-book-burn-${fullBookBurn.key}`}
-            snapshot={fullBookBurn.snapshot}
-            roundedClassName=""
-            seed={fullBookBurn.seed}
-            originX={0.5}
-            originY={0.94}
-            opaqueCharredBackdrop
-            durationMs={2850}
-            onComplete={() => {
-              setFullBookBurn(null);
-              onResetBurnFinishedRef.current?.();
-            }}
-          />
-        </div>
-      ) : null}
     </div>
   );
 }

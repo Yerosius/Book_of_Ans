@@ -6,8 +6,20 @@ import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
+  const pkgPath = path.resolve(__dirname, 'package.json');
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8')) as { version?: string };
+  const appVersion = pkg.version?.trim() || '1.0.0';
+  const nowIso = new Date().toISOString();
+  const stamp = nowIso.replace(/[-:T]/g, '').slice(0, 12);
+  const buildId = `${appVersion}-${stamp}`;
+
   return {
     base: './',
+    define: {
+      __APP_VERSION__: JSON.stringify(appVersion),
+      __APP_BUILD_ID__: JSON.stringify(buildId),
+      __APP_BUILT_AT__: JSON.stringify(nowIso),
+    },
     plugins: [
       react(),
       tailwindcss(),
@@ -111,6 +123,28 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
+        },
+      },
+      {
+        name: 'emit-version-json',
+        apply: 'build',
+        closeBundle(error?: Error): void {
+          if (error) return;
+          const distDir = path.resolve(__dirname, 'dist');
+          if (!fs.existsSync(distDir)) return;
+          fs.writeFileSync(
+            path.resolve(distDir, 'version.json'),
+            JSON.stringify(
+              {
+                version: appVersion,
+                buildId,
+                builtAt: nowIso,
+              },
+              null,
+              2,
+            ) + '\n',
+            'utf-8',
+          );
         },
       },
     ],

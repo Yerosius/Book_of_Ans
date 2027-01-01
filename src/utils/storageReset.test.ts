@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { clearAllSiteLocalData, clearSiteOfflineCaches } from './storageReset';
+import {
+  clearAllSiteLocalData,
+  clearSiteOfflineCaches,
+  formatCycleLabel,
+  loadCycleCount,
+  saveCycleCount,
+} from './storageReset';
 
 function withMockBrowserGlobals(
   setup: {
@@ -134,4 +140,24 @@ test('clearAllSiteLocalData wipes localStorage, sessionStorage, caches, service 
     assert.equal(win._localStore.size, 0);
     assert.equal(win._sessionStore.size, 0);
   });
+});
+
+test('cycle count load/save and formatCycleLabel handle playthrough labels', () => {
+  const map = new Map<string, string>();
+  const storage = {
+    getItem: (k: string) => map.get(k) ?? null,
+    setItem: (k: string, v: string) => void map.set(k, v),
+  };
+  assert.equal(loadCycleCount(storage), 1);
+  saveCycleCount(2, storage);
+  assert.equal(loadCycleCount(storage), 2);
+  saveCycleCount(-5, storage);
+  assert.equal(loadCycleCount(storage), 1);
+
+  assert.equal(formatCycleLabel(1), '一周目');
+  assert.equal(formatCycleLabel(2), '二周目');
+  assert.equal(formatCycleLabel(10), '十周目');
+  assert.equal(formatCycleLabel(12), '十二周目');
+  assert.equal(formatCycleLabel(23), '二十三周目');
+  assert.equal(formatCycleLabel(105), '第 105 周目');
 });

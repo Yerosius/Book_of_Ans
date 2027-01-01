@@ -313,16 +313,37 @@ export function getRelatedPlateSrcs(currentPlate: BookPlateAsset): string[] {
  * Eagerly preloads and decodes a copperplate engraving image so flipping
  * pages never flashes blank or waits on first-time network fetches.
  */
-export function preloadPlateSrc(src: string): void {
-  if (typeof window === 'undefined' || !src || preloadedCache.has(src)) return;
+export function preloadPlateSrc(src: string, highPriority = false): Promise<void> {
+  if (typeof window === 'undefined' || !src) return Promise.resolve();
+  const existing = preloadedCache.get(src);
+  if (existing) {
+    if (highPriority && 'fetchPriority' in existing) {
+      (existing as HTMLImageElement & { fetchPriority?: string }).fetchPriority = 'high';
+    }
+    return existing.complete ? Promise.resolve() : new Promise((resolve) => {
+      existing.addEventListener('load', () => resolve(), { once: true });
+      existing.addEventListener('error', () => resolve(), { once: true });
+    });
+  }
   const img = new Image();
   img.decoding = 'async';
   img.referrerPolicy = 'no-referrer';
-  img.src = src;
-  if (typeof img.decode === 'function') {
-    img.decode().catch(() => undefined);
+  if (highPriority && 'fetchPriority' in img) {
+    (img as HTMLImageElement & { fetchPriority?: string }).fetchPriority = 'high';
   }
   preloadedCache.set(src, img);
+  const loaded = new Promise<void>((resolve) => {
+    img.onload = () => {
+      if (typeof img.decode === 'function') {
+        img.decode().catch(() => undefined).finally(resolve);
+      } else {
+        resolve();
+      }
+    };
+    img.onerror = () => resolve();
+  });
+  img.src = src;
+  return loaded;
 }
 
 /**
@@ -331,10 +352,35 @@ export function preloadPlateSrc(src: string): void {
  */
 export function preloadRelatedPlates(currentPlate: BookPlateAsset): void {
   if (typeof window === 'undefined' || shouldSaveData()) return;
-  getRelatedPlateSrcs(currentPlate).forEach((src) => preloadPlateSrc(src));
+  getRelatedPlateSrcs(currentPlate).forEach((src) => {
+    void preloadPlateSrc(src);
+  });
 }
 
-export function preloadAllBookPlates(): void {
-  if (typeof window === 'undefined' || shouldSaveData()) return;
-  BOOK_PLATES.forEach((plate) => preloadPlateSrc(plate.src));
+let preloadAllStarted = false;
+
+/**
+ * Warms all 17 copperplate engravings in small concurrent batches after initial
+ * mount so any subsequent page flip displays its engraving instantly.
+ */
+export function preloadAllBookPlates(prioritySrc?: string): void {
+  if (typeof window === 'undefined' || shouldSaveData() || preloadAllStarted) return;
+  preloadAllStarted = true;
+
+  const queue = BOOK_PLATES.map((p) => p.src).filter((s) => s !== prioritySrc);
+  if (prioritySrc) {
+    void preloadPlateSrc(prioritySrc, true);
+  }
+
+  const concurrency = 4;
+  let index = 0;
+  const runNext = () => {
+    if (index >= queue.length) return;
+    const src = queue[index];
+    index += 1;
+    void preloadPlateSrc(src).finally(runNext);
+  };
+  for (let i = 0; i < concurrency; i += 1) {
+    runNext();
+  }
 }

@@ -2,8 +2,6 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Download, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
-const PWA_CORNER_TEASER_SHOWN_KEY = 'book_of_answers_pwa_teaser_shown_v1';
-
 interface PWAInstallButtonProps {
   variant?: 'settings' | 'corner';
 }
@@ -19,24 +17,10 @@ export function PWAInstallButton({ variant = 'settings' }: PWAInstallButtonProps
 
   const canShowInstall = !isInstalled && (isInstallable || isIOS);
 
-  // YouTube-style one-time teaser bubble at top-left: expand once on first eligible visit, then collapse smoothly into a compact icon
+  // Expand the install label on every eligible visit, then collapse smoothly into a compact icon
   useEffect(() => {
     if (variant !== 'corner' || !canShowInstall || teaserAttemptedRef.current) return;
     teaserAttemptedRef.current = true;
-
-    let alreadyShown = false;
-    try {
-      alreadyShown = window.localStorage.getItem(PWA_CORNER_TEASER_SHOWN_KEY) === 'true';
-    } catch {
-      alreadyShown = false;
-    }
-    if (alreadyShown) return;
-
-    try {
-      window.localStorage.setItem(PWA_CORNER_TEASER_SHOWN_KEY, 'true');
-    } catch {
-      // Ignore storage errors in private browsing
-    }
 
     const expandTimer = window.setTimeout(() => {
       setTeaserExpanded(true);

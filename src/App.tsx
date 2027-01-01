@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { X } from 'lucide-react';
+import { Check, X } from 'lucide-react';
 import { ArchivalTooltipHost } from './components/ArchivalTooltipHost';
 import { CandleLighting } from './components/CandleLighting';
 import { CornerAudioButton } from './components/CornerAudioButton';
@@ -7,6 +7,10 @@ import { InteractiveBook } from './components/InteractiveBook';
 import { KeepsakeDialog } from './components/KeepsakeDialog';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { ResetAllConfirmDialog } from './components/ResetAllConfirmDialog';
+import {
+  ResetInterludeOverlay,
+  type ResetSequencePhase,
+} from './components/ResetInterludeOverlay';
 import { ORACLE_ANSWERS } from './data/answers';
 import type {
   BookPhase,
@@ -63,7 +67,19 @@ import {
   subscribePowerSaveSignal,
   type PerformanceAutoReason,
 } from './utils/performance';
-import { pickMatchingPlateIndex, resolvePlateAsset } from './utils/plates';
+import {
+  pickMatchingPlateIndex,
+  preloadAllBookPlates,
+  resolvePlateAsset,
+} from './utils/plates';
+import {
+  checkForAppUpdate,
+  getRunningAppVersion,
+  saveStoredAppVersion,
+  type AppUpdateStatus,
+  type AppVersionInfo,
+} from './utils/appVersion';
+import type { CapturedPageSnapshot } from './utils/capturePageCanvas';
 import {
   createZipArchive,
   sanitizeArchiveFilename,
@@ -83,7 +99,12 @@ import {
   syncHistoryRecords,
   syncUsageCount,
 } from './utils/historyStorage';
-import { clearAllSiteLocalData, clearSiteOfflineCaches } from './utils/storageReset';
+import {
+  clearAllSiteLocalData,
+  clearSiteOfflineCaches,
+  loadCycleCount,
+  saveCycleCount,
+} from './utils/storageReset';
 import { startPianoMusic, stopPianoMusic } from './utils/pianoMusic';
 import {
   BOOK_THEME_MAP,
@@ -247,10 +268,27 @@ export default function App() {
   const [deepLinkChecked, setDeepLinkChecked] = useState(false);
   const resetEpochRef = useRef(0);
   const resetRebirthTimerRef = useRef<number | null>(null);
+  const resetInterludeTimerRef = useRef<number | null>(null);
+  const captureBookSnapshotRef = useRef<
+    | (() => (CapturedPageSnapshot & {
+        bounds: { left: number; top: number; width: number; height: number };
+      }) | null)
+    | null
+  >(null);
   const [isResetDialogOpen, setIsResetDialogOpen] = useState(false);
-  const [resetAnimState, setResetAnimState] = useState<'idle' | 'burning' | 'rebirth'>('idle');
+  const [resetAnimState, setResetAnimState] = useState<ResetSequencePhase>('idle');
+  const [resetBurnSnapshot, setResetBurnSnapshot] = useState<CapturedPageSnapshot | null>(null);
+  const [resetBurnSeed, setResetBurnSeed] = useState<number>(1);
+  const [cycleNumber, setCycleNumber] = useState<number>(() => loadCycleCount());
+  const [resetUpdateText, setResetUpdateText] = useState<string | null>(null);
+  const [localVersion] = useState<AppVersionInfo>(() => getRunningAppVersion());
+  const [remoteVersion, setRemoteVersion] = useState<AppVersionInfo | null>(null);
+  const [updateStatus, setUpdateStatus] = useState<AppUpdateStatus>('idle');
+  const [copiedToast, setCopiedToast] = useState<{ message: string; tick: number } | null>(null);
+  const copiedToastTimerRef = useRef<number | null>(null);
   const [deskBackdropSrc, setDeskBackdropSrc] = useState<string>(DESK_BACKDROP_SRC);
   const [isDeskBackdropBaked, setIsDeskBackdropBaked] = useState<boolean>(false);
+  const deskImgRef = useRef<HTMLImageElement>(null);
   const phaseTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -302,8 +340,65 @@ export default function App() {
       if (resetRebirthTimerRef.current !== null) {
         window.clearTimeout(resetRebirthTimerRef.current);
       }
+      if (resetInterludeTimerRef.current !== null) {
+        window.clearTimeout(resetInterludeTimerRef.current);
+      }
+      if (copiedToastTimerRef.current !== null) {
+        window.clearTimeout(copiedToastTimerRef.current);
+      }
     };
   }, [clearPhaseTimer]);
+
+  // Preload all 17 copperplates immediately after mount so page flips never stall waiting for images
+  useEffect(() => {
+    const prioritySrc = currentRecord
+      ? resolvePlateAsset(currentRecord.plateIndex, currentRecord.id, currentRecord).src
+      : undefined;
+    preloadAllBookPlates(prioritySrc);
+    // Run once on initial boot
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Save running version into localStorage and quietly check remote version.json on entry
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    saveStoredAppVersion(window.localStorage, localVersion);
+
+    // If reloaded right after a reset-triggered version update, play the rebirth entrance once
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('rebirth')) {
+        url.searchParams.delete('rebirth');
+        window.history.replaceState(null, '', url.toString());
+        setResetAnimState('rebirth');
+        resetRebirthTimerRef.current = window.setTimeout(() => {
+          resetRebirthTimerRef.current = null;
+          setResetAnimState('idle');
+        }, 1200);
+      }
+    } catch {
+      // Ignore URL errors
+    }
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setUpdateStatus('checking');
+      void checkForAppUpdate({ local: localVersion }).then((res) => {
+        if (cancelled) return;
+        if (res.remote) setRemoteVersion(res.remote);
+        setUpdateStatus(res.status);
+        saveStoredAppVersion(window.localStorage, localVersion, res.checkedAt);
+        if (res.status === 'update-available' && res.remote) {
+          announce(`发现新版本 v${res.remote.version}`);
+        }
+      });
+    }, 800);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [announce, localVersion]);
 
   useEffect(() => {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
@@ -1215,17 +1310,139 @@ export default function App() {
     }
   }, [announce]);
 
+  const handleCheckOrApplyUpdate = useCallback(async () => {
+    if (updateStatus === 'checking') return;
+    if (updateStatus === 'update-available') {
+      announce('正在清除旧缓存并更新至最新版本…');
+      await clearSiteOfflineCaches();
+      if (remoteVersion) {
+        saveStoredAppVersion(window.localStorage, remoteVersion);
+      }
+      window.location.reload();
+      return;
+    }
+    setUpdateStatus('checking');
+    const res = await checkForAppUpdate({ local: localVersion });
+    if (res.remote) setRemoteVersion(res.remote);
+    setUpdateStatus(res.status);
+    saveStoredAppVersion(window.localStorage, localVersion, res.checkedAt);
+    if (res.status === 'update-available' && res.remote) {
+      announce(`发现新版本 v${res.remote.version}，请再次点击刷新更新`);
+    } else if (res.status === 'up-to-date') {
+      announce(`当前已是最新版本 v${localVersion.version}`);
+    } else {
+      announce('暂时无法读取远端版本信息');
+    }
+  }, [announce, localVersion, remoteVersion, updateStatus]);
+
+  const buildFullViewportBurnSnapshot = useCallback((): CapturedPageSnapshot | null => {
+    if (typeof window === 'undefined') return null;
+    const vw = Math.max(1, window.innerWidth);
+    const vh = Math.max(1, window.innerHeight);
+    const maxW = 900;
+    const scale = Math.min(1, maxW / vw);
+    const cw = Math.max(1, Math.round(vw * scale));
+    const ch = Math.max(1, Math.round(vh * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = cw;
+    canvas.height = ch;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    // 1. Base walnut desk backdrop matching object-cover
+    ctx.fillStyle = '#140d08';
+    ctx.fillRect(0, 0, cw, ch);
+    const deskImg = deskImgRef.current;
+    if (deskImg && deskImg.complete && deskImg.naturalWidth > 0) {
+      const iw = deskImg.naturalWidth;
+      const ih = deskImg.naturalHeight;
+      const imgRatio = iw / ih;
+      const boxRatio = cw / ch;
+      let sx = 0;
+      let sy = 0;
+      let sw = iw;
+      let sh = ih;
+      if (imgRatio > boxRatio) {
+        sw = ih * boxRatio;
+        sx = (iw - sw) * 0.5;
+      } else {
+        sh = iw / boxRatio;
+        sy = (ih - sh) * 0.5;
+      }
+      ctx.globalAlpha = 0.9;
+      ctx.drawImage(deskImg, sx, sy, sw, sh, 0, 0, cw, ch);
+      ctx.globalAlpha = 1;
+    }
+
+    // 2. Soft nocturnal vignette matching desk-ambient-halo
+    const grad = ctx.createRadialGradient(
+      cw * 0.5,
+      ch * 0.48,
+      Math.min(cw, ch) * 0.14,
+      cw * 0.5,
+      ch * 0.5,
+      Math.max(cw, ch) * 0.72,
+    );
+    grad.addColorStop(0, 'rgba(20, 13, 8, 0.08)');
+    grad.addColorStop(1, 'rgba(8, 5, 3, 0.62)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, cw, ch);
+
+    // 3. Composite the live captured book assembly at its exact screen rect
+    const bookShot = captureBookSnapshotRef.current?.();
+    if (bookShot) {
+      ctx.drawImage(
+        bookShot.canvas,
+        bookShot.bounds.left * scale,
+        bookShot.bounds.top * scale,
+        bookShot.bounds.width * scale,
+        bookShot.bounds.height * scale,
+      );
+    }
+
+    return {
+      canvas,
+      width: cw,
+      height: ch,
+      isDark: isDarkMode,
+    };
+  }, [isDarkMode]);
+
   const handleConfirmResetAll = useCallback(() => {
     setIsResetDialogOpen(false);
+    const nextCycle = loadCycleCount() + 1;
+    setCycleNumber(nextCycle);
+    setResetUpdateText(null);
     if (soundEnabled) {
-      playPaperBurnSound(2950, true);
+      playPaperBurnSound(2450, true);
     }
     clearPhaseTimer();
     setKeepsakeState(null);
-    setResetAnimState('burning');
-  }, [clearPhaseTimer, soundEnabled]);
+
+    if (reducedMotion) {
+      setResetBurnSnapshot(null);
+      setResetAnimState('interlude');
+      return;
+    }
+
+    const snapshot = buildFullViewportBurnSnapshot();
+    setResetBurnSeed(Math.random() * 1000 + (Date.now() % 97));
+    setResetBurnSnapshot(snapshot);
+    setResetAnimState(snapshot ? 'burning' : 'interlude');
+  }, [buildFullViewportBurnSnapshot, clearPhaseTimer, reducedMotion, soundEnabled]);
 
   const handleResetBurnFinished = useCallback(() => {
+    setResetBurnSnapshot(null);
+    setResetAnimState('interlude');
+  }, []);
+
+  // Run data wipe + cycle persistence + version update check during the 本回终 / X周目 interlude
+  useEffect(() => {
+    if (resetAnimState !== 'interlude') return;
+    let cancelled = false;
+    const targetCycle = cycleNumber;
+    const startedAt = Date.now();
+
     suppressPersistRef.current = true;
     resetEpochRef.current += 1;
     clearPhaseTimer();
@@ -1258,7 +1475,6 @@ export default function App() {
     setSpreadKind('answer');
     setPhase('closed');
 
-    // Clear ?page / ?q URL params cleanly if present
     try {
       if (window.history?.replaceState) {
         const url = new URL(window.location.href);
@@ -1272,23 +1488,70 @@ export default function App() {
       // Ignore URL update errors
     }
 
-    // Wipe all origin-local browser storage & re-arm persistence after reset effects flush
-    void clearAllSiteLocalData().finally(() => {
-      window.setTimeout(() => {
-        suppressPersistRef.current = false;
-      }, 160);
-    });
+    const finalize = async () => {
+      const [, updateCheck] = await Promise.all([
+        clearAllSiteLocalData(),
+        checkForAppUpdate({ local: localVersion, timeoutMs: 2200 }),
+      ]);
 
-    setResetAnimState('rebirth');
-    announce('已清除所有本地内容，全新《答案之書》已呈上');
-    if (resetRebirthTimerRef.current !== null) {
-      window.clearTimeout(resetRebirthTimerRef.current);
-    }
-    resetRebirthTimerRef.current = window.setTimeout(() => {
-      resetRebirthTimerRef.current = null;
-      setResetAnimState('idle');
-    }, 1250);
-  }, [announce, clearPhaseTimer]);
+      // Preserve the incremented cycle count and current/target version info across reset
+      saveCycleCount(targetCycle);
+      saveStoredAppVersion(
+        window.localStorage,
+        updateCheck.remote ?? localVersion,
+        updateCheck.checkedAt,
+      );
+      if (cancelled) return;
+
+      if (updateCheck.status === 'update-available' && updateCheck.remote) {
+        setResetUpdateText(`正在更新至 v${updateCheck.remote.version}…`);
+        await clearSiteOfflineCaches();
+        const elapsed = Date.now() - startedAt;
+        const waitMs = Math.max(400, 2200 - elapsed);
+        resetInterludeTimerRef.current = window.setTimeout(() => {
+          try {
+            const url = new URL(window.location.href);
+            url.searchParams.set('rebirth', '1');
+            window.location.replace(url.toString());
+          } catch {
+            window.location.reload();
+          }
+        }, waitMs);
+        return;
+      }
+
+      if (updateCheck.remote) {
+        setRemoteVersion(updateCheck.remote);
+      }
+      setUpdateStatus(updateCheck.status);
+
+      const minInterludeMs = reducedMotion ? 1600 : 2500;
+      const remaining = Math.max(0, minInterludeMs - (Date.now() - startedAt));
+      resetInterludeTimerRef.current = window.setTimeout(() => {
+        if (cancelled) return;
+        suppressPersistRef.current = false;
+        setResetAnimState('rebirth');
+        announce(`本回终，已开启全新《答案之書》`);
+        if (resetRebirthTimerRef.current !== null) {
+          window.clearTimeout(resetRebirthTimerRef.current);
+        }
+        resetRebirthTimerRef.current = window.setTimeout(() => {
+          resetRebirthTimerRef.current = null;
+          setResetAnimState('idle');
+          setResetUpdateText(null);
+        }, 1200);
+      }, remaining);
+    };
+
+    void finalize();
+    return () => {
+      cancelled = true;
+      if (resetInterludeTimerRef.current !== null) {
+        window.clearTimeout(resetInterludeTimerRef.current);
+        resetInterludeTimerRef.current = null;
+      }
+    };
+  }, [resetAnimState, cycleNumber, localVersion, reducedMotion, announce, clearPhaseTimer]);
 
   const handleToggleQuestionResolved = useCallback(
     async (anchorRecord: ReadingRecord) => {
@@ -1619,11 +1882,20 @@ export default function App() {
     }
   };
 
-  const handleCopyAnswerText = async (text: string) => {
+  const handleCopyAnswerText = async (text: string, lang: 'zh' | 'en' = 'zh') => {
     const cleaned = text.trim();
     if (!cleaned) return;
     await writeClipboardText(cleaned);
-    announce('已复制答案文字');
+    const msg = lang === 'en' ? '已复制英文原文' : '已复制中文答案';
+    announce(msg);
+    setCopiedToast((prev) => ({ message: msg, tick: (prev?.tick ?? 0) + 1 }));
+    if (copiedToastTimerRef.current !== null) {
+      window.clearTimeout(copiedToastTimerRef.current);
+    }
+    copiedToastTimerRef.current = window.setTimeout(() => {
+      copiedToastTimerRef.current = null;
+      setCopiedToast(null);
+    }, 1800);
   };
 
   return (
@@ -1646,6 +1918,7 @@ export default function App() {
       {/* Pre-softened overhead walnut reading table with nocturnal vignette (avoids live full-screen CSS blur tiles) */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 overflow-clip">
         <img
+          ref={deskImgRef}
           src={deskBackdropSrc}
           alt=""
           referrerPolicy="no-referrer"
@@ -1746,7 +2019,11 @@ export default function App() {
           resetAnimState={resetAnimState}
           resetDialogOpen={isResetDialogOpen}
           onRequestResetAll={handleRequestResetAll}
-          onResetBurnFinished={handleResetBurnFinished}
+          captureBookSnapshotRef={captureBookSnapshotRef}
+          localVersion={localVersion}
+          remoteVersion={remoteVersion}
+          updateStatus={updateStatus}
+          onCheckOrApplyUpdate={handleCheckOrApplyUpdate}
         />
       </main>
 
@@ -1794,6 +2071,31 @@ export default function App() {
         onCancel={() => setIsResetDialogOpen(false)}
         onConfirm={handleConfirmResetAll}
       />
+
+      <ResetInterludeOverlay
+        phase={resetAnimState}
+        snapshot={resetBurnSnapshot}
+        burnSeed={resetBurnSeed}
+        isDarkTheme={isDarkMode}
+        backdropColor={BOOK_THEME_MAP[activeThemeId].bg}
+        cycleNumber={cycleNumber}
+        reducedMotion={reducedMotion}
+        updateStatusText={resetUpdateText}
+        onBurnComplete={handleResetBurnFinished}
+      />
+
+      {copiedToast ? (
+        <div
+          key={copiedToast.tick}
+          role="status"
+          aria-live="polite"
+          data-testid="copy-feedback-toast"
+          className="copy-toast-enter pointer-events-none fixed bottom-6 left-1/2 z-[80] inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#8d6833]/35 bg-[#f7f2e8]/95 px-4 py-2 text-xs font-medium tracking-[0.08em] text-[#2c5c39] shadow-[0_10px_28px_rgba(0,0,0,0.22)] dark:border-[#d7b982]/32 dark:bg-[#141a26]/95 dark:text-[#98d8a6] dark:shadow-[0_12px_32px_rgba(0,0,0,0.55)]"
+        >
+          <Check className="h-3.5 w-3.5 shrink-0 stroke-[2.6]" aria-hidden="true" />
+          <span>{copiedToast.message}</span>
+        </div>
+      ) : null}
 
       <ArchivalTooltipHost />
     </div>

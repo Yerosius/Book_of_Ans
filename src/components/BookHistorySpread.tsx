@@ -116,7 +116,7 @@ interface BookHistorySpreadProps {
   onClearBookmarks?: () => void;
   onToggleQuestionResolved?: (anchorRecord: ReadingRecord) => void;
   onToggleBatchResolved?: (ids: string[]) => void;
-  onCopyAnswerText?: (text: string) => void;
+  onCopyAnswerText?: (text: string, lang?: 'zh' | 'en') => void;
   onBatchExportKeepsakes?: (
     records: ReadingRecord[],
     label: string,
@@ -172,7 +172,7 @@ export function BookHistorySpread({
   const [confirmMultiDeleteOpen, setConfirmMultiDeleteOpen] = useState(false);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
-  const [answerCopiedFlash, setAnswerCopiedFlash] = useState(false);
+  const [answerCopiedFlash, setAnswerCopiedFlash] = useState<'zh' | 'en' | null>(null);
   const [resolvePopTick, setResolvePopTick] = useState(0);
   const [justResolvedIds, setJustResolvedIds] = useState<Set<string>>(() => new Set());
   const resolveWashTimerRef = useRef<number | null>(null);
@@ -1390,16 +1390,16 @@ export function BookHistorySpread({
     onClearAll();
   };
 
-  const handleCopyAnswer = (text: string) => {
+  const handleCopyAnswer = (text: string, lang: 'zh' | 'en' = 'zh') => {
     if (!onCopyAnswerText) return;
-    onCopyAnswerText(text);
-    setAnswerCopiedFlash(true);
+    onCopyAnswerText(text, lang);
+    setAnswerCopiedFlash(lang);
     if (copyFlashTimerRef.current !== null) {
       window.clearTimeout(copyFlashTimerRef.current);
     }
     copyFlashTimerRef.current = window.setTimeout(() => {
       copyFlashTimerRef.current = null;
-      setAnswerCopiedFlash(false);
+      setAnswerCopiedFlash(null);
     }, 1800);
   };
 
@@ -1605,22 +1605,34 @@ export function BookHistorySpread({
             <button
               type="button"
               data-testid="history-answer-copy-text"
-              onClick={() => handleCopyAnswer(record.answer)}
-              data-tooltip={answerCopiedFlash ? '已复制' : '轻点复制'}
-              data-tooltip-tone={answerCopiedFlash ? 'success' : undefined}
-              className="cursor-pointer rounded-xl px-2.5 py-0.5 text-center transition-colors hover:bg-[#231d17]/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:hover:bg-white/[0.08] dark:focus-visible:ring-[#d7b982]"
+              onClick={() => handleCopyAnswer(record.answer, 'zh')}
+              data-tooltip={answerCopiedFlash === 'zh' ? '已复制' : '轻点复制'}
+              data-tooltip-tone={answerCopiedFlash === 'zh' ? 'success' : undefined}
+              className={`cursor-pointer rounded-xl px-2.5 py-0.5 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982] ${
+                answerCopiedFlash === 'zh'
+                  ? 'bg-[#2f7a44]/10 text-[#235d34] dark:bg-[#78be8a]/16 dark:text-[#a8e0b6]'
+                  : 'hover:bg-[#231d17]/[0.06] dark:hover:bg-white/[0.08]'
+              }`}
             >
               {record.answer}
             </button>
           </h2>
           {originalAnswer ? (
-            <p
+            <button
+              type="button"
               lang="en"
               data-testid="history-original-text"
-              className="font-engraved-italic max-w-[17.5rem] text-balance text-[12px] leading-snug tracking-[0.14em] text-[#8a7860] dark:text-[#a8a394] sm:max-w-[20rem] sm:text-[13px] [@media(max-height:540px)]:text-[11px]"
+              onClick={() => handleCopyAnswer(originalAnswer, 'en')}
+              data-tooltip={answerCopiedFlash === 'en' ? '已复制' : '轻点复制英文'}
+              data-tooltip-tone={answerCopiedFlash === 'en' ? 'success' : undefined}
+              className={`font-engraved-italic max-w-[17.5rem] cursor-pointer rounded-lg px-2 py-0.5 text-balance text-[12px] leading-snug tracking-[0.14em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] sm:max-w-[20rem] sm:text-[13px] dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:text-[11px] ${
+                answerCopiedFlash === 'en'
+                  ? 'bg-[#2f7a44]/10 text-[#235d34] dark:bg-[#78be8a]/16 dark:text-[#a8e0b6]'
+                  : 'text-[#8a7860] hover:bg-[#231d17]/[0.05] dark:text-[#a8a394] dark:hover:bg-white/[0.07]'
+              }`}
             >
               {originalAnswer}
-            </p>
+            </button>
           ) : null}
         </div>
         <div

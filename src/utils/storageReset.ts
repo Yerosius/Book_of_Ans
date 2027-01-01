@@ -167,3 +167,52 @@ export async function clearAllSiteLocalData(): Promise<void> {
     // Ignore restricted IndexedDB environments
   }
 }
+
+export const CYCLE_COUNT_STORAGE_KEY = 'book_of_answers_cycle_v1';
+
+type CycleStorage = Pick<Storage, 'getItem' | 'setItem'>;
+
+export function loadCycleCount(storage?: CycleStorage | null): number {
+  const target =
+    storage ?? (typeof window !== 'undefined' ? window.localStorage : null);
+  if (!target) return 1;
+  try {
+    const raw = target.getItem(CYCLE_COUNT_STORAGE_KEY);
+    if (!raw) return 1;
+    const parsed = Number.parseInt(raw, 10);
+    return Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
+  } catch {
+    return 1;
+  }
+}
+
+export function saveCycleCount(
+  cycle: number,
+  storage?: CycleStorage | null,
+): void {
+  const target =
+    storage ?? (typeof window !== 'undefined' ? window.localStorage : null);
+  if (!target) return;
+  const safe = Number.isFinite(cycle) && cycle >= 1 ? Math.floor(cycle) : 1;
+  try {
+    target.setItem(CYCLE_COUNT_STORAGE_KEY, String(safe));
+  } catch {
+    // Ignore restricted storage environments
+  }
+}
+
+const CYCLE_CN_DIGITS = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+
+export function formatCycleLabel(cycle: number): string {
+  const n = Math.max(1, Math.floor(Number.isFinite(cycle) ? cycle : 1));
+  if (n < 10) return `${CYCLE_CN_DIGITS[n]}周目`;
+  if (n === 10) return '十周目';
+  if (n < 20) return `十${CYCLE_CN_DIGITS[n - 10]}周目`;
+  if (n < 100) {
+    const tens = Math.floor(n / 10);
+    const ones = n % 10;
+    return `${CYCLE_CN_DIGITS[tens]}十${ones ? CYCLE_CN_DIGITS[ones] : ''}周目`;
+  }
+  return `第 ${n} 周目`;
+}
+
