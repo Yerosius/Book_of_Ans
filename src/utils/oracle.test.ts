@@ -472,13 +472,14 @@ test('ORACLE_ANSWERS maps every Chinese answer to its English original edition t
     assert.equal(/[\u3400-\u9fff]/.test(item.original), false, `${item.id} original should not contain CJK`);
     assert.equal(/[^\x20-\x7E]/.test(item.original), false, `${item.id} original has unexpected characters`);
     assert.equal(item.original.includes('  '), false, `${item.id} original has doubled spaces`);
+    assert.equal(item.original, item.original.toUpperCase(), `${item.id} original should match uppercase print`);
   }
 
   const byId = (id: string) => ORACLE_ANSWER_BY_ID[id];
   assert.equal(byId('p007').original, 'YOUR ACTIONS WILL IMPROVE THINGS');
   assert.equal(byId('p131').original, 'TAKE MORE TIME TO DECIDE');
   assert.equal(byId('p145').original, 'YES');
-  assert.equal(byId('p165').original, "you'll regret it");
+  assert.equal(byId('p165').original, "YOU'LL REGRET IT");
   assert.equal(byId('p354').original, "NOT IF YOU'RE ALONE");
 });
 

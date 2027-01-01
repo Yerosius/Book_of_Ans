@@ -260,6 +260,32 @@ const NEIGHBORS: ReadonlyArray<readonly [number, number, number]> = [
 ];
 
 /**
+ * Extracts a binary silhouette mask (`1` = solid visible paper/tab/dock pixel,
+ * `0` = transparent background void) from RGBA pixel data. Returns `null` when
+ * the snapshot is either completely solid or completely empty so rectangular
+ * captures pay zero extra mask overhead.
+ */
+export function buildSolidSilhouetteMask(
+  rgba: Uint8ClampedArray,
+  alphaThreshold: number = 12,
+): Uint8Array | null {
+  const pixelCount = Math.floor(rgba.length / 4);
+  if (pixelCount <= 0) return null;
+  const mask = new Uint8Array(pixelCount);
+  let solidCount = 0;
+  for (let i = 0; i < pixelCount; i += 1) {
+    if (rgba[(i << 2) + 3] >= alphaThreshold) {
+      mask[i] = 1;
+      solidCount += 1;
+    }
+  }
+  if (solidCount === 0 || solidCount === pixelCount) {
+    return null;
+  }
+  return mask;
+}
+
+/**
  * Generates a unique 2D anisotropic ignition-time field propagating from
  * the given normalized ignition corner (default bottom-right: 0.96, 0.96).
  *
@@ -287,6 +313,8 @@ class IncrementalBurnFieldBuilder implements PaperBurnFieldBuilder {
   private readonly coarseFiber: Float32Array;
   private readonly speed: Float32Array;
   private readonly visited: Uint8Array;
+  private readonly coarseMask: Uint8Array | null;
+  private readonly coarsePerimeter: Uint8Array | null;
   private readonly coarseGradX: Float32Array;
   private readonly coarseGradY: Float32Array;
   private readonly heap: MinHeap;
@@ -314,6 +342,7 @@ class IncrementalBurnFieldBuilder implements PaperBurnFieldBuilder {
     seed: number,
     private readonly originX: number,
     private readonly originY: number,
+    solidMask?: Uint8Array | null,
   ) {
     this.intSeed = Math.floor(Math.abs(seed) * 9973) + 13;
     this.total = width * height;
@@ -331,10 +360,76 @@ class IncrementalBurnFieldBuilder implements PaperBurnFieldBuilder {
     this.coarseGradY = new Float32Array(this.coarseTotal);
     this.coarseBurnTime.fill(Infinity);
     this.heap = new MinHeap(Math.max(64, this.coarseTotal));
+
+    if (solidMask && solidMask.length === this.total) {
+      const cMask = new Uint8Array(this.coarseTotal);
+      let anySolid = false;
+      let allSolid = true;
+      if (this.stepSize === 1) {
+        for (let i = 0; i < this.coarseTotal; i += 1) {
+          const val = solidMask[i] ? 1 : 0;
+          cMask[i] = val;
+          if (val) anySolid = true;
+          else allSolid = false;
+        }
+      } else {
+        for (let cy = 0; cy < this.ch; cy += 1) {
+          const py0 = cy * this.stepSize;
+          const py1 = Math.min(height, py0 + this.stepSize);
+          for (let cx = 0; cx < this.cw; cx += 1) {
+            const px0 = cx * this.stepSize;
+            const px1 = Math.min(width, px0 + this.stepSize);
+            let solid = 0;
+            for (let py = py0; py < py1 && !solid; py += 1) {
+              const rowOff = py * width;
+              for (let px = px0; px < px1; px += 1) {
+                if (solidMask[rowOff + px]) {
+                  solid = 1;
+                  break;
+                }
+              }
+            }
+            cMask[cy * this.cw + cx] = solid;
+            if (solid) anySolid = true;
+            else allSolid = false;
+          }
+        }
+      }
+
+      if (anySolid && !allSolid) {
+        const cPerim = new Uint8Array(this.coarseTotal);
+        for (let cy = 0; cy < this.ch; cy += 1) {
+          for (let cx = 0; cx < this.cw; cx += 1) {
+            const idx = cy * this.cw + cx;
+            if (!cMask[idx]) continue;
+            if (
+              cx === 0 ||
+              cx === this.cw - 1 ||
+              cy === 0 ||
+              cy === this.ch - 1 ||
+              !cMask[idx - 1] ||
+              !cMask[idx + 1] ||
+              !cMask[idx - this.cw] ||
+              !cMask[idx + this.cw]
+            ) {
+              cPerim[idx] = 1;
+            }
+          }
+        }
+        this.coarseMask = cMask;
+        this.coarsePerimeter = cPerim;
+      } else {
+        this.coarseMask = null;
+        this.coarsePerimeter = null;
+      }
+    } else {
+      this.coarseMask = null;
+      this.coarsePerimeter = null;
+    }
   }
 
   private computeNoiseRow(y: number): void {
-    const { cw, height, width, stepSize, intSeed, coarseFuel, coarseFiber, speed } = this;
+    const { cw, height, width, stepSize, intSeed, coarseFuel, coarseFiber, speed, coarseMask, coarsePerimeter } = this;
     const ny = (y * stepSize) / height;
     for (let x = 0; x < cw; x += 1) {
       const nx = (x * stepSize) / width;
@@ -349,13 +444,24 @@ class IncrementalBurnFieldBuilder implements PaperBurnFieldBuilder {
       // Fine anisotropic cotton paper fibers (slightly wider horizontally)
       const fiber = fbm2D(nx * 24.0, ny * 38.0, intSeed + 613, 2);
 
-      // Edge draft effect: paper burns slightly faster right along exposed margins
+      // Edge draft effect: paper burns slightly faster along exposed margins & silhouette contours
       const edgeDist = Math.min(nx, 1 - nx, ny, 1 - ny);
-      const edgeBoost = edgeDist < 0.08 ? 1 + (0.08 - edgeDist) * 4.2 : 1;
+      let edgeBoost = edgeDist < 0.08 ? 1 + (0.08 - edgeDist) * 4.2 : 1;
 
       const fuel = 0.56 * macro + 0.44 * meso;
       coarseFuel[idx] = fuel;
       coarseFiber[idx] = fiber;
+
+      if (coarseMask && !coarseMask[idx]) {
+        // Transparent background gaps remain slowly conductive so detached islands
+        // (side bookmark tabs, portrait bottom dock) catch fire seamlessly without stalling
+        speed[idx] = 0.22;
+        continue;
+      }
+
+      if (coarsePerimeter && coarsePerimeter[idx]) {
+        edgeBoost = Math.max(edgeBoost, 1.65);
+      }
 
       // High contrast speed creates authentic fingers, coves, and occasional isolated islands
       const rawSpeed = 0.24 + Math.pow(fuel, 1.55) * 1.45 + (fiber - 0.5) * 0.26;
@@ -364,10 +470,35 @@ class IncrementalBurnFieldBuilder implements PaperBurnFieldBuilder {
   }
 
   private initIgnition(): void {
-    const { cw, ch, coarseBurnTime, heap, originX, originY } = this;
-    const startX = Math.max(0, Math.min(cw - 1, Math.round(originX * (cw - 1))));
-    const startY = Math.max(0, Math.min(ch - 1, Math.round(originY * (ch - 1))));
-    const startIdx = startY * cw + startX;
+    const { cw, ch, coarseBurnTime, heap, originX, originY, coarseMask } = this;
+    let startX = Math.max(0, Math.min(cw - 1, Math.round(originX * (cw - 1))));
+    let startY = Math.max(0, Math.min(ch - 1, Math.round(originY * (ch - 1))));
+    let startIdx = startY * cw + startX;
+
+    if (coarseMask && !coarseMask[startIdx]) {
+      let bestDistSq = Infinity;
+      let bestX = startX;
+      let bestY = startY;
+      for (let cy = 0; cy < ch; cy += 1) {
+        const dy = cy - startY;
+        const dy2 = dy * dy;
+        if (dy2 > bestDistSq) continue;
+        const rowOff = cy * cw;
+        for (let cx = 0; cx < cw; cx += 1) {
+          if (!coarseMask[rowOff + cx]) continue;
+          const dx = cx - startX;
+          const distSq = dx * dx + dy2;
+          if (distSq < bestDistSq) {
+            bestDistSq = distSq;
+            bestX = cx;
+            bestY = cy;
+          }
+        }
+      }
+      startX = bestX;
+      startY = bestY;
+      startIdx = startY * cw + startX;
+    }
 
     coarseBurnTime[startIdx] = 0;
     heap.push(startIdx, 0);
@@ -376,7 +507,7 @@ class IncrementalBurnFieldBuilder implements PaperBurnFieldBuilder {
     const sx2 = Math.max(0, Math.min(cw - 1, startX - Math.round(cw * 0.03)));
     const sy2 = Math.max(0, Math.min(ch - 1, startY - Math.round(ch * 0.015)));
     const idx2 = sy2 * cw + sx2;
-    if (idx2 !== startIdx) {
+    if (idx2 !== startIdx && (!coarseMask || coarseMask[idx2])) {
       coarseBurnTime[idx2] = 0.45;
       heap.push(idx2, 0.45);
     }
@@ -591,8 +722,9 @@ export function createPaperBurnFieldBuilder(
   seed: number,
   originX: number = 0.96,
   originY: number = 0.96,
+  solidMask?: Uint8Array | null,
 ): PaperBurnFieldBuilder {
-  return new IncrementalBurnFieldBuilder(width, height, seed, originX, originY);
+  return new IncrementalBurnFieldBuilder(width, height, seed, originX, originY, solidMask);
 }
 
 export function createPaperBurnField(
@@ -601,8 +733,9 @@ export function createPaperBurnField(
   seed: number,
   originX: number = 0.96,
   originY: number = 0.96,
+  solidMask?: Uint8Array | null,
 ): PaperBurnField {
-  const builder = new IncrementalBurnFieldBuilder(width, height, seed, originX, originY);
+  const builder = new IncrementalBurnFieldBuilder(width, height, seed, originX, originY, solidMask);
   const field = builder.step(Infinity);
   if (field) return field;
   // Defensive: an unlimited step always completes, but keep draining if interrupted

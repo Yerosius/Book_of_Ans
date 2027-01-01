@@ -32,6 +32,18 @@ export function computeRadialFeatherAlpha(normDist: number): number {
 }
 
 /**
+ * Maps a parchment pixel luminance [0..255] to restrained, evenly legible copperplate
+ * ink opacity [0..1], lifting fine hatching strokes so engravings match the astrolabe
+ * without muddy paper haze.
+ */
+export function computePlateInkStrength(lum: number): number {
+  const contrasted = Math.max(0, Math.min(255, (lum * 1.05 - 128) * 1.52 + 128));
+  const normInk = Math.min(1, Math.max(0, (248 - contrasted) / 132));
+  if (normInk <= 0) return 0;
+  return Math.min(1, Math.pow(normInk, 0.58));
+}
+
+/**
  * Converts a loaded copperplate engraving image into a soft radially feathered,
  * background-free archival ink/gold watermark offscreen canvas (cross-browser safe,
  * avoiding Canvas 2D CSS filter incompatibilities on older WebKit).
@@ -88,8 +100,7 @@ export function createPlateWatermarkCanvas(
         }
 
         const lum = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
-        // Copperplate lines are dark on warm parchment; map dark strokes to ink opacity
-        const inkStrength = Math.min(1, Math.max(0, (216 - lum) / 150));
+        const inkStrength = computePlateInkStrength(lum);
         const finalAlpha = Math.round(inkStrength * feather * 255);
 
         data[idx] = tintR;
@@ -169,33 +180,33 @@ function drawMoonPhaseGlyph(
 
   ctx.save();
   if (isActiveMoon) {
-    const halo = ctx.createRadialGradient(cx, cy, 0, cx, cy, r * 2);
-    halo.addColorStop(0, theme.isLight ? 'rgba(192,157,98,0.22)' : 'rgba(207,220,242,0.24)');
-    halo.addColorStop(0.45, theme.isLight ? 'rgba(178,142,84,0.08)' : 'rgba(165,186,221,0.09)');
+    const halo = ctx.createRadialGradient(cx, cy, 0, cx, cy, r * 1.9);
+    halo.addColorStop(0, theme.isLight ? 'rgba(192,157,98,0.14)' : 'rgba(207,220,242,0.16)');
+    halo.addColorStop(0.5, theme.isLight ? 'rgba(178,142,84,0.05)' : 'rgba(165,186,221,0.06)');
     halo.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = halo;
     ctx.beginPath();
-    ctx.arc(cx, cy, r * 2, 0, Math.PI * 2);
+    ctx.arc(cx, cy, r * 1.9, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.strokeStyle = strokeInk;
-    ctx.globalAlpha = inheritedAlpha * 0.14;
-    ctx.lineWidth = 1.1;
+    ctx.globalAlpha = inheritedAlpha * 0.2;
+    ctx.lineWidth = 1.0;
     ctx.beginPath();
     ctx.arc(cx, cy, r + 1.2, 0, Math.PI * 2);
     ctx.stroke();
   }
 
   ctx.strokeStyle = strokeInk;
-  ctx.lineWidth = isActiveMoon ? 0.95 : 0.7;
-  ctx.globalAlpha = inheritedAlpha * (isActiveMoon ? 0.75 : 0.45);
+  ctx.lineWidth = isActiveMoon ? 0.9 : 0.72;
+  ctx.globalAlpha = inheritedAlpha * (isActiveMoon ? 0.6 : 0.48);
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.stroke();
 
   if (isActiveMoon && illum <= 0.04) {
     ctx.fillStyle = strokeInk;
-    ctx.globalAlpha = inheritedAlpha * 0.12;
+    ctx.globalAlpha = inheritedAlpha * 0.14;
     ctx.fill();
   }
 
@@ -205,7 +216,7 @@ function drawMoonPhaseGlyph(
     ctx.clip();
 
     ctx.fillStyle = strokeInk;
-    ctx.globalAlpha = inheritedAlpha * (isActiveMoon ? (theme.isLight ? 0.48 : 0.54) : 0.24);
+    ctx.globalAlpha = inheritedAlpha * (isActiveMoon ? 0.44 : 0.28);
 
     if (illum >= 0.96) {
       ctx.beginPath();
@@ -285,9 +296,9 @@ export function drawHistoryStyleAstrolabeBackdrop(
 
   // Outer guide ring
   ctx.strokeStyle = theme.ringInk;
-  ctx.lineWidth = 0.7;
+  ctx.lineWidth = 0.75;
   ctx.save();
-  ctx.globalAlpha *= 0.42;
+  ctx.globalAlpha *= 0.5;
   ctx.beginPath();
   ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
   ctx.stroke();
@@ -295,14 +306,14 @@ export function drawHistoryStyleAstrolabeBackdrop(
 
   // Mid-inner crisp celestial circle
   ctx.save();
-  ctx.globalAlpha *= 0.62;
-  ctx.lineWidth = 0.95;
+  ctx.globalAlpha *= 0.58;
+  ctx.lineWidth = 0.9;
   ctx.beginPath();
   ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
   ctx.stroke();
   ctx.restore();
 
-  // 24 radial celestial rays
+  // 24 radial celestial rays harmonized within a restrained band so none overpower
   for (let idx = 0; idx < 24; idx += 1) {
     const deg = idx * 15 - 90;
     const rad = (deg * Math.PI) / 180;
@@ -314,8 +325,8 @@ export function drawHistoryStyleAstrolabeBackdrop(
 
     ctx.save();
     ctx.strokeStyle = theme.ringInk;
-    ctx.lineWidth = isActiveRay ? 1.0 : isSectorRay ? 0.65 : 0.38;
-    ctx.globalAlpha *= isActiveRay ? 0.85 : isSectorRay ? 0.38 : 0.22;
+    ctx.lineWidth = isActiveRay ? 0.9 : isSectorRay ? 0.65 : 0.42;
+    ctx.globalAlpha *= isActiveRay ? 0.6 : isSectorRay ? 0.46 : 0.36;
     ctx.beginPath();
     ctx.moveTo(cx + Math.cos(rad) * startR, cy + Math.sin(rad) * startR);
     ctx.lineTo(cx + Math.cos(rad) * endR, cy + Math.sin(rad) * endR);
@@ -332,19 +343,19 @@ export function drawHistoryStyleAstrolabeBackdrop(
     drawMoonPhaseGlyph(ctx, mx, my, moonRadius, idx, litMoonIdx === idx, theme);
   }
 
-  // 4 Cardinal 8-point stars on the inner ring
+  // 4 Cardinal 8-point stars on the inner ring (restrained opacity matching outer rings)
   ctx.save();
   ctx.fillStyle = theme.ringInk;
-  ctx.globalAlpha *= 0.82;
+  ctx.globalAlpha *= 0.56;
   [0, 90, 180, 270].forEach((deg) => {
     const rad = ((deg - 90) * Math.PI) / 180;
     drawStarburst(
       ctx,
       cx + Math.cos(rad) * innerR,
       cy + Math.sin(rad) * innerR,
-      9.2,
-      5.6,
-      2.0,
+      8.8,
+      5.4,
+      1.9,
       4,
     );
   });
@@ -358,13 +369,13 @@ export function drawHistoryStyleAstrolabeBackdrop(
     ctx.save();
     ctx.strokeStyle = theme.ringInk;
     ctx.fillStyle = theme.ringInk;
-    ctx.globalAlpha *= 0.68;
-    ctx.lineWidth = 0.9;
+    ctx.globalAlpha *= 0.54;
+    ctx.lineWidth = 0.85;
     ctx.beginPath();
     ctx.arc(nx, ny, 3.8, 0, Math.PI * 2);
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(nx, ny, 1.8, 0, Math.PI * 2);
+    ctx.arc(nx, ny, 1.7, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   });
@@ -372,7 +383,7 @@ export function drawHistoryStyleAstrolabeBackdrop(
   // Scattered celestial star dust
   ctx.save();
   ctx.fillStyle = theme.ringInk;
-  ctx.globalAlpha *= 0.42;
+  ctx.globalAlpha *= 0.45;
   STAR_SPECKS.forEach(([sx, sy, sr]) => {
     ctx.beginPath();
     ctx.arc(sx, sy, sr, 0, Math.PI * 2);
@@ -390,7 +401,7 @@ export function drawHistoryStyleAstrolabeBackdrop(
   ctx.beginPath();
   ctx.arc(0, -innerR, 3, 0, Math.PI * 2);
   ctx.fill();
-  ctx.globalAlpha *= 0.62;
+  ctx.globalAlpha *= 0.58;
   ctx.stroke();
   ctx.fillStyle = theme.accentInk;
   ctx.beginPath();
@@ -405,7 +416,7 @@ export function drawHistoryStyleAstrolabeBackdrop(
   ctx.strokeStyle = theme.accentInk;
   ctx.fillStyle = theme.accentInk;
   ctx.lineWidth = 0.9;
-  ctx.globalAlpha *= 0.62;
+  ctx.globalAlpha *= 0.58;
   ctx.beginPath();
   ctx.moveTo(0, -(innerR - 6));
   ctx.lineTo(0, -(outerR + 2));
@@ -435,7 +446,7 @@ export function drawHistoryStyleAstrolabeBackdrop(
 }
 
 import QRCode from 'qrcode';
-import { CHAPTER_MAP } from '../data/answers';
+import { CHAPTER_MAP, ORACLE_ANSWER_BY_ID } from '../data/answers';
 import type { ReadingRecord } from '../types/oracle';
 import {
   buildPageShareUrl,
@@ -485,7 +496,10 @@ export function wrapCanvasText(
     return [text];
   }
 
-  const clauses = text.split(/(?<=[，；：。！？])/);
+  const trimmed = text.trim();
+  if (!trimmed) return [text];
+
+  const clauses = trimmed.split(/(?<=[，；：。！？])/);
   if (clauses.length > 1) {
     const balanced: string[] = [];
     let current = '';
@@ -505,7 +519,39 @@ export function wrapCanvasText(
     }
   }
 
-  const chars = Array.from(text);
+  if (/\s/.test(trimmed)) {
+    const words = trimmed.split(/\s+/);
+    const lines: string[] = [];
+    let line = '';
+    for (const word of words) {
+      const candidate = line ? `${line} ${word}` : word;
+      if (ctx.measureText(candidate).width <= maxWidth) {
+        line = candidate;
+      } else {
+        if (line) {
+          lines.push(line);
+          line = '';
+        }
+        if (ctx.measureText(word).width <= maxWidth) {
+          line = word;
+        } else {
+          for (const ch of Array.from(word)) {
+            const testWord = line + ch;
+            if (ctx.measureText(testWord).width > maxWidth && line.length > 0) {
+              lines.push(line);
+              line = ch;
+            } else {
+              line = testWord;
+            }
+          }
+        }
+      }
+    }
+    if (line) lines.push(line);
+    return lines;
+  }
+
+  const chars = Array.from(trimmed);
   const lines: string[] = [];
   let line = '';
   for (const ch of chars) {
@@ -763,6 +809,12 @@ export function renderSingleKeepsakeCardToCanvas(
   ctx.font = '600 46px "Noto Serif SC Variable", "Noto Serif SC", Georgia, serif';
   const aLines = wrapCanvasText(ctx, record.answer, 512);
 
+  const originalAnswer =
+    record.original || ORACLE_ANSWER_BY_ID[record.answerId]?.original || '';
+  const enFont = 'italic 400 15.5px "Cormorant Garamond", Georgia, serif';
+  ctx.font = enFont;
+  const enLines = originalAnswer ? wrapCanvasText(ctx, originalAnswer, 496).slice(0, 3) : [];
+
   const hasNote = Boolean(showNote && record.note.trim());
   const noteMaxW = showQr ? width - 84 - 70 - 28 - 84 : width - 168;
   const noteFont = 'italic 400 15.5px "Noto Serif SC Variable", "Noto Serif SC", Georgia, serif';
@@ -779,39 +831,58 @@ export function renderSingleKeepsakeCardToCanvas(
   const colophonY = 834;
   const footerRuleY = hasNote ? Math.min(754, colophonY - 30 - noteBlockH - 18) : 756;
 
-  const stageCenterY = Math.round((122 + footerRuleY) / 2);
+  const stageTopBound = 122;
+  const stageAvailableH = footerRuleY - stageTopBound - 24;
+  const stageCenterY = Math.round((stageTopBound + footerRuleY) / 2);
   const showQuestionLabel =
     qLines.length > 0 &&
     !(!record.isSilentQuestion && record.question.trim() === SHARED_PLACEHOLDER_QUESTION);
   const qLabelHeight = showQuestionLabel ? 32 : 0;
   const qTextSpan = qLines.length > 0 ? (qLines.length - 1) * 34 : 0;
-  const gapQToTopRule = qLines.length > 0 ? 44 : 0;
-  const topRuleToAnswer = 74;
-  const answerSpan = (aLines.length - 1) * 68;
-  const answerToBottomRule = 46;
-  const bottomRuleToOmen = 40;
+  let gapQToTopRule = qLines.length > 0 ? 44 : 0;
+  let topRuleToAnswer = enLines.length > 0 ? 68 : 74;
+  const answerSpan = (aLines.length - 1) * 66;
+  const gapAnswerToEn = enLines.length > 0 ? 38 : 0;
+  const enLineH = 23;
+  const enSpan = enLines.length > 1 ? (enLines.length - 1) * enLineH : 0;
+  let answerToBottomRule = enLines.length > 0 ? 30 : 46;
+  let bottomRuleToOmen = 40;
   const showResolvedLine = Boolean(showStatus && record.resolved);
   const omenToDate = !hideTime ? 30 : 0;
   const toResolvedLine = showResolvedLine ? 26 : 0;
 
-  const totalStackH =
+  const measureStack = () =>
     qLabelHeight +
     qTextSpan +
     gapQToTopRule +
     topRuleToAnswer +
     answerSpan +
+    gapAnswerToEn +
+    enSpan +
     answerToBottomRule +
     bottomRuleToOmen +
     omenToDate +
     toResolvedLine;
 
-  const stackTopY = Math.round(stageCenterY - totalStackH / 2);
+  let totalStackH = measureStack();
+  if (totalStackH > stageAvailableH) {
+    const excess = totalStackH - stageAvailableH;
+    const compress = Math.max(0.62, 1 - excess / Math.max(120, gapQToTopRule + topRuleToAnswer + answerToBottomRule + bottomRuleToOmen));
+    gapQToTopRule = Math.round(gapQToTopRule * compress);
+    topRuleToAnswer = Math.round(topRuleToAnswer * compress);
+    answerToBottomRule = Math.round(answerToBottomRule * compress);
+    bottomRuleToOmen = Math.round(bottomRuleToOmen * compress);
+    totalStackH = measureStack();
+  }
+
+  const stackTopY = Math.max(stageTopBound + 12, Math.round(stageCenterY - totalStackH / 2));
   const qLabelY = stackTopY + 12;
   const qStartY = showQuestionLabel ? qLabelY + 34 : stackTopY + 18;
   const topRuleY =
     qLines.length > 0 ? qStartY + qTextSpan + gapQToTopRule : stackTopY;
   const aStartY = topRuleY + topRuleToAnswer;
-  const bottomRuleY = aStartY + answerSpan + answerToBottomRule;
+  const enStartY = aStartY + answerSpan + gapAnswerToEn;
+  const bottomRuleY = enStartY + enSpan + answerToBottomRule;
   const omenY = bottomRuleY + bottomRuleToOmen;
   const dateY = omenY + omenToDate;
   const resolvedY = dateY + toResolvedLine;
@@ -902,8 +973,19 @@ export function renderSingleKeepsakeCardToCanvas(
   ctx.fillStyle = theme.answerInk;
   ctx.font = '600 46px "Noto Serif SC Variable", "Noto Serif SC", Georgia, serif';
   aLines.forEach((line, idx) => {
-    ctx.fillText(line, width / 2, aStartY + idx * 68);
+    ctx.fillText(line, width / 2, aStartY + idx * 66);
   });
+
+  if (enLines.length > 0) {
+    ctx.save();
+    ctx.fillStyle = theme.metaInk;
+    ctx.globalAlpha = 0.92;
+    ctx.font = enFont;
+    enLines.forEach((line, idx) => {
+      ctx.fillText(line, width / 2, enStartY + idx * enLineH);
+    });
+    ctx.restore();
+  }
 
   ctx.strokeStyle = theme.frame;
   ctx.lineWidth = 1.4;
@@ -1011,6 +1093,7 @@ export interface TimelineRenderEntry {
   height: number;
   questionLines: string[];
   answerLines: string[];
+  originalLines: string[];
   noteLines: string[];
 }
 
@@ -1034,6 +1117,7 @@ export function computeTimelineLayout(params: {
   mixedQuestions?: boolean;
   measureQuestion: (text: string, maxWidth: number) => string[];
   measureAnswer: (text: string, maxWidth: number) => string[];
+  measureOriginal?: (text: string, maxWidth: number) => string[];
   measureNote: (text: string, maxWidth: number) => string[];
 }): TimelineLayoutPlan {
   const width = KEEPSAKE_WIDTH;
@@ -1055,6 +1139,14 @@ export function computeTimelineLayout(params: {
         ? params.measureNote(`问：${itemQuestion}`, 458).slice(0, 2)
         : [];
     const answerLines = params.measureAnswer(record.answer, 468);
+    const originalText =
+      record.original || ORACLE_ANSWER_BY_ID[record.answerId]?.original || '';
+    const originalLines = originalText
+      ? (params.measureOriginal ? params.measureOriginal(originalText, 468) : [originalText]).slice(
+          0,
+          3,
+        )
+      : [];
     const trimmedNote = record.note.trim();
     const noteLines =
       showNote && trimmedNote
@@ -1065,6 +1157,7 @@ export function computeTimelineLayout(params: {
       26 + // row 1: sequence + date
       (questionLines.length > 0 ? questionLines.length * 20 + 4 : 0) +
       answerLines.length * 32 +
+      (originalLines.length > 0 ? 4 + originalLines.length * 18 : 0) +
       22 + // row 2 below answer: 籤 · page · keyword · omen
       (noteLines.length > 0 ? 6 + noteLines.length * 22 + noteTimeExtra : 0) +
       (idx < params.series.length - 1 ? 26 : 10);
@@ -1075,6 +1168,7 @@ export function computeTimelineLayout(params: {
       height: entryHeight,
       questionLines,
       answerLines,
+      originalLines,
       noteLines,
     };
     cursorY += entryHeight;
@@ -1147,6 +1241,10 @@ export function renderTimelineCardToCanvas(
       ctx.font = '600 22px "Noto Serif SC Variable", "Noto Serif SC", Georgia, serif';
       return wrapCanvasText(ctx, text, maxW);
     },
+    measureOriginal: (text, maxW) => {
+      ctx.font = 'italic 400 13px "Cormorant Garamond", Georgia, serif';
+      return wrapCanvasText(ctx, text, maxW);
+    },
     measureNote: (text, maxW) => {
       ctx.font = 'italic 400 14.5px "Noto Serif SC Variable", "Noto Serif SC", Georgia, serif';
       return wrapCanvasText(ctx, text, maxW);
@@ -1176,7 +1274,7 @@ export function renderTimelineCardToCanvas(
       accentInk: theme.astrolabeAccentInk,
       bgColor: theme.bg,
       plateInkRgb: theme.plateInkRgb,
-      alphaScale: 0.5,
+      alphaScale: 0.56,
     },
     null,
   );
@@ -1260,7 +1358,7 @@ export function renderTimelineCardToCanvas(
   }
 
   entries.forEach((entry, idx) => {
-    const { record, yTop, questionLines, answerLines, noteLines } = entry;
+    const { record, yTop, questionLines, answerLines, originalLines, noteLines } = entry;
     const nodeY = yTop + 10;
     const isLatest = idx === entries.length - 1;
 
@@ -1317,8 +1415,22 @@ export function renderTimelineCardToCanvas(
       ctx.fillText(line, contentX, answerBaseY + lineIdx * 32);
     });
 
+    let afterAnswerY = answerBaseY + (answerLines.length - 1) * 32;
+    if (originalLines.length > 0) {
+      const origBaseY = afterAnswerY + 21;
+      ctx.save();
+      ctx.fillStyle = theme.metaInk;
+      ctx.globalAlpha = 0.86;
+      ctx.font = 'italic 400 13px "Cormorant Garamond", Georgia, serif';
+      originalLines.forEach((line, lineIdx) => {
+        ctx.fillText(line, contentX, origBaseY + lineIdx * 18);
+      });
+      ctx.restore();
+      afterAnswerY = origBaseY + (originalLines.length - 1) * 18;
+    }
+
     // Row 2 beneath answer: 籤 · page · keyword · omen
-    const tagY = answerBaseY + (answerLines.length - 1) * 32 + 24;
+    const tagY = afterAnswerY + 24;
     ctx.fillStyle = theme.footerInk;
     ctx.font = '400 12.5px "Noto Sans SC", system-ui, sans-serif';
     ctx.fillText(

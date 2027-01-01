@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildSolidSilhouetteMask,
   createPaperBurnField,
   createPaperBurnFieldBuilder,
   mapIgnitionProgress,
@@ -29,6 +30,36 @@ test('createPaperBurnField generates distinct combustion trajectories for differ
   }
   const avgDiff = diffSum / a.burnTime.length;
   assert.ok(avgDiff > 0.02, `Expected unique burn paths per seed, got avgDiff=${avgDiff}`);
+});
+
+test('buildSolidSilhouetteMask and masked createPaperBurnField snap ignition onto solid silhouette pixels', () => {
+  const w = 32;
+  const h = 32;
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  // Paint an off-center book block + protruding tab + small detached dock island
+  for (let y = 6; y < 22; y += 1) {
+    for (let x = 6; x < 24; x += 1) {
+      rgba[(y * w + x) * 4 + 3] = 255;
+    }
+  }
+  for (let y = 25; y < 28; y += 1) {
+    for (let x = 11; x < 19; x += 1) {
+      rgba[(y * w + x) * 4 + 3] = 255;
+    }
+  }
+
+  const mask = buildSolidSilhouetteMask(rgba, 12);
+  assert.ok(mask !== null);
+  assert.equal(mask[0], 0);
+  assert.equal(mask[10 * w + 10], 1);
+
+  // Origin placed intentionally in transparent void (0, 0) snaps onto closest solid corner (6, 6)
+  const field = createPaperBurnField(w, h, 19, 0, 0, mask);
+  assert.equal(field.burnTime[6 * w + 6], 0);
+
+  // Detached bottom dock island is reachable and finite within [0, 1]
+  const dockTime = field.burnTime[26 * w + 15];
+  assert.ok(Number.isFinite(dockTime) && dockTime > 0 && dockTime <= 1);
 });
 
 test('mapIgnitionProgress is monotonic and stays bounded [0, 1]', () => {

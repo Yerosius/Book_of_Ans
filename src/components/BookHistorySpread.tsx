@@ -28,7 +28,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { CHAPTER_MAP } from '../data/answers';
+import { CHAPTER_MAP, ORACLE_ANSWER_BY_ID } from '../data/answers';
 import type { KeepsakeShareMode, ReadingRecord } from '../types/oracle';
 import {
   captureElementToCanvas,
@@ -1524,31 +1524,45 @@ export function BookHistorySpread({
     return parts.join(' · ');
   })();
 
-  const renderRecordDetailBody = (record: ReadingRecord) => (
-    <div className="flex w-full max-w-sm flex-col items-center">
-      <p className="text-xs text-[#7c7060] dark:text-[#98a2b4]">
-        {CHAPTER_MAP[record.chapterId]?.title}
-      </p>
-      <div
-        className="my-3.5 h-px w-12 bg-[#c29b5f] dark:bg-[#d7b982] [@media(max-height:540px)]:my-2"
-        aria-hidden="true"
-      />
-      <h2 className="font-oracle text-balance text-2xl font-semibold leading-snug tracking-wide text-[#231d17] dark:text-[#f2ede2] sm:text-[26px] [@media(max-height:540px)]:text-xl">
-        <button
-          type="button"
-          data-testid="history-answer-copy-text"
-          onClick={() => handleCopyAnswer(record.answer)}
-          data-tooltip={answerCopiedFlash ? '已复制' : '轻点复制'}
-          data-tooltip-tone={answerCopiedFlash ? 'success' : undefined}
-          className="cursor-pointer rounded-xl px-2.5 py-0.5 text-center transition-colors hover:bg-[#231d17]/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:hover:bg-white/[0.08] dark:focus-visible:ring-[#d7b982]"
-        >
-          {record.answer}
-        </button>
-      </h2>
-      <div
-        className="my-3.5 h-px w-12 bg-[#c29b5f] dark:bg-[#d7b982] [@media(max-height:540px)]:my-2"
-        aria-hidden="true"
-      />
+  const renderRecordDetailBody = (record: ReadingRecord) => {
+    const originalAnswer =
+      record.original || ORACLE_ANSWER_BY_ID[record.answerId]?.original || '';
+    return (
+      <div className="flex w-full max-w-sm flex-col items-center">
+        <p className="text-xs text-[#7c7060] dark:text-[#98a2b4]">
+          {CHAPTER_MAP[record.chapterId]?.title}
+        </p>
+        <div
+          className="my-3.5 h-px w-12 bg-[#c29b5f] dark:bg-[#d7b982] [@media(max-height:540px)]:my-2"
+          aria-hidden="true"
+        />
+        <div className="flex flex-col items-center gap-2 [@media(max-height:540px)]:gap-1">
+          <h2 className="font-oracle text-balance text-2xl font-semibold leading-snug tracking-wide text-[#231d17] dark:text-[#f2ede2] sm:text-[26px] [@media(max-height:540px)]:text-xl">
+            <button
+              type="button"
+              data-testid="history-answer-copy-text"
+              onClick={() => handleCopyAnswer(record.answer)}
+              data-tooltip={answerCopiedFlash ? '已复制' : '轻点复制'}
+              data-tooltip-tone={answerCopiedFlash ? 'success' : undefined}
+              className="cursor-pointer rounded-xl px-2.5 py-0.5 text-center transition-colors hover:bg-[#231d17]/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:hover:bg-white/[0.08] dark:focus-visible:ring-[#d7b982]"
+            >
+              {record.answer}
+            </button>
+          </h2>
+          {originalAnswer ? (
+            <p
+              lang="en"
+              data-testid="history-original-text"
+              className="font-engraved-italic max-w-[17.5rem] text-balance text-[12px] leading-snug tracking-[0.14em] text-[#8a7860] dark:text-[#a8a394] sm:max-w-[20rem] sm:text-[13px] [@media(max-height:540px)]:text-[11px]"
+            >
+              {originalAnswer}
+            </p>
+          ) : null}
+        </div>
+        <div
+          className="my-3.5 h-px w-12 bg-[#c29b5f] dark:bg-[#d7b982] [@media(max-height:540px)]:my-2"
+          aria-hidden="true"
+        />
       {!isTimelineMode ? (
         <p className="text-balance text-sm text-[#4a4138] dark:text-[#c7cfdc] [@media(max-height:540px)]:text-xs">
           {record.isSilentQuestion ? '静默之问' : record.question}
@@ -1634,8 +1648,9 @@ export function BookHistorySpread({
           ) : null}
         </button>
       ) : null}
-    </div>
-  );
+      </div>
+    );
+  };
 
   return (
     <div

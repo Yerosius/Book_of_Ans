@@ -83,7 +83,7 @@ import {
   syncHistoryRecords,
   syncUsageCount,
 } from './utils/historyStorage';
-import { clearAllSiteLocalData } from './utils/storageReset';
+import { clearAllSiteLocalData, clearSiteOfflineCaches } from './utils/storageReset';
 import { startPianoMusic, stopPianoMusic } from './utils/pianoMusic';
 import {
   BOOK_THEME_MAP,
@@ -1190,6 +1190,31 @@ export default function App() {
     setIsResetDialogOpen(true);
   }, []);
 
+  const handleForceClearCache = useCallback(async (): Promise<{
+    ok: boolean;
+    message: string;
+  }> => {
+    try {
+      const { deletedCaches, unregisteredWorkers } = await clearSiteOfflineCaches();
+      const summaryParts: string[] = [];
+      if (deletedCaches > 0) summaryParts.push(`${deletedCaches} 项离线缓存`);
+      if (unregisteredWorkers > 0) summaryParts.push(`${unregisteredWorkers} 个离线服务`);
+      const detail =
+        summaryParts.length > 0
+          ? `已清空 ${summaryParts.join('与')}（提问记录与书签已保留），即将刷新…`
+          : '已清空本站缓存（提问记录与书签已保留），即将刷新…';
+      announce(detail);
+      window.setTimeout(() => {
+        window.location.reload();
+      }, 720);
+      return { ok: true, message: detail };
+    } catch {
+      const errMsg = '清空缓存时出现异常，请刷新页面后重试';
+      announce(errMsg);
+      return { ok: false, message: errMsg };
+    }
+  }, [announce]);
+
   const handleConfirmResetAll = useCallback(() => {
     setIsResetDialogOpen(false);
     if (soundEnabled) {
@@ -1717,6 +1742,7 @@ export default function App() {
           onToggleReducedMotion={handleToggleReducedMotion}
           onExportBackup={handleExportBackup}
           onImportBackup={handleImportBackup}
+          onForceClearCache={handleForceClearCache}
           resetAnimState={resetAnimState}
           resetDialogOpen={isResetDialogOpen}
           onRequestResetAll={handleRequestResetAll}

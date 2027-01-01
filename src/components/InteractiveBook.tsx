@@ -149,6 +149,7 @@ interface InteractiveBookProps {
     scope: BackupScope,
   ) => Promise<{ ok: boolean; message: string }> | { ok: boolean; message: string };
   onImportBackup?: (file: File, scope: BackupScope) => Promise<{ ok: boolean; message: string }>;
+  onForceClearCache?: () => Promise<{ ok: boolean; message: string }>;
   resetAnimState?: 'idle' | 'burning' | 'rebirth';
   resetDialogOpen?: boolean;
   onRequestResetAll?: () => void;
@@ -560,6 +561,7 @@ export function InteractiveBook({
   onToggleReducedMotion,
   onExportBackup,
   onImportBackup,
+  onForceClearCache,
   resetAnimState = 'idle',
   resetDialogOpen = false,
   onRequestResetAll,
@@ -1163,6 +1165,7 @@ export function InteractiveBook({
           onEnsureAllRecordsLoaded={onEnsureAllHistoryLoaded}
           onExportBackup={onExportBackup}
           onImportBackup={onImportBackup}
+          onForceClearCache={onForceClearCache}
           onRequestResetAll={onRequestResetAll}
         />
       );

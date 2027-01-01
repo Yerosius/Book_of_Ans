@@ -1,8 +1,75 @@
 import { HISTORY_DB_NAME, resetHistoryPersistenceState } from './historyStorage';
 
+async function unregisterAllServiceWorkers(): Promise<number> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+    return 0;
+  }
+  try {
+    const sw = navigator.serviceWorker;
+    if (typeof sw.getRegistrations !== 'function') {
+      return 0;
+    }
+    const registrations = await sw.getRegistrations();
+    const results = await Promise.all(
+      registrations.map(async (reg) => {
+        try {
+          return await reg.unregister();
+        } catch {
+          return false;
+        }
+      }),
+    );
+    return results.filter(Boolean).length;
+  } catch {
+    return 0;
+  }
+}
+
+async function clearWindowCacheStorage(): Promise<number> {
+  if (typeof window === 'undefined' || !('caches' in window)) {
+    return 0;
+  }
+  try {
+    if (typeof window.caches.keys !== 'function') {
+      return 0;
+    }
+    const keys = await window.caches.keys();
+    const results = await Promise.all(
+      keys.map(async (key) => {
+        try {
+          return await window.caches.delete(key);
+        } catch {
+          return false;
+        }
+      }),
+    );
+    return results.filter(Boolean).length;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Forces deletion of all Cache Storage buckets and unregisters any active
+ * Service Workers for this origin while preserving IndexedDB/localStorage data.
+ */
+export async function clearSiteOfflineCaches(): Promise<{
+  deletedCaches: number;
+  unregisteredWorkers: number;
+}> {
+  if (typeof window === 'undefined') {
+    return { deletedCaches: 0, unregisteredWorkers: 0 };
+  }
+  const [deletedCaches, unregisteredWorkers] = await Promise.all([
+    clearWindowCacheStorage(),
+    unregisterAllServiceWorkers(),
+  ]);
+  return { deletedCaches, unregisteredWorkers };
+}
+
 /**
  * Completely clears all client-side browser storage owned by this origin:
- * localStorage, sessionStorage, Cache Storage, IndexedDB databases, and cookies.
+ * localStorage, sessionStorage, Cache Storage, Service Workers, IndexedDB databases, and cookies.
  */
 export async function clearAllSiteLocalData(): Promise<void> {
   if (typeof window === 'undefined') return;
@@ -42,15 +109,8 @@ export async function clearAllSiteLocalData(): Promise<void> {
     // Ignore cookie access errors
   }
 
-  // Clear Cache Storage (Service Worker / offline caches)
-  try {
-    if ('caches' in window && typeof window.caches.keys === 'function') {
-      const keys = await window.caches.keys();
-      await Promise.all(keys.map((key) => window.caches.delete(key)));
-    }
-  } catch {
-    // Ignore cache API failures
-  }
+  // Clear Cache Storage and Service Worker registrations
+  await clearSiteOfflineCaches();
 
   // Remove any IndexedDB databases registered for this origin
   try {

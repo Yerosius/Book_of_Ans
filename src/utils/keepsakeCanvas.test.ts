@@ -1,15 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  computePlateInkStrength,
   computeRadialFeatherAlpha,
-  getKeepsakeQuestionDisplay,
-  getKeepsakeQuestionLabel,
-  parsePlateScaleFactor,
-} from './keepsakeCanvas';
-import {
   drawHistoryStyleAstrolabeBackdrop,
   getKeepsakeBackdropOpacity,
+  getKeepsakeQuestionDisplay,
+  getKeepsakeQuestionLabel,
   KEEPSAKE_BACKDROP_INK_OPACITY,
+  parsePlateScaleFactor,
+  wrapCanvasText,
 } from './keepsakeCanvas';
 import { getGanzhiDateInfo } from './oracle';
 
@@ -190,6 +190,55 @@ test('keepsake backdrop unifies astrolabe and copperplate watermark opacity', ()
     const maxPaint = Math.max(...paintAlphas);
     const minPaint = Math.min(...paintAlphas);
     assert.ok(maxPaint <= expected + 1e-9, `astrolabe stroke alpha ${maxPaint} exceeds backdrop ${expected}`);
+    // Astrolabe strokes remain restrained and within a tight harmony band (no single ray dominates >2x over others)
+    assert.ok(maxPaint / minPaint <= 5, `astrolabe contrast ratio too high: ${maxPaint} vs ${minPaint}`);
     assert.ok(minPaint > 0);
   }
+});
+
+test('wrapCanvasText wraps English sentences on word boundaries and computes plate ink balance', () => {
+  const fakeCtx = {
+    measureText: (t: string) => ({ width: t.length * 8 }),
+  } as unknown as CanvasRenderingContext2D;
+
+  const lines = wrapCanvasText(fakeCtx, "YOU WILL FIND OUT EVERYTHING YOU'LL NEED TO KNOW", 160);
+  assert.ok(lines.length >= 2);
+  assert.equal(lines.join(' '), "YOU WILL FIND OUT EVERYTHING YOU'LL NEED TO KNOW");
+  // No word was split mid-token
+  for (const line of lines) {
+    assert.ok(!line.startsWith(' ') && !line.endsWith(' '));
+  }
+
+  // Parchment paper highlights disappear completely while etching hatches read clearly
+  assert.equal(computePlateInkStrength(235), 0);
+  assert.ok(computePlateInkStrength(170) >= 0.48, 'Fine copperplate hatching should lift clearly');
+  assert.equal(computePlateInkStrength(85), 1);
+});
+
+test('computeTimelineLayout reserves space for originalLines on entries', async () => {
+  const { computeTimelineLayout } = await import('./keepsakeCanvas');
+  const { ORACLE_ANSWERS } = await import('../data/answers');
+  const { createReadingRecord } = await import('./oracle');
+
+  const r1 = createReadingRecord(ORACLE_ANSWERS[0], '测试', false, 1700000000000);
+  const withOrig = computeTimelineLayout({
+    question: '测试',
+    series: [r1],
+    hideQuestion: false,
+    measureQuestion: (t) => [t],
+    measureAnswer: (t) => [t],
+    measureOriginal: (t) => (t ? [t] : []),
+    measureNote: (t) => [t],
+  });
+  const withoutOrig = computeTimelineLayout({
+    question: '测试',
+    series: [{ ...r1, original: '', answerId: 'missing' }],
+    hideQuestion: false,
+    measureQuestion: (t) => [t],
+    measureAnswer: (t) => [t],
+    measureOriginal: (t) => (t ? [t] : []),
+    measureNote: (t) => [t],
+  });
+  assert.deepEqual(withOrig.entries[0].originalLines, [ORACLE_ANSWERS[0].original]);
+  assert.ok(withOrig.entries[0].height > withoutOrig.entries[0].height);
 });

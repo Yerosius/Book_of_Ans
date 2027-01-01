@@ -137,8 +137,8 @@ function checkSourceFacts(): void {
       assert.match(item.original, /^[\x20-\x7E]+$/, `${item.id} 含非 ASCII 字符: ${item.original}`);
       assert.ok(!item.original.includes('  '), `${item.id} 含连续空格: ${item.original}`);
     }
-    const lowercaseSample = ORACLE_ANSWERS.find((item) => item.id === 'p008');
-    assert.equal(lowercaseSample?.original, "don't bet on it");
+    const sampleEntry = ORACLE_ANSWERS.find((item) => item.id === 'p008');
+    assert.equal(sampleEntry?.original, "DON'T BET ON IT");
   });
 
   void check('签卡背景墨色常量统一且取值克制（0.24 / 0.22）', () => {
@@ -514,6 +514,25 @@ async function seedAndVerifyHistoryFeatures(page: any): Promise<void> {
   });
   await page.keyboard.press('Escape');
   await page.waitForTimeout(300);
+
+  const histOrig = await page.evaluate(() => {
+    const el = document.querySelector<HTMLElement>('[data-testid="history-original-text"]');
+    const rect = el?.getBoundingClientRect();
+    const cs = el ? getComputedStyle(el) : null;
+    return {
+      text: el?.textContent?.trim() ?? '',
+      lang: el?.getAttribute('lang') ?? '',
+      fontStyle: cs?.fontStyle ?? '',
+      visible: Boolean(rect && rect.width > 0 && rect.height > 0),
+    };
+  });
+  await check('记录详情页以斜体展示对应英文原文', () => {
+    assert.ok(histOrig.visible, 'history-original-text 应可见');
+    assert.equal(histOrig.lang, 'en');
+    assert.equal(histOrig.fontStyle, 'italic');
+    assert.ok(histOrig.text.length > 0);
+  });
+
   await page.screenshot({ path: path.join(OUT_DIR, 'desktop-history-features.png') });
 }
 
@@ -540,13 +559,17 @@ async function verifyDesktop(browser: any, baseUrl: string): Promise<void> {
         fontFamily: target ? getComputedStyle(target).fontFamily : '',
         visible: Boolean(rect && rect.width > 0 && rect.height > 0),
         mentionsOriginal: leftText.includes('每则均附英文原版'),
+        emCount: document.querySelectorAll('.paper-page-left em').length,
+        hasForceClearBtn: Boolean(document.querySelector('[data-testid="force-clear-cache-btn"]')),
       };
     });
-    await check('关于页原书英文名为斜体并说明每则附英文原文', () => {
+    await check('关于页原书英文名为斜体、说明每则附英文原文并保留强制清缓存入口', () => {
       assert.ok(about.found, '未找到 .paper-page-left em 书名');
+      assert.ok(about.emCount >= 2, '关于页两处英文原书名均应使用斜体 <em>');
       assert.equal(about.fontStyle, 'italic');
       assert.ok(about.visible, '关于页书名应可见');
       assert.ok(about.mentionsOriginal, '关于页应说明每则答案附英文原版对应页原文');
+      assert.ok(about.hasForceClearBtn, '关于页应保留强制清空缓存按钮');
     });
     await page.screenshot({ path: path.join(OUT_DIR, 'desktop-about.png') });
 

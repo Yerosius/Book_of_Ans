@@ -7,6 +7,7 @@ import {
   Monitor,
   Moon,
   Music,
+  RotateCcw,
   Sun,
   Upload,
   Volume2,
@@ -50,6 +51,7 @@ interface BookAboutSpreadProps {
     scope: BackupScope,
   ) => Promise<{ ok: boolean; message: string }> | { ok: boolean; message: string };
   onImportBackup?: (file: File, scope: BackupScope) => Promise<{ ok: boolean; message: string }>;
+  onForceClearCache?: () => Promise<{ ok: boolean; message: string }>;
   onRequestResetAll?: () => void;
 }
 
@@ -84,6 +86,7 @@ export function BookAboutSpread({
   onEnsureAllRecordsLoaded,
   onExportBackup,
   onImportBackup,
+  onForceClearCache,
   onRequestResetAll,
 }: BookAboutSpreadProps) {
   const [leftTab, setLeftTab] = useState<'colophon' | 'catalog'>('colophon');
@@ -92,6 +95,8 @@ export function BookAboutSpread({
   const [backupStatus, setBackupStatus] = useState<{ ok: boolean; message: string } | null>(null);
   const [isExportingBackup, setIsExportingBackup] = useState(false);
   const [isImportingBackup, setIsImportingBackup] = useState(false);
+  const [isClearingCache, setIsClearingCache] = useState(false);
+  const [cacheStatus, setCacheStatus] = useState<{ ok: boolean; message: string } | null>(null);
   const themeGroupRef = useRef<HTMLDivElement>(null);
   const lightTriggerRef = useRef<HTMLButtonElement>(null);
   const darkTriggerRef = useRef<HTMLButtonElement>(null);
@@ -99,6 +104,7 @@ export function BookAboutSpread({
   const darkMenuRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const backupStatusTimerRef = useRef<number | null>(null);
+  const cacheStatusTimerRef = useRef<number | null>(null);
 
   const lightTheme = BOOK_THEME_MAP[lightThemeId];
   const darkTheme = BOOK_THEME_MAP[darkThemeId];
@@ -334,7 +340,7 @@ export function BookAboutSpread({
                 <span className="font-medium text-[#231d17] dark:text-[#f2ede2]">
                   {toChineseUppercaseNumber(ORACLE_ANSWERS.length)}
                 </span>{' '}
-                则答复，每则均附英文原版（<span className="font-engraved-italic">The Book of Answers</span>）对应页原文；按主题重编陆卷，页码与原书对应；每次翻页皆为独立随机抽取，如实还原实体书翻阅之感。
+                则答复，每则均附英文原版（<em className="font-engraved-italic tracking-wide">The Book of Answers</em>）对应页原文；按主题重编陆卷，页码与原书对应；每次翻页皆为独立随机抽取，如实还原实体书翻阅之感。
               </p>
               <p>
                 在封面写下心中所问或直接点{isPortrait ? '下方' : '右侧'}书签「翻开」见答；内页亦可点「再问一题」合卷重问，或点「再翻一页」续占此问。
@@ -721,20 +727,72 @@ export function BookAboutSpread({
             </div>
           ) : null}
 
-          {onRequestResetAll ? (
+          {onRequestResetAll || onForceClearCache ? (
             <div className="space-y-2 border-t border-[#231d17]/10 pt-4 dark:border-[#d7b982]/14 [@media(max-height:540px)]:space-y-1.5 [@media(max-height:540px)]:pt-2.5">
               <p className="text-sm font-medium text-[#231d17] dark:text-[#f2ede2] [@media(max-height:540px)]:text-xs">
-                重置此書
+                缓存与重置
               </p>
-              <button
-                type="button"
-                data-testid="factory-reset-open-btn"
-                onClick={onRequestResetAll}
-                className="flex min-h-[38px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#9d3a36]/32 bg-[#9d3a36]/[0.05] px-3 py-1.5 text-xs font-medium text-[#8b2f2a] transition-colors hover:border-[#9d3a36]/55 hover:bg-[#9d3a36]/12 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9d3a36] dark:border-[#d2655d]/35 dark:bg-[#d2655d]/[0.08] dark:text-[#f3afa5] dark:hover:border-[#e08176]/60 dark:hover:bg-[#d2655d]/16 dark:focus-visible:ring-[#e08176] [@media(max-height:540px)]:min-h-[30px] [@media(max-height:540px)]:py-1 [@media(max-height:540px)]:text-[11px]"
-              >
-                <Flame className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>一键清除所有内容</span>
-              </button>
+              <div className="grid grid-cols-2 gap-2">
+                {onForceClearCache ? (
+                  <button
+                    type="button"
+                    data-testid="force-clear-cache-btn"
+                    disabled={isClearingCache}
+                    onClick={async () => {
+                      if (isClearingCache) return;
+                      setIsClearingCache(true);
+                      if (cacheStatusTimerRef.current !== null) {
+                        window.clearTimeout(cacheStatusTimerRef.current);
+                      }
+                      try {
+                        const res = await onForceClearCache();
+                        setCacheStatus(res);
+                      } catch {
+                        setCacheStatus({
+                          ok: false,
+                          message: '清空缓存失败，请重试',
+                        });
+                      } finally {
+                        setIsClearingCache(false);
+                        cacheStatusTimerRef.current = window.setTimeout(() => {
+                          setCacheStatus(null);
+                        }, 6000);
+                      }
+                    }}
+                    className="archival-btn-surface flex min-h-[38px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:cursor-not-allowed disabled:opacity-55 dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:min-h-[30px] [@media(max-height:540px)]:py-1 [@media(max-height:540px)]:text-[11px]"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>{isClearingCache ? '清空中…' : '强制清空缓存'}</span>
+                  </button>
+                ) : null}
+
+                {onRequestResetAll ? (
+                  <button
+                    type="button"
+                    data-testid="factory-reset-open-btn"
+                    onClick={onRequestResetAll}
+                    className="flex min-h-[38px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#9d3a36]/32 bg-[#9d3a36]/[0.05] px-2.5 py-1.5 text-xs font-medium text-[#8b2f2a] transition-colors hover:border-[#9d3a36]/55 hover:bg-[#9d3a36]/12 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9d3a36] dark:border-[#d2655d]/35 dark:bg-[#d2655d]/[0.08] dark:text-[#f3afa5] dark:hover:border-[#e08176]/60 dark:hover:bg-[#d2655d]/16 dark:focus-visible:ring-[#e08176] [@media(max-height:540px)]:min-h-[30px] [@media(max-height:540px)]:py-1 [@media(max-height:540px)]:text-[11px]"
+                  >
+                    <Flame className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>一键清除所有内容</span>
+                  </button>
+                ) : null}
+              </div>
+
+              {cacheStatus ? (
+                <p
+                  role="status"
+                  aria-live="polite"
+                  data-testid="force-cache-status"
+                  className={`text-[11px] leading-snug ${
+                    cacheStatus.ok
+                      ? 'text-[#31633d] dark:text-[#86c796]'
+                      : 'text-[#8b3827] dark:text-[#f2aa9a]'
+                  }`}
+                >
+                  {cacheStatus.message}
+                </p>
+              ) : null}
             </div>
           ) : null}
 

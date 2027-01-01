@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { CapturedPageSnapshot } from '../utils/capturePageCanvas';
 import {
+  buildSolidSilhouetteMask,
   createPaperBurnFieldBuilder,
   mapIgnitionProgress,
   mulberry32,
@@ -173,7 +174,8 @@ export function BurningPageOverlay({
     pCtx.drawImage(snapshot.canvas, 0, 0);
 
     const rng = mulberry32(Math.floor(Math.abs(seed) * 16381) + 7);
-    const fieldBuilder = createPaperBurnFieldBuilder(simW, simH, seed, originX, originY);
+    const solidMask = buildSolidSilhouetteMask(srcBytes, 12);
+    const fieldBuilder = createPaperBurnFieldBuilder(simW, simH, seed, originX, originY, solidMask);
     let field: PaperBurnField | null = null;
     let burnTime: Float32Array | null = null;
     let fiberNoise: Float32Array | null = null;
