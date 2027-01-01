@@ -1630,6 +1630,11 @@ export function InteractiveBook({
     );
   };
 
+  // Hard isolation: inline styles do not depend on stylesheet cascade/cache, so the
+  // live spread, side tabs and portrait dock can never bleed through burned-out pixels.
+  const burnOverlayActive = Boolean(fullBookBurn && resetAnimState === 'burning');
+  const burnHiddenStyle = burnOverlayActive ? { visibility: 'hidden' as const, opacity: 0 } : undefined;
+
   return (
     <div
       ref={bookStageRef}
@@ -1753,6 +1758,7 @@ export function InteractiveBook({
           ref={spreadInsetRef}
           inert={isClosedVisual}
           aria-hidden={isClosedVisual || undefined}
+          style={burnHiddenStyle}
           className={`book-open-only book-spread-inset absolute inset-3 z-20 overflow-clip rounded-[12px] ${spreadClipClass}`}
         >
           <div
@@ -1836,6 +1842,7 @@ export function InteractiveBook({
         {/* Always-present 5 right-edge silk bookmark tabs ("翻开" when closed, "合上" when open) */}
         <nav
           aria-label="书页书签"
+          style={burnHiddenStyle}
           className={`book-tabs-nav absolute z-[8] flex flex-col gap-2 transition-[right] duration-300 [@media(max-height:540px)]:gap-1.5 ${
             isClosedVisual
               ? '-right-[60px] [@media(max-height:540px)]:-right-[56px]'
@@ -1919,6 +1926,7 @@ export function InteractiveBook({
       {isPortraitPhone ? (
         <div
           data-testid="portrait-camera-dock"
+          style={burnHiddenStyle}
           className={`relative z-40 flex flex-col items-center ${
             resetAnimState === 'burning' ? 'book-burning-vanish pointer-events-none' : ''
           }`}
@@ -2028,6 +2036,7 @@ export function InteractiveBook({
             seed={fullBookBurn.seed}
             originX={0.5}
             originY={0.94}
+            opaqueCharredBackdrop
             durationMs={2850}
             onComplete={() => {
               setFullBookBurn(null);

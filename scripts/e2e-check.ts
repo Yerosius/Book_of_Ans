@@ -253,6 +253,54 @@ async function finishReset(page: any): Promise<void> {
   await confirmBtn.click();
 }
 
+async function readBurnIsolation(page: any): Promise<{
+  spread: { visibility: string; opacity: string } | null;
+  tabs: { visibility: string; opacity: string } | null;
+  dock: { visibility: string; opacity: string } | null;
+  centerAlpha: number | null;
+}> {
+  return page.evaluate(() => {
+    const stage = document.querySelector('[data-testid="book-stage"]');
+    const read = (sel: string) => {
+      const el = stage?.querySelector(sel);
+      if (!el) return null;
+      const cs = getComputedStyle(el);
+      return { visibility: cs.visibility, opacity: cs.opacity };
+    };
+    const paperCanvas = stage?.querySelector<HTMLCanvasElement>(':scope > div.z-50 canvas');
+    let centerAlpha: number | null = null;
+    if (paperCanvas) {
+      const ctx = paperCanvas.getContext('2d');
+      if (ctx) {
+        centerAlpha = ctx.getImageData(
+          Math.floor(paperCanvas.width / 2),
+          Math.floor(paperCanvas.height / 2),
+          1,
+          1,
+        ).data[3];
+      }
+    }
+    return {
+      spread: read('.book-spread-inset'),
+      tabs: read('.book-tabs-nav'),
+      dock: read('[data-testid="portrait-camera-dock"]'),
+      centerAlpha,
+    };
+  });
+}
+
+function assertBurnIsolation(
+  isolation: Awaited<ReturnType<typeof readBurnIsolation>>,
+  labels: string[],
+): void {
+  for (const label of labels) {
+    const state = isolation[label as 'spread' | 'tabs' | 'dock'];
+    assert.ok(state, `缺少 ${label} 元素`);
+    assert.equal(state!.visibility, 'hidden', `${label} 应在焚书期间彻底隐藏，避免火下透出原书`);
+    assert.equal(state!.opacity, '0', `${label} 应在焚书期间完全透明`);
+  }
+}
+
 const HISTORY_SEED = [
   { q: '红题', fav: true, resolved: false, t: 5000, note: '苹果批注' },
   { q: '橙题', fav: false, resolved: true, t: 4000, note: '' },
@@ -557,8 +605,17 @@ async function verifyDesktop(browser: any, baseUrl: string): Promise<void> {
       assert.ok(covers(overlay, spread), `燃烧层未覆盖书页 ${JSON.stringify({ overlay, spread })}`);
       assert.ok(covers(overlay, tabs), `燃烧层未覆盖侧边书签 ${JSON.stringify({ overlay, tabs })}`);
     });
+    const burnIsolation = await readBurnIsolation(page);
+    await check('焚书时书页与侧边书签内联强隔离，火下不透出原书 DOM', () => {
+      assertBurnIsolation(burnIsolation, ['spread', 'tabs']);
+    });
     await page.screenshot({ path: path.join(OUT_DIR, 'desktop-burn.png') });
     await page.waitForTimeout(1400);
+    const lateBurnIsolation = await readBurnIsolation(page);
+    await check('焚书烧穿区域为不透明炭灰，侧边书签一并化为灰烬', () => {
+      assert.equal(lateBurnIsolation.centerAlpha, 255, '烧穿处应为不透明炭灰而非透明空洞');
+      assertBurnIsolation(lateBurnIsolation, ['spread', 'tabs']);
+    });
     await page.screenshot({ path: path.join(OUT_DIR, 'desktop-burn-late.png') });
 
     await page.waitForFunction(
@@ -685,8 +742,17 @@ async function verifyMobile(browser: any, baseUrl: string): Promise<void> {
         );
       }
     });
+    const burnIsolation = await readBurnIsolation(page);
+    await check('焚书时书页、书签与移动端半页切换器内联强隔离', () => {
+      assertBurnIsolation(burnIsolation, ['spread', 'tabs', 'dock']);
+    });
     await page.screenshot({ path: path.join(OUT_DIR, 'mobile-burn.png') });
     await page.waitForTimeout(1400);
+    const lateBurnIsolation = await readBurnIsolation(page);
+    await check('移动端烧穿区域为不透明炭灰，底部切换器一并燃尽', () => {
+      assert.equal(lateBurnIsolation.centerAlpha, 255, '烧穿处应为不透明炭灰而非透明空洞');
+      assertBurnIsolation(lateBurnIsolation, ['spread', 'tabs', 'dock']);
+    });
     await page.screenshot({ path: path.join(OUT_DIR, 'mobile-burn-late.png') });
 
     await page.waitForFunction(
