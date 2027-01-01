@@ -19,6 +19,8 @@
         if (window.__BOOK_SUBDIR_ENTRY__) return;
         try {
           var p = window.location.pathname;
+          window.__BOOK_INITIAL_PATH__ = p;
+          window.__BOOK_INITIAL_SEARCH__ = window.location.search;
           var next = p.replace(/(\/(?:zh-hans|zh-hant))(?:\/index\.html|\/.*)$/i, '$1');
           if (next && next !== p && window.history && window.history.replaceState) {
             window.history.replaceState(

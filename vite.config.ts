@@ -164,8 +164,57 @@ export default defineConfig(() => {
           if (!fs.existsSync(indexPath)) return;
           const baseHtml = fs.readFileSync(indexPath, 'utf-8');
 
-          // Static SPA fallback for GitHub Pages and other static hosts
-          fs.writeFileSync(path.resolve(distDir, '404.html'), baseHtml, 'utf-8');
+          // Static SPA + standalone fallback for GitHub Pages and deep unknown paths
+          const fallbackMarkup = `
+      <style>
+        .boa-404{min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px;background:radial-gradient(ellipse 85% 75% at 38% 35%,#2b1a0e 0%,#160e08 62%,#0c0704 100%);font-family:"Noto Serif SC","Songti SC",Georgia,serif;box-sizing:border-box}
+        .boa-404-card{position:relative;width:100%;max-width:720px;border-radius:14px;padding:36px 32px;background:#141a27;color:#f6f0e4;box-shadow:0 28px 72px rgba(0,0,0,.56);border:1px solid rgba(215,185,130,.55);box-sizing:border-box}
+        html:not(.dark) .boa-404-card{background:#f6f1e4;color:#1e1b18;border-color:#b08d57}
+        .boa-404-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding-bottom:14px;border-bottom:1px solid rgba(215,185,130,.2);font-size:12px;letter-spacing:.2em;color:#d7b982}
+        html:not(.dark) .boa-404-head{border-bottom-color:rgba(35,29,23,.14);color:#8d6833}
+        .boa-404-body{padding:28px 0;text-align:left}
+        .boa-404-title{margin:0;font-size:clamp(1.75rem,3.2vw,2.35rem);font-weight:600;letter-spacing:.06em}
+        .boa-404-sub{margin:6px 0 0;font-style:italic;font-size:13px;letter-spacing:.12em;color:#a8b1c4}
+        html:not(.dark) .boa-404-sub{color:#7b6c58}
+        .boa-404-copy{margin:16px 0 0;font-size:14px;line-height:1.85;color:#dce1ec;max-width:34rem}
+        html:not(.dark) .boa-404-copy{color:#3c342b}
+        .boa-404-foot{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding-top:18px;border-top:1px solid rgba(215,185,130,.2)}
+        html:not(.dark) .boa-404-foot{border-top-color:rgba(35,29,23,.14)}
+        .boa-404-brand{font-size:12px;letter-spacing:.18em;color:#9fa8ba}
+        html:not(.dark) .boa-404-brand{color:#8a7a64}
+        .boa-404-btn{display:inline-flex;align-items:center;min-height:44px;padding:10px 22px;border-radius:8px;background:#d7b982;color:#141a27;text-decoration:none;font-size:13px;font-weight:500;letter-spacing:.1em}
+        html:not(.dark) .boa-404-btn{background:#1e1b18;color:#f6f1e4}
+      </style>
+      <div class="boa-404">
+        <div class="boa-404-card">
+          <div class="boa-404-head"><span>404 · 佚页未录</span><span>FOLIO NON INVENTUM</span></div>
+          <div class="boa-404-body">
+            <h1 class="boa-404-title">此页尚未刻录</h1>
+            <p class="boa-404-sub">THIS PAGE REMAINS UNWRITTEN</p>
+            <p class="boa-404-copy">你所寻的页码不在现存卷帙之中。或许路径偶误，或许此页本就留白；合卷重来，答案仍在下一翻页处。</p>
+          </div>
+          <div class="boa-404-foot">
+            <span class="boa-404-brand">答案之書 · THE BOOK OF ANSWERS</span>
+            <a id="boa-404-home-link" class="boa-404-btn" href="/">回到封面</a>
+          </div>
+        </div>
+      </div>
+      <script>
+        try {
+          var a = document.getElementById('boa-404-home-link');
+          if (a) {
+            var seg = window.location.pathname.split('/').filter(Boolean)[0] || '';
+            if (/github\.io$/i.test(window.location.hostname) && seg && seg !== 'zh-hans' && seg !== 'zh-hant' && seg !== '404.html') {
+              a.setAttribute('href', '/' + seg + '/');
+            }
+          }
+        } catch (e) {}
+      </script>`;
+          fs.writeFileSync(
+            path.resolve(distDir, '404.html'),
+            baseHtml.replace('<div id="root"></div>', `<div id="root">${fallbackMarkup}</div>`),
+            'utf-8',
+          );
 
           const locales = [
             { slug: 'zh-hans', htmlLang: 'zh-Hans' },

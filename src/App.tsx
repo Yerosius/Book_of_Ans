@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Check, X } from 'lucide-react';
 import { ArchivalTooltipHost } from './components/ArchivalTooltipHost';
+import { BookErrorPage } from './components/BookErrorPage';
 import { CandleLighting } from './components/CandleLighting';
 import { CornerAudioButton } from './components/CornerAudioButton';
 import { InteractiveBook } from './components/InteractiveBook';
@@ -125,7 +126,7 @@ import {
   resolveReducedMotion,
   resolveThemePalettePick,
 } from './utils/themes';
-import { resolveAppAssetUrl } from './utils/appBase';
+import { getAppBasePathname, resolveAppAssetUrl } from './utils/appBase';
 import {
   buildScriptPathname,
   createDomScriptController,
@@ -133,7 +134,9 @@ import {
   resolveEffectiveScript,
   SCRIPT_PREF_STORAGE_KEY,
 } from './utils/i18n';
+import { classifyAppRoute, type RouteCheckResult } from './utils/routeMatch';
 
+const VALID_ORACLE_PAGES = new Set(ORACLE_ANSWERS.map((item) => item.page));
 const DESK_BACKDROP_SRC = resolveAppAssetUrl('./src/assets/images/desk_overhead_walnut_1798561316141.avif');
 const SOUND_PREF_KEY = 'book_of_answers_sound_v1';
 const MUSIC_PREF_KEY = 'book_of_answers_music_v1';
@@ -260,6 +263,22 @@ export default function App() {
     if (typeof window === 'undefined') return 'auto';
     const saved = window.localStorage.getItem(SCRIPT_PREF_STORAGE_KEY);
     return isValidScriptPreference(saved) ? saved : 'auto';
+  });
+
+  const [routeCheck, setRouteCheck] = useState<RouteCheckResult>(() => {
+    if (typeof window === 'undefined') return { kind: 'ok', script: null };
+    const win = window as Window & {
+      __BOOK_INITIAL_PATH__?: string;
+      __BOOK_INITIAL_SEARCH__?: string;
+    };
+    const initialPath = win.__BOOK_INITIAL_PATH__ ?? window.location.pathname;
+    const initialSearch = win.__BOOK_INITIAL_SEARCH__ ?? window.location.search;
+    return classifyAppRoute(
+      initialPath,
+      initialSearch,
+      getAppBasePathname(),
+      VALID_ORACLE_PAGES,
+    );
   });
 
   const domScriptControllerRef = useRef<ReturnType<typeof createDomScriptController> | null>(null);
@@ -623,9 +642,36 @@ export default function App() {
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    const onPopState = () => {
+      setRouteCheck(
+        classifyAppRoute(
+          window.location.pathname,
+          window.location.search,
+          getAppBasePathname(),
+          VALID_ORACLE_PAGES,
+        ),
+      );
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
     domScriptControllerRef.current?.apply(effectiveScript);
     try {
       if (window.history?.replaceState) {
+        if (routeCheck.kind === 'not-found') {
+          const win = window as Window & {
+            __BOOK_INITIAL_PATH__?: string;
+            __BOOK_INITIAL_SEARCH__?: string;
+          };
+          if (win.__BOOK_INITIAL_PATH__ && win.__BOOK_INITIAL_PATH__ !== window.location.pathname) {
+            const restored = `${win.__BOOK_INITIAL_PATH__}${win.__BOOK_INITIAL_SEARCH__ ?? window.location.search}${window.location.hash}`;
+            window.history.replaceState(window.history.state, '', restored);
+          }
+          return;
+        }
         const nextPathname = buildScriptPathname(window.location.pathname, effectiveScript);
         if (window.location.pathname !== nextPathname) {
           const nextUrl = `${nextPathname}${window.location.search}${window.location.hash}`;
@@ -635,7 +681,7 @@ export default function App() {
     } catch {
       // Ignore history API errors in restricted contexts
     }
-  }, [effectiveScript]);
+  }, [effectiveScript, routeCheck.kind]);
 
   const handleSelectThemePalette = useCallback(
     (pickedThemeId: BookThemeId) => {
@@ -911,7 +957,12 @@ export default function App() {
 
   // Keep ?page=<num> (and valid shared &q=) + same-tab active record ID in sync once deep-link check completes
   useEffect(() => {
-    if (typeof window === 'undefined' || !isHistoryHydrated || !deepLinkChecked) {
+    if (
+      typeof window === 'undefined' ||
+      !isHistoryHydrated ||
+      !deepLinkChecked ||
+      routeCheck.kind !== 'ok'
+    ) {
       return;
     }
     try {
@@ -1098,6 +1149,40 @@ export default function App() {
   };
 
   const handleRandomFlip = () => {
+    setSelectedChapter(null);
+    executeBookFlip('', true, null);
+  };
+
+  const resetRouteToHome = () => {
+    const win = window as Window & {
+      __BOOK_INITIAL_PATH__?: string;
+      __BOOK_INITIAL_SEARCH__?: string;
+    };
+    delete win.__BOOK_INITIAL_PATH__;
+    delete win.__BOOK_INITIAL_SEARCH__;
+    const targetPath = buildScriptPathname('/', effectiveScript);
+    try {
+      if (window.history?.replaceState) {
+        window.history.replaceState(null, '', targetPath);
+      }
+    } catch {
+      // Ignore history failures
+    }
+    setRouteCheck({ kind: 'ok', script: effectiveScript });
+    setDeepLinkChecked(true);
+  };
+
+  const handleReturnHomeFromError = () => {
+    resetRouteToHome();
+    setPhase('closed');
+    setSpreadKind('answer');
+    announce('已回到《答案之書》封面');
+  };
+
+  const handleRandomFlipFromError = () => {
+    resetRouteToHome();
+    setPhase('closed');
+    setSpreadKind('answer');
     setSelectedChapter(null);
     executeBookFlip('', true, null);
   };
@@ -2087,6 +2172,24 @@ export default function App() {
       setCopiedToast(null);
     }, 1800);
   };
+
+  if (routeCheck.kind === 'not-found') {
+    return (
+      <>
+        <BookErrorPage
+          mode="not-found"
+          reason={routeCheck.reason}
+          requestedPath={routeCheck.requestedPath}
+          requestedPage={routeCheck.requestedPage}
+          activeThemeId={activeThemeId}
+          deskBackdropSrc={deskBackdropSrc}
+          onGoHome={handleReturnHomeFromError}
+          onRandomFlip={handleRandomFlipFromError}
+        />
+        <ArchivalTooltipHost />
+      </>
+    );
+  }
 
   return (
     <div
