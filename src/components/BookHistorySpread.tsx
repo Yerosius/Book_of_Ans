@@ -1605,8 +1605,8 @@ export function BookHistorySpread({
           className="my-3.5 h-px w-12 bg-[#c29b5f] dark:bg-[#d7b982] [@media(max-height:540px)]:my-2"
           aria-hidden="true"
         />
-        <div className="flex flex-col items-center gap-2 [@media(max-height:540px)]:gap-1">
-          <h2 className="font-oracle text-balance text-2xl font-semibold leading-snug tracking-wide text-[#231d17] dark:text-[#f2ede2] sm:text-[26px] [@media(max-height:540px)]:text-xl">
+        <div className="flex flex-col items-center gap-2.5 [@media(max-height:540px)]:gap-1">
+          <h2 className="font-oracle text-balance text-[clamp(1.75rem,3vw,2.4rem)] font-semibold leading-[1.45] tracking-[0.04em] text-[#1e1812] dark:text-[#f2ede2] [@media(max-height:540px)]:text-xl [@media(max-height:540px)]:leading-[1.38]">
             <button
               type="button"
               data-testid="history-answer-copy-text"
@@ -1630,7 +1630,7 @@ export function BookHistorySpread({
               onClick={() => handleCopyAnswer(originalAnswer, 'en')}
               data-tooltip={answerCopiedFlash === 'en' ? '已复制' : '轻点复制英文'}
               data-tooltip-tone={answerCopiedFlash === 'en' ? 'success' : undefined}
-              className={`font-engraved-italic max-w-[17.5rem] cursor-pointer rounded-lg px-2 py-0.5 text-balance text-[12px] leading-snug tracking-[0.14em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] sm:max-w-[20rem] sm:text-[13px] dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:text-[11px] ${
+              className={`font-engraved-italic max-w-[17.5rem] cursor-pointer rounded-lg px-2 py-0.5 text-balance text-[12px] leading-snug tracking-[0.14em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] sm:max-w-[21rem] sm:text-[13px] dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:text-[11px] ${
                 answerCopiedFlash === 'en'
                   ? 'bg-[#2f7a44]/10 text-[#235d34] dark:bg-[#78be8a]/16 dark:text-[#a8e0b6]'
                   : 'text-[#8a7860] hover:bg-[#231d17]/[0.05] dark:text-[#a8a394] dark:hover:bg-white/[0.07]'
