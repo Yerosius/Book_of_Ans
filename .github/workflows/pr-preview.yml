@@ -1,0 +1,85 @@
+name: Deploy pull request preview to GitHub Pages
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number to preview
+        required: true
+        type: number
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main site
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: main
+          persist-credentials: false
+
+      - name: Checkout pull request
+        uses: actions/checkout@v4
+        with:
+          ref: refs/pull/${{ inputs.pr_number }}/head
+          path: preview
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+
+      - name: Build main site
+        working-directory: main
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+
+      - name: Check and build preview
+        working-directory: preview
+        run: |
+          bun install --frozen-lockfile
+          bun run lint
+          bun run test
+          bun run build
+
+      - name: Combine main site and preview
+        env:
+          PR_NUMBER: ${{ inputs.pr_number }}
+        run: |
+          if ! [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Invalid pull request number: $PR_NUMBER" >&2
+            exit 1
+          fi
+          mkdir -p "_site/pr-$PR_NUMBER"
+          cp -a main/dist/. _site/
+          cp -a preview/dist/. "_site/pr-$PR_NUMBER/"
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}pr-${{ inputs.pr_number }}/
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy preview alongside the main site
+        id: deployment
+        uses: actions/deploy-pages@v4
