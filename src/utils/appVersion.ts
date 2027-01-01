@@ -1,3 +1,5 @@
+import { resolveAppAssetUrl } from './appBase';
+
 export const APP_VERSION_STORAGE_KEY = 'book_of_answers_app_version_v1';
 
 declare const __APP_VERSION__: string | undefined;
@@ -160,7 +162,7 @@ export async function checkForAppUpdate(options?: {
       : null;
 
   try {
-    const response = await fetchFn(`./version.json?_t=${checkedAt}`, {
+    const response = await fetchFn(`${resolveAppAssetUrl('./version.json')}?_t=${checkedAt}`, {
       cache: 'no-store',
       headers: { 'Cache-Control': 'no-cache' },
       signal: controller?.signal,

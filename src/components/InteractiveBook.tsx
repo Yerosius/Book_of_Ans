@@ -54,13 +54,14 @@ import { BookHistorySpread } from './BookHistorySpread';
 import { BookIndexSpread } from './BookIndexSpread';
 import { BrandedQuestionInput } from './BrandedQuestionInput';
 import { CelestialAstrolabe } from './CelestialAstrolabe';
+import { resolveAppAssetUrl } from '../utils/appBase';
 import {
   captureTargetsToCanvas,
   type CaptureTarget,
   type CapturedPageSnapshot,
 } from '../utils/capturePageCanvas';
 
-const BOOK_COVER_SRC = './src/assets/images/tome_leather_cover_1798561316919.avif';
+const BOOK_COVER_SRC = resolveAppAssetUrl('./src/assets/images/tome_leather_cover_1798561316919.avif');
 const COVER_IMG_W = 896;
 const COVER_IMG_H = 1200;
 const COVER_MEDALLION_X = 0.5178; // 463.9 / 896 measured from embossed leather circle

@@ -14,6 +14,23 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="答案之書" />
 
+    <script>
+      (function () {
+        if (window.__BOOK_SUBDIR_ENTRY__) return;
+        try {
+          var p = window.location.pathname;
+          var next = p.replace(/(\/(?:zh-hans|zh-hant))(?:\/index\.html|\/.*)$/i, '$1');
+          if (next && next !== p && window.history && window.history.replaceState) {
+            window.history.replaceState(
+              window.history.state,
+              '',
+              next + window.location.search + window.location.hash,
+            );
+          }
+        } catch (e) {}
+      })();
+    </script>
+
     <link rel="icon" href="./favicon.ico" sizes="48x48" />
     <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32x32.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />

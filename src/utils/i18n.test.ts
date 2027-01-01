@@ -22,13 +22,22 @@ test('parseScriptFromPathname and buildScriptPathname normalize zh-hans/zh-hant 
   assert.equal(parseScriptFromPathname('/'), null);
   assert.equal(parseScriptFromPathname('/zh-hans'), 'zh-hans');
   assert.equal(parseScriptFromPathname('/zh-hant/'), 'zh-hant');
+  assert.equal(parseScriptFromPathname('/zh-hant.html'), 'zh-hant');
   assert.equal(parseScriptFromPathname('/ZH-HANT/about'), 'zh-hant');
   assert.equal(parseScriptFromPathname('/other'), null);
+  assert.equal(parseScriptFromPathname('/Book_of_Ans/zh-hant/', '/Book_of_Ans/'), 'zh-hant');
+  assert.equal(parseScriptFromPathname('/Book_of_Ans/pr-12/zh-hans', '/Book_of_Ans/pr-12/'), 'zh-hans');
 
   assert.equal(buildScriptPathname('/', 'zh-hans'), '/zh-hans');
+  assert.equal(buildScriptPathname('/index.html', 'zh-hans'), '/zh-hans');
   assert.equal(buildScriptPathname('/zh-hans/', 'zh-hant'), '/zh-hant');
+  assert.equal(buildScriptPathname('/zh-hans.html', 'zh-hant'), '/zh-hant');
+  assert.equal(buildScriptPathname('/zh-hans/index.html', 'zh-hant'), '/zh-hant');
   assert.equal(buildScriptPathname('/zh-hant', 'zh-hans'), '/zh-hans');
   assert.equal(buildScriptPathname('/zh-hans/foo', 'zh-hant'), '/zh-hant/foo');
+  assert.equal(buildScriptPathname('/Book_of_Ans/', 'zh-hans', '/Book_of_Ans/'), '/Book_of_Ans/zh-hans');
+  assert.equal(buildScriptPathname('/Book_of_Ans/zh-hans/', 'zh-hant', '/Book_of_Ans/'), '/Book_of_Ans/zh-hant');
+  assert.equal(buildScriptPathname('/Book_of_Ans/pr-12/zh-hant/index.html', 'zh-hans', '/Book_of_Ans/pr-12/'), '/Book_of_Ans/pr-12/zh-hans');
 });
 
 test('resolveEffectiveScript prioritizes explicit preference, then URL path, then system language', () => {

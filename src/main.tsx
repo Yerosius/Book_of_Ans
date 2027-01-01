@@ -1,18 +1,16 @@
 import {createRoot} from 'react-dom/client';
-import {registerSW} from 'virtual:pwa-register';
+import {Workbox} from 'workbox-window';
 import '@fontsource-variable/noto-serif-sc';
 import App from './App.tsx';
 import './index.css';
+import {getAppBasePathname, resolveAppAssetUrl} from './utils/appBase';
 
-if (import.meta.env.PROD && typeof window !== 'undefined') {
-  registerSW({
-    immediate: false,
-    onNeedReload() {
-      // Never force-reload mid-session; users receive the updated bundle on next natural visit
-    },
-    onNeedRefresh() {
-      // Version checks in About/reset handle updates calmly without interrupting reading
-    },
+if (import.meta.env.PROD && typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  const wb = new Workbox(resolveAppAssetUrl('./sw.js'), {
+    scope: getAppBasePathname(),
+  });
+  void wb.register({immediate: false}).catch(() => {
+    // Ignore service worker registration failures in restricted contexts
   });
 }
 

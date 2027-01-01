@@ -25,6 +25,7 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'prompt',
+        injectRegister: false,
         includeAssets: [
           'favicon.ico',
           'favicon-32x32.png',
@@ -71,6 +72,11 @@ export default defineConfig(() => {
             '**/noto-serif-sc-cyrillic-*.woff2',
             '**/noto-serif-sc-vietnamese-*.woff2',
             '**/assets/aistudio/**',
+            'zh-hans/**',
+            'zh-hant/**',
+            'zh-hans.html',
+            'zh-hant.html',
+            '404.html',
           ],
           runtimeCaching: [
             {
@@ -146,6 +152,50 @@ export default defineConfig(() => {
             ) + '\n',
             'utf-8',
           );
+        },
+      },
+      {
+        name: 'emit-locale-routes',
+        apply: 'build',
+        closeBundle(error?: Error): void {
+          if (error) return;
+          const distDir = path.resolve(__dirname, 'dist');
+          const indexPath = path.resolve(distDir, 'index.html');
+          if (!fs.existsSync(indexPath)) return;
+          const baseHtml = fs.readFileSync(indexPath, 'utf-8');
+
+          // Static SPA fallback for GitHub Pages and other static hosts
+          fs.writeFileSync(path.resolve(distDir, '404.html'), baseHtml, 'utf-8');
+
+          const locales = [
+            { slug: 'zh-hans', htmlLang: 'zh-Hans' },
+            { slug: 'zh-hant', htmlLang: 'zh-Hant' },
+          ] as const;
+
+          for (const locale of locales) {
+            const localizedHtml = baseHtml.replace(
+              /<html\s+lang="[^"]*"/i,
+              `<html lang="${locale.htmlLang}"`,
+            );
+
+            // Clean root-level route (/zh-hans & /zh-hant served by static hosts without trailing slash)
+            fs.writeFileSync(
+              path.resolve(distDir, `${locale.slug}.html`),
+              localizedHtml,
+              'utf-8',
+            );
+
+            // Subdirectory route (/zh-hans/ & /zh-hant/) with adjusted ../ relative asset links
+            const subdirPath = path.resolve(distDir, locale.slug);
+            fs.mkdirSync(subdirPath, { recursive: true });
+            const subdirHtml = localizedHtml
+              .replace(
+                /<head>/i,
+                '<head>\n    <script>window.__BOOK_SUBDIR_ENTRY__=true;</script>',
+              )
+              .replace(/(href|src|content)="\.\//g, '$1="../');
+            fs.writeFileSync(path.resolve(subdirPath, 'index.html'), subdirHtml, 'utf-8');
+          }
         },
       },
     ],

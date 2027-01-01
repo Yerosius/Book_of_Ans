@@ -1,4 +1,5 @@
 import { Converter } from 'opencc-js';
+import { getAppBasePathname } from './appBase';
 
 export type ScriptPreference = 'auto' | 'zh-hans' | 'zh-hant';
 export type EffectiveScript = 'zh-hans' | 'zh-hant';
@@ -63,24 +64,53 @@ export function detectSystemScript(languages?: readonly string[]): EffectiveScri
   return 'zh-hans';
 }
 
-export function parseScriptFromPathname(pathname: string): EffectiveScript | null {
-  const match = /^\/(zh-hans|zh-hant)(?:\/|$)/i.exec(pathname.trim());
+function normalizeBasePrefix(basePathname: string): string {
+  const trimmed = basePathname.trim() || '/';
+  const withLead = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  const noTrail = withLead.replace(/\/+$/, '');
+  return noTrail === '/' ? '' : noTrail;
+}
+
+function stripBasePrefix(pathname: string, basePrefix: string): string {
+  if (!basePrefix) return pathname;
+  if (pathname === basePrefix || pathname.startsWith(`${basePrefix}/`)) {
+    return pathname.slice(basePrefix.length) || '/';
+  }
+  return pathname;
+}
+
+export function parseScriptFromPathname(
+  pathname: string,
+  basePathname: string = getAppBasePathname(),
+): EffectiveScript | null {
+  const basePrefix = normalizeBasePrefix(basePathname);
+  const rel = stripBasePrefix(pathname.trim() || '/', basePrefix);
+  const match = /^\/(zh-hans|zh-hant)(?:\/|\.html|$)/i.exec(rel);
   if (!match) return null;
   return match[1].toLowerCase() === 'zh-hant' ? 'zh-hant' : 'zh-hans';
 }
 
 /**
- * Produces a canonical URL pathname prefixed with `/zh-hans` or `/zh-hant`
- * without a trailing slash so Vite `base: './'` relative assets continue to resolve cleanly.
+ * Produces a canonical URL pathname prefixed with `<base>/zh-hans` or `<base>/zh-hant`
+ * without a trailing slash so relative assets resolve cleanly and subpath mounts are preserved.
  */
-export function buildScriptPathname(pathname: string, script: EffectiveScript): string {
+export function buildScriptPathname(
+  pathname: string,
+  script: EffectiveScript,
+  basePathname: string = getAppBasePathname(),
+): string {
+  const basePrefix = normalizeBasePrefix(basePathname);
   const trimmed = pathname.trim() || '/';
-  const withoutPrefix = trimmed.replace(/^\/(zh-hans|zh-hant)(?=\/|$)/i, '');
+  const rel = stripBasePrefix(trimmed, basePrefix);
+  const withoutPrefix = rel.replace(/^\/(zh-hans|zh-hant)(?:\.html)?(?=\/|$)/i, '');
   const cleanRest = withoutPrefix.replace(/\/+$/, '');
-  if (!cleanRest || cleanRest === '/') {
-    return `/${script}`;
-  }
-  return `/${script}${cleanRest.startsWith('/') ? cleanRest : `/${cleanRest}`}`;
+  const normalizedRest =
+    !cleanRest || cleanRest === '/' || cleanRest === '/index.html'
+      ? ''
+      : cleanRest.startsWith('/')
+        ? cleanRest
+        : `/${cleanRest}`;
+  return `${basePrefix}/${script}${normalizedRest}`;
 }
 
 export function resolveEffectiveScript(

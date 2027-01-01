@@ -69,11 +69,12 @@ import {
   computeScrollTargetForIndex,
   sliceVirtualListLayout,
 } from '../utils/virtualList';
+import { resolveAppAssetUrl } from '../utils/appBase';
 import { BurningPageOverlay } from './BurningPageOverlay';
 import { CelestialAstrolabe } from './CelestialAstrolabe';
 import { GanzhiDatePicker } from './GanzhiDatePicker';
 
-const EMPTY_PLATE_SRC = './src/assets/images/oracle_plate_sun_1798557575233.avif';
+const EMPTY_PLATE_SRC = resolveAppAssetUrl('./src/assets/images/oracle_plate_sun_1798557575233.avif');
 
 function getLocalStorageSafe(): Storage | null {
   if (typeof window === 'undefined') return null;

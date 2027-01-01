@@ -1,4 +1,5 @@
 import type { ChapterId, OracleAnswer, ReadingRecord } from '../types/oracle';
+import { resolveAppAssetUrl } from './appBase';
 
 export interface BookPlateAsset {
   src: string;
@@ -12,7 +13,7 @@ export interface BookPlateAsset {
   chapters: ChapterId[];
 }
 
-export const BOOK_PLATES: BookPlateAsset[] = [
+const RAW_BOOK_PLATES: BookPlateAsset[] = [
   {
     src: './src/assets/images/oracle_plate_sun_1798557575233.avif',
     title: '星盘与橄榄枝',
@@ -150,6 +151,11 @@ export const BOOK_PLATES: BookPlateAsset[] = [
     chapters: ['bond', 'timing'],
   },
 ];
+
+export const BOOK_PLATES: BookPlateAsset[] = RAW_BOOK_PLATES.map((plate) => ({
+  ...plate,
+  src: resolveAppAssetUrl(plate.src),
+}));
 
 export type PlateMatchMeta = Partial<
   Pick<OracleAnswer, 'omen' | 'keyword' | 'answer' | 'chapterId'>

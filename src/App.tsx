@@ -125,6 +125,7 @@ import {
   resolveReducedMotion,
   resolveThemePalettePick,
 } from './utils/themes';
+import { resolveAppAssetUrl } from './utils/appBase';
 import {
   buildScriptPathname,
   createDomScriptController,
@@ -133,7 +134,7 @@ import {
   SCRIPT_PREF_STORAGE_KEY,
 } from './utils/i18n';
 
-const DESK_BACKDROP_SRC = './src/assets/images/desk_overhead_walnut_1798561316141.avif';
+const DESK_BACKDROP_SRC = resolveAppAssetUrl('./src/assets/images/desk_overhead_walnut_1798561316141.avif');
 const SOUND_PREF_KEY = 'book_of_answers_sound_v1';
 const MUSIC_PREF_KEY = 'book_of_answers_music_v1';
 const THEME_PREF_KEY = 'book_of_answers_theme_v1';
