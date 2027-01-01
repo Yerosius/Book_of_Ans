@@ -95,21 +95,85 @@ export function sanitizeRecordList(
   items: unknown[],
   maxRecords: number = MAX_HISTORY_RECORDS,
 ): ReadingRecord[] {
+  if (maxRecords <= 0) return [];
   const normalized: ReadingRecord[] = [];
+  let alreadyDescending = true;
+  let prevCreatedAt = Number.POSITIVE_INFINITY;
   for (const item of items) {
     if (!isRecordShapeValid(item)) continue;
+    const createdAt =
+      typeof item.createdAt === 'number' && Number.isFinite(item.createdAt)
+        ? item.createdAt
+        : Date.now();
+    if (createdAt > prevCreatedAt) {
+      alreadyDescending = false;
+    }
+    prevCreatedAt = createdAt;
     normalized.push({
       ...item,
       page: item.page > 0 ? Math.floor(item.page) : 174,
-      createdAt:
-        typeof item.createdAt === 'number' && Number.isFinite(item.createdAt)
-          ? item.createdAt
-          : Date.now(),
+      createdAt,
     });
   }
-  return normalized
-    .sort((a, b) => b.createdAt - a.createdAt)
-    .slice(0, maxRecords);
+  if (normalized.length > maxRecords) {
+    if (!alreadyDescending) {
+      normalized.sort((a, b) => b.createdAt - a.createdAt);
+    }
+    normalized.length = maxRecords;
+    return normalized;
+  }
+  // V8's sort is already O(n) on sorted runs, but skipping it entirely avoids
+  // the comparator loop when IndexedDB cursor pages / app state arrive sorted.
+  if (!alreadyDescending && normalized.length > 1) {
+    normalized.sort((a, b) => b.createdAt - a.createdAt);
+  }
+  return normalized;
+}
+
+/**
+ * Linearly merges two lists already sorted by createdAt descending into one
+ * descending list. When timestamps tie, entries from `primary` stay ahead of
+ * `secondary`, matching a stable concat + sort.
+ */
+export function mergeDescendingRecordLists(
+  primary: readonly ReadingRecord[],
+  secondary: readonly ReadingRecord[],
+): ReadingRecord[] {
+  if (primary.length === 0) return [...secondary];
+  if (secondary.length === 0) return [...primary];
+  const merged = new Array<ReadingRecord>(primary.length + secondary.length);
+  let i = 0;
+  let j = 0;
+  let k = 0;
+  while (i < primary.length && j < secondary.length) {
+    if (primary[i].createdAt >= secondary[j].createdAt) {
+      merged[k++] = primary[i++];
+    } else {
+      merged[k++] = secondary[j++];
+    }
+  }
+  while (i < primary.length) merged[k++] = primary[i++];
+  while (j < secondary.length) merged[k++] = secondary[j++];
+  return merged;
+}
+
+function isDescendingByCreatedAt(records: readonly ReadingRecord[]): boolean {
+  for (let i = 1; i < records.length; i += 1) {
+    if (records[i].createdAt > records[i - 1].createdAt) return false;
+  }
+  return true;
+}
+
+function combineDescendingLists(
+  primary: readonly ReadingRecord[],
+  secondary: readonly ReadingRecord[],
+): ReadingRecord[] {
+  if (primary.length === 0) return [...secondary];
+  if (secondary.length === 0) return [...primary];
+  if (isDescendingByCreatedAt(primary) && isDescendingByCreatedAt(secondary)) {
+    return mergeDescendingRecordLists(primary, secondary);
+  }
+  return [...primary, ...secondary].sort((a, b) => b.createdAt - a.createdAt);
 }
 
 export function recordsShallowEqual(a: ReadingRecord, b: ReadingRecord): boolean {
@@ -122,6 +186,7 @@ export function recordsShallowEqual(a: ReadingRecord, b: ReadingRecord): boolean
       a.page === b.page &&
       a.chapterId === b.chapterId &&
       a.answer === b.answer &&
+      a.original === b.original &&
       a.note === b.note &&
       a.noteUpdatedAt === b.noteUpdatedAt &&
       a.keyword === b.keyword &&
@@ -758,9 +823,7 @@ export function createHistoryStorageManager(options?: {
       totalStoredCount = totalCount;
       allRecordsLoaded = !hasMore;
 
-      const combined = [...currentInMemoryRecords, ...nextChunk].sort(
-        (a, b) => b.createdAt - a.createdAt,
-      );
+      const combined = combineDescendingLists(currentInMemoryRecords, nextChunk);
       return {
         records: combined,
         totalCount,
@@ -818,16 +881,16 @@ export function createHistoryStorageManager(options?: {
 
       const inMemoryById = new Map(currentInMemoryRecords.map((r) => [r.id, r]));
       const allFromIdb = sanitizeRecordList(raw.records, maxRecords);
-      const mergedList: ReadingRecord[] = [...currentInMemoryRecords];
+      const unseenFromIdb: ReadingRecord[] = [];
 
       for (const rec of allFromIdb) {
         if (!inMemoryById.has(rec.id)) {
-          mergedList.push(rec);
+          unseenFromIdb.push(rec);
           lastSyncedById.set(rec.id, rec);
         }
       }
 
-      mergedList.sort((a, b) => b.createdAt - a.createdAt);
+      const mergedList = combineDescendingLists(currentInMemoryRecords, unseenFromIdb);
       updateCursorFromRecords(mergedList);
       totalStoredCount = mergedList.length;
       allRecordsLoaded = true;

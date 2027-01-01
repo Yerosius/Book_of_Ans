@@ -253,6 +253,222 @@ async function finishReset(page: any): Promise<void> {
   await confirmBtn.click();
 }
 
+const HISTORY_SEED = [
+  { q: '红题', fav: true, resolved: false, t: 5000, note: '苹果批注' },
+  { q: '橙题', fav: false, resolved: true, t: 4000, note: '' },
+  { q: '黄题', fav: true, resolved: true, t: 3000, note: '香蕉批注' },
+  { q: '绿题', fav: false, resolved: false, t: 2000, note: '' },
+  { q: '蓝题', fav: false, resolved: true, t: 1000, note: '' },
+  { q: '紫题', fav: true, resolved: false, t: 900, note: '' },
+  { q: '旧题', fav: false, resolved: false, t: 500, note: '' },
+  { q: '更旧', fav: false, resolved: false, t: 100, note: '' },
+];
+
+function firstTwoQuestions(texts: string[]): string[] {
+  // Preserve DOM order; unmatched rows surface as '(未匹配)' so failures show the real content
+  return texts
+    .slice(0, 2)
+    .map((t) => HISTORY_SEED.find((s) => t.includes(s.q))?.q ?? '(未匹配)');
+}
+
+async function readTopQuestions(page: any, count = 2): Promise<string[]> {
+  return page.evaluate((n: number) => {
+    const items = Array.from(
+      document.querySelectorAll('ul[aria-label="历史记录列表"] > li'),
+    ).slice(0, n);
+    return items.map((el: Element) => (el.textContent ?? '').replace(/\s+/g, ' ').trim());
+  }, count);
+}
+
+async function verifyHistoryFeatures(browser: any, baseUrl: string): Promise<void> {
+  // Use an isolated context: opening the book creates a real reading record,
+  // which would otherwise pollute the seeded list being asserted
+  const { context, page, errors } = await createPage(browser, baseUrl, false);
+  try {
+    await seedAndVerifyHistoryFeatures(page);
+    await check('历史页功能全流程无未捕获页面报错', () => assert.deepEqual(errors, []));
+  } finally {
+    await context.close();
+  }
+}
+
+async function seedAndVerifyHistoryFeatures(page: any): Promise<void> {
+  // Seed a deterministic set of records through the legacy migration path
+  const base = Date.UTC(2026, 5, 1, 12, 0, 0);
+  const records = HISTORY_SEED.map((s, i) => ({
+    id: `seed-${i}`,
+    question: s.q,
+    isSilentQuestion: false,
+    answerId: `p${String((i % 348) + 1).padStart(3, '0')}`,
+    page: (i % 174) + 1,
+    chapterId: 'choice',
+    answer: `答案样例${i}`,
+    original: `ORIGINAL ANSWER ${i}`,
+    note: s.note,
+    keyword: '抉择',
+    omen: '晨星',
+    createdAt: base + s.t,
+    isFavorite: s.fav,
+    resolved: s.resolved,
+    resolvedAt: s.resolved ? base + s.t + 60000 : undefined,
+    plateIndex: i % 12,
+  }));
+  await page.evaluate((data: string) => {
+    window.localStorage.clear();
+    window.localStorage.setItem('book_of_answers_history_v1', data);
+  }, JSON.stringify(records));
+  await page.reload({ waitUntil: 'networkidle' });
+  // tsx/esbuild 的 keepNames 会在 evaluate 中注入 __name；reload 后需重新注入
+  await page.evaluate(() => {
+    (window as unknown as Record<string, unknown>).__name = (fn: unknown) => fn;
+  });
+  await page.waitForFunction(
+    () => window.localStorage.getItem('book_of_answers_history_v1') === null,
+    undefined,
+    { timeout: 15000 },
+  );
+  await page.waitForTimeout(800);
+
+  // The tab bar is reachable both from the cover and the restored spread — do
+  // NOT click 翻开 here, since answering would create an extra reading record
+  await page.locator('button:visible', { hasText: '记录' }).first().click();
+  await page.waitForTimeout(1100);
+
+  // Guard against a polluted browser profile leaking unrelated records in
+  const idbCount = await page.evaluate(
+    () =>
+      new Promise<number>((res) => {
+        const open = window.indexedDB.open('book_of_answers_db_v1');
+        open.onsuccess = () => {
+          const db = open.result;
+          try {
+            const tx = db.transaction(['records'], 'readonly');
+            const req = tx.objectStore('records').count();
+            req.onsuccess = () => {
+              db.close();
+              res(req.result);
+            };
+          } catch {
+            db.close();
+            res(-1);
+          }
+        };
+        open.onerror = () => res(-2);
+      }),
+  );
+  await check('种子迁移后本地恰好包含种子记录（无环境污染）', () => {
+    assert.equal(idbCount, HISTORY_SEED.length);
+  });
+
+  const initial = await readTopQuestions(page);
+  await check('记录列表默认按最新在前排序', () => {
+    assert.deepEqual(firstTwoQuestions(initial), ['红题', '橙题']);
+  });
+
+  // Toggle sort to oldest-first and back
+  await page.locator('[data-testid="history-sort-toggle"]').click();
+  await page.waitForTimeout(500);
+  const oldestFirst = await readTopQuestions(page);
+  await check('排序切换后按最旧在前排序', () => {
+    assert.deepEqual(firstTwoQuestions(oldestFirst), ['更旧', '旧题']);
+  });
+  const sortOrder = await page.evaluate(() => {
+    const btn = document.querySelector('[data-testid="history-sort-toggle"]');
+    return btn?.getAttribute('data-sort-order') ?? '';
+  });
+  assert.equal(sortOrder, 'oldest');
+  await page.locator('[data-testid="history-sort-toggle"]').click();
+  await page.waitForTimeout(400);
+
+  // Status filter: bookmarks only, then combine with "exclude resolved"
+  await page.locator('[data-testid="history-filter-toggle"]').click();
+  await page.waitForTimeout(300);
+  await page.locator('[data-testid="history-filter-favorite-only"]').click();
+  await page.waitForTimeout(450);
+  const favOnly = await page.evaluate(() => {
+    const items = Array.from(document.querySelectorAll('ul[aria-label="历史记录列表"] > li'));
+    const badge = document.querySelector('[data-testid="history-filter-badge"]');
+    const count = document.querySelector('[data-testid="history-filter-result-count"]');
+    return {
+      texts: items.map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()),
+      total: items.length,
+      badge: badge?.textContent?.trim() ?? '',
+      resultCount: count?.textContent?.trim() ?? '',
+    };
+  });
+  await check('仅书签筛选生效并显示结果计数', () => {
+    assert.ok(favOnly.texts.every((t: string) => t.includes('题')), '列表行应保留题干');
+    assert.deepEqual(firstTwoQuestions(favOnly.texts), ['红题', '黄题']);
+    assert.equal(favOnly.total, 3);
+    assert.ok(favOnly.resultCount.length > 0, '筛选面板应显示结果数');
+    assert.ok(favOnly.badge.length > 0 || favOnly.resultCount.length > 0, '筛选按钮应有徽标提示');
+  });
+  await page.locator('[data-testid="history-filter-resolved-exclude"]').click();
+  await page.waitForTimeout(450);
+  const favAndUnresolved = await page.evaluate(() => {
+    const items = Array.from(document.querySelectorAll('ul[aria-label="历史记录列表"] > li'));
+    return items.map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim());
+  });
+  await check('书签且未解决的组合筛选生效', () => {
+    assert.deepEqual(firstTwoQuestions(favAndUnresolved), ['红题', '紫题']);
+    assert.equal(favAndUnresolved.length, 2);
+  });
+  await page.locator('[data-testid="history-filter-clear"]').click();
+  await page.waitForTimeout(450);
+
+  // Search history: commit a term, reuse it from the dropdown, then remove it
+  await page.locator('[data-testid="history-search-toggle"]').click();
+  await page.waitForTimeout(250);
+  const input = page.locator('[data-testid="history-search-input"]');
+  await input.fill('黄题');
+  await page.waitForTimeout(950);
+  await input.fill('');
+  await page.waitForTimeout(350);
+  await input.click();
+  await page.waitForTimeout(300);
+  const chips = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('[data-testid="history-search-recent-item"]')).map(
+      (el) => (el.textContent ?? '').trim(),
+    ),
+  );
+  await check('最近搜索词下拉记录并复用', () => {
+    assert.deepEqual(chips, ['黄题']);
+  });
+  await page.locator('[data-testid="history-search-recent-item"]').first().click();
+  await page.waitForTimeout(550);
+  const reused = await page.evaluate(() => {
+    const items = Array.from(document.querySelectorAll('ul[aria-label="历史记录列表"] > li'));
+    return {
+      texts: items.map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()),
+      query: (document.querySelector<HTMLInputElement>('[data-testid="history-search-input"]')?.value ?? ''),
+    };
+  });
+  await check('点击最近搜索词复用并过滤列表', () => {
+    assert.equal(reused.query, '黄题');
+    assert.equal(reused.texts.length, 1);
+    assert.ok(reused.texts[0]?.includes('黄题'));
+  });
+  await input.fill('');
+  await input.click();
+  await page.waitForTimeout(250);
+  await page.locator('[data-testid="history-search-recent-remove"]').first().click();
+  await page.waitForTimeout(300);
+  const chipsAfterRemove = await page.evaluate(
+    () => document.querySelectorAll('[data-testid="history-search-recent-item"]').length,
+  );
+  const storedSearchHistory = await page.evaluate(
+    (key: string) => window.localStorage.getItem(key),
+    'book_of_answers_search_history_v1',
+  );
+  await check('最近搜索词可单条删除并持久化清空', () => {
+    assert.equal(chipsAfterRemove, 0);
+    assert.equal(storedSearchHistory === null || storedSearchHistory === '[]', true);
+  });
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(OUT_DIR, 'desktop-history-features.png') });
+}
+
 async function verifyDesktop(browser: any, baseUrl: string): Promise<void> {
   console.log('\n[2/3] 桌面视口 1440×900');
   const { context, page, errors } = await createPage(browser, baseUrl, false);
@@ -286,6 +502,11 @@ async function verifyDesktop(browser: any, baseUrl: string): Promise<void> {
     });
     await page.screenshot({ path: path.join(OUT_DIR, 'desktop-about.png') });
 
+    await verifyHistoryFeatures(browser, baseUrl);
+
+    // verifyHistoryFeatures runs in an isolated context; this page returns to About
+    await page.locator('button:visible', { hasText: '关于' }).first().click();
+    await page.waitForTimeout(950);
     await finishReset(page);
     await page.waitForFunction(
       () =>
