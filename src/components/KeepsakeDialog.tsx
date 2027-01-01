@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookmarkCheck,
+  Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -23,6 +25,7 @@ import {
 import {
   getSameQuestionSeries,
   toChineseUppercaseNumber,
+  type CalendarDateFormat,
 } from '../utils/oracle';
 import { resolvePlateAsset } from '../utils/plates';
 import { BOOK_THEMES } from '../utils/themes';
@@ -32,6 +35,7 @@ import { KeepsakeFullscreenDialog } from './KeepsakeFullscreenDialog';
 const KEEPSAKE_QR_PREF_KEY = 'book_of_answers_keepsake_qr_v1';
 const KEEPSAKE_HIDE_QUESTION_PREF_KEY = 'book_of_answers_keepsake_hide_question_v1';
 const KEEPSAKE_HIDE_TIME_PREF_KEY = 'book_of_answers_keepsake_hide_time_v1';
+const KEEPSAKE_TIME_FORMAT_PREF_KEY = 'book_of_answers_keepsake_time_format_v1';
 const KEEPSAKE_SHOW_NOTE_PREF_KEY = 'book_of_answers_keepsake_show_note_v1';
 const KEEPSAKE_SHOW_STATUS_PREF_KEY = 'book_of_answers_keepsake_show_status_v1';
 
@@ -101,6 +105,18 @@ export function KeepsakeDialog({
       return false;
     }
   });
+  const [timeFormat, setTimeFormat] = useState<CalendarDateFormat>(() => {
+    if (typeof window === 'undefined') return 'ganzhi';
+    try {
+      return window.localStorage.getItem(KEEPSAKE_TIME_FORMAT_PREF_KEY) === 'gregorian'
+        ? 'gregorian'
+        : 'ganzhi';
+    } catch {
+      return 'ganzhi';
+    }
+  });
+  const [isTimeMenuOpen, setIsTimeMenuOpen] = useState(false);
+  const timeMenuRef = useRef<HTMLDivElement>(null);
   const [showNote, setShowNote] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     try {
@@ -186,6 +202,40 @@ export function KeepsakeDialog({
 
   useEffect(() => {
     try {
+      window.localStorage.setItem(KEEPSAKE_TIME_FORMAT_PREF_KEY, timeFormat);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [timeFormat]);
+
+  useEffect(() => {
+    if (!isTimeMenuOpen) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (
+        timeMenuRef.current &&
+        event.target instanceof Node &&
+        !timeMenuRef.current.contains(event.target)
+      ) {
+        setIsTimeMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        setIsTimeMenuOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, [isTimeMenuOpen]);
+
+  useEffect(() => {
+    try {
       window.localStorage.setItem(KEEPSAKE_SHOW_NOTE_PREF_KEY, String(showNote));
     } catch {
       // Ignore storage errors
@@ -209,6 +259,7 @@ export function KeepsakeDialog({
       setActiveSeriesIndex(idx >= 0 ? idx : 0);
     } else {
       setIsFullscreenOpen(false);
+      setIsTimeMenuOpen(false);
     }
   }, [record, defaultThemeId, initialMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -276,6 +327,7 @@ export function KeepsakeDialog({
         hideTime,
         showNote,
         showStatus,
+        timeFormat,
       });
     } else {
       renderSingleKeepsakeCardToCanvas(canvas, {
@@ -286,6 +338,7 @@ export function KeepsakeDialog({
         hideTime,
         showNote,
         showStatus,
+        timeFormat,
         loadedPlateImg,
         plateAsset,
       });
@@ -300,6 +353,7 @@ export function KeepsakeDialog({
     showQr,
     hideQuestion,
     hideTime,
+    timeFormat,
     showNote,
     showStatus,
     fontsReadyTick,
@@ -349,6 +403,7 @@ export function KeepsakeDialog({
         hideTime,
         showNote,
         showStatus,
+        timeFormat,
       });
       entries.push({
         filename: isMixedQuestions
@@ -371,6 +426,7 @@ export function KeepsakeDialog({
           hideTime,
           showNote,
           showStatus,
+          timeFormat,
           loadedPlateImg: plateImg,
           plateAsset: asset,
         });
@@ -531,6 +587,7 @@ export function KeepsakeDialog({
                 data-qr-enabled={!isCompactTimeline && showQr ? 'true' : 'false'}
                 data-hide-question={hideQuestion ? 'true' : 'false'}
                 data-hide-time={hideTime ? 'true' : 'false'}
+                data-time-format={timeFormat}
                 data-show-note={showNote ? 'true' : 'false'}
                 data-show-status={showStatus ? 'true' : 'false'}
                 className={`block h-auto w-full ${effectiveCanvasMode === 'single' ? 'aspect-[3/4]' : ''}`}
@@ -665,22 +722,82 @@ export function KeepsakeDialog({
             <span>提问</span>
           </button>
 
-          <button
-            type="button"
-            role="switch"
-            aria-checked={!hideTime}
-            aria-label="包含时间"
-            data-testid="show-time-toggle"
-            onClick={() => setHideTime((prev) => !prev)}
-            className={`inline-flex h-8 cursor-pointer items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border px-1 text-[10.5px] tracking-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] sm:gap-1 sm:px-1.5 sm:text-[11px] sm:tracking-wider ${
-              !hideTime
-                ? 'archival-chip-active font-medium'
-                : 'archival-btn-surface opacity-75 hover:opacity-100'
-            }`}
-          >
-            <Clock className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
-            <span>时间</span>
-          </button>
+          <div ref={timeMenuRef} className="relative">
+            <button
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={isTimeMenuOpen}
+              aria-label="选择时间纪年方式"
+              data-testid="show-time-toggle"
+              data-tooltip={
+                hideTime
+                  ? '隐藏时间'
+                  : timeFormat === 'gregorian'
+                    ? '公元纪年'
+                    : '干支纪年'
+              }
+              onClick={() => setIsTimeMenuOpen((prev) => !prev)}
+              className={`inline-flex h-8 w-full cursor-pointer items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border px-1 text-[10.5px] tracking-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b08d57] sm:px-1.5 sm:text-[11px] sm:tracking-wider ${
+                !hideTime
+                  ? 'archival-chip-active font-medium'
+                  : 'archival-btn-surface opacity-75 hover:opacity-100'
+              }`}
+            >
+              <Clock className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+              <span>{hideTime ? '时间' : timeFormat === 'gregorian' ? '公元' : '干支'}</span>
+              <ChevronDown
+                className={`h-2.5 w-2.5 shrink-0 opacity-70 transition-transform ${isTimeMenuOpen ? 'rotate-180' : ''}`}
+                aria-hidden="true"
+              />
+            </button>
+            {isTimeMenuOpen ? (
+              <div
+                role="menu"
+                aria-label="时间格式选项"
+                data-testid="keepsake-time-format-menu"
+                className="archival-popover-surface absolute bottom-full left-1/2 z-40 mb-1.5 w-32 -translate-x-1/2 rounded-xl border p-1 shadow-xl"
+              >
+                {(
+                  [
+                    { id: 'ganzhi', label: '干支纪年' },
+                    { id: 'gregorian', label: '公元纪年' },
+                    { id: 'hidden', label: '隐藏时间' },
+                  ] as const
+                ).map((option) => {
+                  const selected =
+                    option.id === 'hidden'
+                      ? hideTime
+                      : !hideTime && timeFormat === option.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={selected}
+                      data-testid={`keepsake-time-option-${option.id}`}
+                      onClick={() => {
+                        if (option.id === 'hidden') {
+                          setHideTime(true);
+                        } else {
+                          setHideTime(false);
+                          setTimeFormat(option.id);
+                        }
+                        setIsTimeMenuOpen(false);
+                      }}
+                      className={`flex w-full cursor-pointer items-center justify-between gap-1.5 rounded-lg px-2 py-1.5 text-left text-[11px] transition-colors ${
+                        selected
+                          ? 'archival-chip-active font-medium'
+                          : 'text-[#3b2f23] hover:bg-[#8d6833]/10 dark:text-[#e6dcc8] dark:hover:bg-[#d7b982]/12'
+                      }`}
+                    >
+                      <span>{option.label}</span>
+                      {selected ? <Check className="h-3 w-3 shrink-0" aria-hidden="true" /> : null}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
 
           <button
             type="button"
@@ -782,7 +899,15 @@ export function KeepsakeDialog({
         hideQuestion={hideQuestion}
         onToggleQuestion={() => setHideQuestion((prev) => !prev)}
         hideTime={hideTime}
-        onToggleTime={() => setHideTime((prev) => !prev)}
+        timeFormat={timeFormat}
+        onSelectTimeOption={(option) => {
+          if (option === 'hidden') {
+            setHideTime(true);
+          } else {
+            setHideTime(false);
+            setTimeFormat(option);
+          }
+        }}
         showNote={showNote}
         onToggleNote={() => setShowNote((prev) => !prev)}
         showStatus={showStatus}

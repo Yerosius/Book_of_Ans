@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BookmarkCheck,
+  Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -14,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import type { BookThemeId, KeepsakeShareMode } from '../types/oracle';
+import type { CalendarDateFormat } from '../utils/oracle';
 import {
   clampPanOffset,
   clampZoom,
@@ -42,7 +45,8 @@ interface KeepsakeFullscreenDialogProps {
   hideQuestion: boolean;
   onToggleQuestion: () => void;
   hideTime: boolean;
-  onToggleTime: () => void;
+  timeFormat: CalendarDateFormat;
+  onSelectTimeOption: (option: CalendarDateFormat | 'hidden') => void;
   showNote: boolean;
   onToggleNote: () => void;
   showStatus: boolean;
@@ -77,7 +81,8 @@ export function KeepsakeFullscreenDialog({
   hideQuestion,
   onToggleQuestion,
   hideTime,
-  onToggleTime,
+  timeFormat,
+  onSelectTimeOption,
   showNote,
   onToggleNote,
   showStatus,
@@ -104,6 +109,8 @@ export function KeepsakeFullscreenDialog({
   const [isDragging, setIsDragging] = useState(false);
   const [isMinimapDragging, setIsMinimapDragging] = useState(false);
   const [isEditorOpen, setIsEditorOpen] = useState(false);
+  const [isTimeMenuOpen, setIsTimeMenuOpen] = useState(false);
+  const timeMenuRef = useRef<HTMLDivElement>(null);
   const [viewportTick, setViewportTick] = useState(0);
 
   const zoomRef = useRef(zoom);
@@ -235,9 +242,36 @@ export function KeepsakeFullscreenDialog({
       }
       setHasSnapshot(false);
       setIsEditorOpen(false);
+      setIsTimeMenuOpen(false);
       resetView();
     }
   }, [isOpen, resetView]);
+
+  useEffect(() => {
+    if (!isTimeMenuOpen) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (
+        timeMenuRef.current &&
+        event.target instanceof Node &&
+        !timeMenuRef.current.contains(event.target)
+      ) {
+        setIsTimeMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        setIsTimeMenuOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, [isTimeMenuOpen]);
 
   // Live-copy source canvas into fullscreen canvas (preserves current zoom/pan on live option edits)
   useEffect(() => {
@@ -819,22 +853,68 @@ export function KeepsakeFullscreenDialog({
                 <span>提问</span>
               </button>
 
-              <button
-                type="button"
-                role="switch"
-                aria-checked={!hideTime}
-                aria-label="包含时间"
-                data-testid="fs-show-time-toggle"
-                onClick={onToggleTime}
-                className={`inline-flex h-8 cursor-pointer items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border px-1 text-[10.5px] tracking-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d7b982] sm:gap-1 sm:px-1.5 sm:text-[11px] sm:tracking-wider ${
-                  !hideTime
-                    ? 'border-[#d7b982]/60 bg-[#d7b982]/24 font-medium text-[#f5e3be]'
-                    : 'border-white/14 bg-white/5 text-[#aeb6c4] hover:bg-white/10 hover:text-white'
-                }`}
-              >
-                <Clock className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
-                <span>时间</span>
-              </button>
+              <div ref={timeMenuRef} className="relative">
+                <button
+                  type="button"
+                  aria-haspopup="menu"
+                  aria-expanded={isTimeMenuOpen}
+                  aria-label="选择时间纪年方式"
+                  data-testid="fs-show-time-toggle"
+                  onClick={() => setIsTimeMenuOpen((prev) => !prev)}
+                  className={`inline-flex h-8 w-full cursor-pointer items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border px-1 text-[10.5px] tracking-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d7b982] sm:px-1.5 sm:text-[11px] sm:tracking-wider ${
+                    !hideTime
+                      ? 'border-[#d7b982]/60 bg-[#d7b982]/24 font-medium text-[#f5e3be]'
+                      : 'border-white/14 bg-white/5 text-[#aeb6c4] hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  <Clock className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+                  <span>{hideTime ? '时间' : timeFormat === 'gregorian' ? '公元' : '干支'}</span>
+                  <ChevronDown
+                    className={`h-2.5 w-2.5 shrink-0 opacity-70 transition-transform ${isTimeMenuOpen ? 'rotate-180' : ''}`}
+                    aria-hidden="true"
+                  />
+                </button>
+                {isTimeMenuOpen ? (
+                  <div
+                    role="menu"
+                    aria-label="时间格式选项"
+                    className="absolute bottom-full left-1/2 z-40 mb-1.5 w-32 -translate-x-1/2 rounded-xl border border-white/18 bg-[#11151e]/95 p-1 text-[#f2ede2] shadow-[0_14px_34px_rgba(0,0,0,0.65)] backdrop-blur-xl"
+                  >
+                    {(
+                      [
+                        { id: 'ganzhi', label: '干支纪年' },
+                        { id: 'gregorian', label: '公元纪年' },
+                        { id: 'hidden', label: '隐藏时间' },
+                      ] as const
+                    ).map((option) => {
+                      const selected =
+                        option.id === 'hidden'
+                          ? hideTime
+                          : !hideTime && timeFormat === option.id;
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={selected}
+                          onClick={() => {
+                            onSelectTimeOption(option.id);
+                            setIsTimeMenuOpen(false);
+                          }}
+                          className={`flex w-full cursor-pointer items-center justify-between gap-1.5 rounded-lg px-2 py-1.5 text-left text-[11px] transition-colors ${
+                            selected
+                              ? 'border-[#d7b982]/50 bg-[#d7b982]/22 font-medium text-[#f5e3be]'
+                              : 'text-[#d6dce6] hover:bg-white/10 hover:text-white'
+                          }`}
+                        >
+                          <span>{option.label}</span>
+                          {selected ? <Check className="h-3 w-3 shrink-0" aria-hidden="true" /> : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </div>
 
               <button
                 type="button"

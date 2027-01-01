@@ -35,6 +35,7 @@ import {
   formatNoteTimestamp,
   formatPageNumber,
   formatRecordPageLabel,
+  formatUppercaseGregorianDateTime,
   getGanzhiDateInfo,
   SHARED_PLACEHOLDER_QUESTION,
   toChineseUppercaseNumber,
@@ -498,7 +499,8 @@ function CoverFaceContent({
           />
           <p
             data-testid="cover-ganzhi"
-            className="whitespace-nowrap text-[10.5px] tracking-[0.12em] text-[#d5deef]/84 drop-shadow-[0_1px_6px_rgba(0,0,0,0.85)] sm:text-[11px] sm:tracking-[0.18em] [@media(max-height:540px)]:text-[9.5px]"
+            data-tooltip={formatUppercaseGregorianDateTime(nowMs)}
+            className="cursor-default whitespace-nowrap text-[10.5px] tracking-[0.12em] text-[#d5deef]/84 drop-shadow-[0_1px_6px_rgba(0,0,0,0.85)] sm:text-[11px] sm:tracking-[0.18em] [@media(max-height:540px)]:text-[9.5px]"
           >
             {coverGanzhi.yearStr} {coverGanzhi.monthStr} {coverGanzhi.dayStr} {coverGanzhi.hourStr}
           </p>
@@ -1275,7 +1277,10 @@ export function InteractiveBook({
           >
             <span className="shrink-0 tracking-wider opacity-80">答案之書</span>
             {currentRecord && !isTurningAnswer ? (
-              <span className="truncate text-[11px] tabular-nums tracking-[0.04em] opacity-85 [@media(max-height:540px)]:text-[10px]">
+              <span
+                data-tooltip={formatUppercaseGregorianDateTime(currentRecord.createdAt)}
+                className="truncate text-[11px] tabular-nums tracking-[0.04em] opacity-85 [@media(max-height:540px)]:text-[10px]"
+              >
                 {formatChineseDate(currentRecord.createdAt)}
               </span>
             ) : null}
@@ -1406,7 +1411,13 @@ export function InteractiveBook({
                       }`}
                     >
                       <Check className="h-3 w-3 shrink-0 stroke-[2.5]" aria-hidden="true" />
-                      <span>
+                      <span
+                        data-tooltip={
+                          currentRecord.resolvedAt
+                            ? formatUppercaseGregorianDateTime(currentRecord.resolvedAt)
+                            : undefined
+                        }
+                      >
                         {currentRecord.resolvedAt
                           ? `已解决 · ${formatChineseDate(currentRecord.resolvedAt)}`
                           : '已解决'}
@@ -1469,6 +1480,7 @@ export function InteractiveBook({
                       {currentRecord.noteUpdatedAt ? (
                         <span
                           data-testid="note-timestamp"
+                          data-tooltip={formatUppercaseGregorianDateTime(currentRecord.noteUpdatedAt)}
                           className="text-[10px] tracking-[0.06em] opacity-70"
                         >
                           {formatNoteTimestamp(currentRecord.noteUpdatedAt, currentRecord.createdAt)} 记

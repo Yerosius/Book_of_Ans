@@ -150,6 +150,29 @@ test('getGanzhiDateInfo computes valid lunarPhaseIdx and astrolabe pointer angle
   assert.ok(info.secondSweepDeg >= 0 && info.secondSweepDeg < 360);
 });
 
+test('uppercase Gregorian tooltips and Ganzhi dropdown labels format accurately', async () => {
+  const {
+    formatUppercaseGregorianDate,
+    formatUppercaseGregorianDateTime,
+    formatDateByCalendar,
+    formatGanzhiYearLabel,
+    formatGanzhiMonthLabel,
+    formatGanzhiDayLabel,
+    getDaysInMonth,
+  } = await import('./oracle');
+
+  const ts = new Date(2026, 4, 15, 9, 5).getTime();
+  assert.equal(formatUppercaseGregorianDate(ts), '贰零贰陆年伍月拾伍日');
+  assert.equal(formatUppercaseGregorianDateTime(ts), '贰零贰陆年伍月拾伍日 09:05');
+  assert.equal(formatDateByCalendar(ts, 'gregorian'), '贰零贰陆年伍月拾伍日 09:05');
+  assert.doesNotMatch(formatDateByCalendar(ts, 'ganzhi'), /[0-9]/);
+  assert.match(formatGanzhiYearLabel(2026), /丙午年（贰零贰陆年）/);
+  assert.match(formatGanzhiMonthLabel(2026, 5), /月（伍月）/);
+  assert.match(formatGanzhiDayLabel(2026, 5, 15), /日（拾伍日）/);
+  assert.equal(getDaysInMonth(2024, 2), 29);
+  assert.equal(getDaysInMonth(2026, 2), 28);
+});
+
 test('pickRandomQuestion selects from PRESET_QUESTIONS and avoids current question', async () => {
   const { PRESET_QUESTIONS, pickRandomQuestion } = await import('./oracle');
   assert.ok(PRESET_QUESTIONS.length >= 6);

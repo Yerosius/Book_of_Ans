@@ -451,12 +451,12 @@ import type { ReadingRecord } from '../types/oracle';
 import {
   buildPageShareUrl,
   canShareQuestionInLink,
-  formatChineseDate,
-  formatNoteTimestamp,
+  formatDateByCalendar,
   formatRecordPageLabel,
   getGanzhiDateInfo,
   SHARED_PLACEHOLDER_QUESTION,
   toChineseUppercaseNumber,
+  type CalendarDateFormat,
 } from './oracle';
 import type { BookPlateAsset } from './plates';
 import type { BookThemeSpec } from './themes';
@@ -769,6 +769,7 @@ export function renderSingleKeepsakeCardToCanvas(
     hideTime: boolean;
     showNote?: boolean;
     showStatus?: boolean;
+    timeFormat?: CalendarDateFormat;
     loadedPlateImg: HTMLImageElement | null;
     plateAsset: BookPlateAsset | null;
     shareBaseHref?: string;
@@ -783,6 +784,7 @@ export function renderSingleKeepsakeCardToCanvas(
     hideTime,
     showNote = false,
     showStatus = true,
+    timeFormat = 'ganzhi',
     loadedPlateImg,
     plateAsset,
     shareBaseHref,
@@ -1001,13 +1003,13 @@ export function renderSingleKeepsakeCardToCanvas(
   if (!hideTime) {
     ctx.fillStyle = theme.dateInk;
     ctx.font = '400 12.5px "Noto Sans SC", system-ui, sans-serif';
-    ctx.fillText(formatChineseDate(record.createdAt), width / 2, dateY);
+    ctx.fillText(formatDateByCalendar(record.createdAt, timeFormat), width / 2, dateY);
   }
 
   if (showResolvedLine) {
     const resolvedLabel =
       !hideTime && record.resolvedAt
-        ? `已解决 · ${formatChineseDate(record.resolvedAt)}`
+        ? `已解决 · ${formatDateByCalendar(record.resolvedAt, timeFormat)}`
         : '已解决';
     ctx.save();
     ctx.font = '400 12px "Noto Sans SC", system-ui, sans-serif';
@@ -1047,7 +1049,7 @@ export function renderSingleKeepsakeCardToCanvas(
       ctx.fillStyle = theme.dateInk;
       ctx.globalAlpha = 0.85;
       ctx.font = '400 11.5px "Noto Sans SC", system-ui, sans-serif';
-      const noteTs = formatNoteTimestamp(record.noteUpdatedAt ?? record.createdAt, record.createdAt);
+      const noteTs = formatDateByCalendar(record.noteUpdatedAt ?? record.createdAt, timeFormat);
       ctx.fillText(`${noteTs} 记`, 84, noteStartY + nLines.length * noteLineH);
     }
     ctx.restore();
@@ -1202,6 +1204,7 @@ export function renderTimelineCardToCanvas(
     hideTime: boolean;
     showNote?: boolean;
     showStatus?: boolean;
+    timeFormat?: CalendarDateFormat;
     shareBaseHref?: string;
   },
 ): void {
@@ -1212,6 +1215,7 @@ export function renderTimelineCardToCanvas(
     hideTime,
     showNote = false,
     showStatus = true,
+    timeFormat = 'ganzhi',
   } = params;
   if (series.length === 0) return;
   const ctx = canvas.getContext('2d');
@@ -1379,7 +1383,7 @@ export function renderTimelineCardToCanvas(
       : `第${toChineseUppercaseNumber(idx + 1)}问`;
     const metaText = hideTime
       ? seqLabel
-      : `${seqLabel} · ${formatChineseDate(record.createdAt)}`;
+      : `${seqLabel} · ${formatDateByCalendar(record.createdAt, timeFormat)}`;
 
     ctx.textAlign = 'left';
     ctx.fillStyle = theme.metaInk;
@@ -1452,7 +1456,7 @@ export function renderTimelineCardToCanvas(
         ctx.fillStyle = theme.dateInk;
         ctx.globalAlpha = 0.85;
         ctx.font = '400 11.5px "Noto Sans SC", system-ui, sans-serif';
-        const noteTs = formatNoteTimestamp(record.noteUpdatedAt ?? record.createdAt, record.createdAt);
+        const noteTs = formatDateByCalendar(record.noteUpdatedAt ?? record.createdAt, timeFormat);
         ctx.fillText(`${noteTs} 记`, contentX, noteBaseY + noteLines.length * 22 - 2);
         ctx.restore();
       }
@@ -1473,12 +1477,15 @@ export function renderTimelineCardToCanvas(
   const latestRecord = series[series.length - 1];
   const latestSpanText = hideTime
     ? `共收录 ${toChineseUppercaseNumber(series.length)} 次翻页`
-    : `${formatChineseDate(series[0].createdAt)} — ${formatChineseDate(latestRecord.createdAt)}`;
+    : `${formatDateByCalendar(series[0].createdAt, timeFormat)} — ${formatDateByCalendar(latestRecord.createdAt, timeFormat)}`;
 
   drawPlatformColophon(ctx, width / 2, footerTopY + 52, 'center', theme);
   ctx.textAlign = 'center';
   ctx.fillStyle = theme.dateInk;
-  ctx.font = '400 12.5px "Noto Sans SC", system-ui, sans-serif';
+  ctx.font =
+    timeFormat === 'gregorian'
+      ? '400 11px "Noto Sans SC", system-ui, sans-serif'
+      : '400 12.5px "Noto Sans SC", system-ui, sans-serif';
   ctx.fillText(latestSpanText, width / 2, footerTopY + 84);
 
   ctx.save();

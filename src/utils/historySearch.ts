@@ -172,9 +172,9 @@ function formatShortDate(dateStr: string): string {
 export function formatHistoryDateRangeLabel(range?: HistoryDateRange | null): string {
   if (!range || range.preset === 'any') return '';
   if (range.preset === 'today') return '今天';
-  if (range.preset === '7d') return '近7天';
-  if (range.preset === '30d') return '近30天';
-  if (range.preset === '1y') return '近一年';
+  if (range.preset === '7d') return '近柒天';
+  if (range.preset === '30d') return '近叁拾天';
+  if (range.preset === '1y') return '近壹年';
   const from = range.from?.trim() ?? '';
   const to = range.to?.trim() ?? '';
   if (from && to) {

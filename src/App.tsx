@@ -131,6 +131,7 @@ const PERF_NOTICE_DISMISSED_KEY = 'book_of_answers_perf_notice_dismissed_v1';
 const KEEPSAKE_QR_PREF_KEY = 'book_of_answers_keepsake_qr_v1';
 const KEEPSAKE_HIDE_QUESTION_PREF_KEY = 'book_of_answers_keepsake_hide_question_v1';
 const KEEPSAKE_HIDE_TIME_PREF_KEY = 'book_of_answers_keepsake_hide_time_v1';
+const KEEPSAKE_TIME_FORMAT_PREF_KEY = 'book_of_answers_keepsake_time_format_v1';
 const KEEPSAKE_SHOW_NOTE_PREF_KEY = 'book_of_answers_keepsake_show_note_v1';
 const KEEPSAKE_SHOW_STATUS_PREF_KEY = 'book_of_answers_keepsake_show_status_v1';
 
@@ -1715,6 +1716,14 @@ export default function App() {
       const showQr = readBool(KEEPSAKE_QR_PREF_KEY, true);
       const hideQuestion = readBool(KEEPSAKE_HIDE_QUESTION_PREF_KEY, false);
       const hideTime = readBool(KEEPSAKE_HIDE_TIME_PREF_KEY, false);
+      let timeFormat: 'ganzhi' | 'gregorian' = 'ganzhi';
+      try {
+        if (window.localStorage.getItem(KEEPSAKE_TIME_FORMAT_PREF_KEY) === 'gregorian') {
+          timeFormat = 'gregorian';
+        }
+      } catch {
+        timeFormat = 'ganzhi';
+      }
       const showNote = readBool(KEEPSAKE_SHOW_NOTE_PREF_KEY, false);
       const showStatus = readBool(KEEPSAKE_SHOW_STATUS_PREF_KEY, true);
       const theme = BOOK_THEME_MAP[activeThemeId];
@@ -1733,6 +1742,7 @@ export default function App() {
           hideTime,
           showNote,
           showStatus,
+          timeFormat,
           loadedPlateImg: plateImg,
           plateAsset: asset,
         });

@@ -39,6 +39,7 @@ import {
   formatChineseDate,
   formatNoteTimestamp,
   formatRecordPageLabel,
+  formatUppercaseGregorianDateTime,
   getGanzhiDateInfo,
   getQuestionThreadKey,
   toChineseUppercaseNumber,
@@ -69,6 +70,7 @@ import {
 } from '../utils/virtualList';
 import { BurningPageOverlay } from './BurningPageOverlay';
 import { CelestialAstrolabe } from './CelestialAstrolabe';
+import { GanzhiDatePicker } from './GanzhiDatePicker';
 
 const EMPTY_PLATE_SRC = './src/assets/images/oracle_plate_sun_1798557575233.avif';
 
@@ -1656,7 +1658,9 @@ export function BookHistorySpread({
           }`}
         >
           <Check className="h-3 w-3 shrink-0 stroke-[2.5]" aria-hidden="true" />
-          <span>
+          <span
+            data-tooltip={record.resolvedAt ? formatUppercaseGregorianDateTime(record.resolvedAt) : undefined}
+          >
             {record.resolvedAt
               ? `已解决 · ${formatChineseDate(record.resolvedAt)}`
               : '已解决'}
@@ -1718,7 +1722,10 @@ export function BookHistorySpread({
             注：{record.note}
           </span>
           {record.noteUpdatedAt ? (
-            <span className="text-[10px] tracking-[0.06em] opacity-70">
+            <span
+              data-tooltip={formatUppercaseGregorianDateTime(record.noteUpdatedAt)}
+              className="text-[10px] tracking-[0.06em] opacity-70"
+            >
               {formatNoteTimestamp(record.noteUpdatedAt, record.createdAt)} 记
             </span>
           ) : null}
@@ -1959,9 +1966,9 @@ export function BookHistorySpread({
                       {(
                         [
                           { id: 'today', label: '今天' },
-                          { id: '7d', label: '近7天' },
-                          { id: '30d', label: '近30天' },
-                          { id: '1y', label: '近一年' },
+                          { id: '7d', label: '近柒天' },
+                          { id: '30d', label: '近叁拾天' },
+                          { id: '1y', label: '近壹年' },
                         ] as const
                       ).map((preset) => (
                         <button
@@ -1978,22 +1985,22 @@ export function BookHistorySpread({
                       ))}
                     </div>
                     <div className="mt-2 flex items-center gap-1.5 text-[10.5px]">
-                      <input
-                        type="date"
-                        data-testid="history-date-from"
-                        aria-label="起始日期"
+                      <GanzhiDatePicker
+                        testId="history-date-from"
+                        ariaLabel="起始日期"
+                        placeholder="起始日期"
+                        align="left"
                         value={dateRange.preset === 'custom' ? dateRange.from ?? '' : ''}
-                        onChange={(e) => updateCustomDateBound('from', e.target.value)}
-                        className="h-7 min-w-0 flex-1 rounded-lg border border-[#231d17]/18 bg-[#fbf8f1] px-2 text-[11px] tabular-nums text-[#231d17] focus:border-[#8d6833] focus:outline-none dark:border-[#d7b982]/22 dark:bg-[#10151f] dark:text-[#f2ede2] dark:focus:border-[#d7b982]"
+                        onChange={(val) => updateCustomDateBound('from', val)}
                       />
                       <span className="shrink-0 text-[#7c7060] dark:text-[#98a2b4]">至</span>
-                      <input
-                        type="date"
-                        data-testid="history-date-to"
-                        aria-label="结束日期"
+                      <GanzhiDatePicker
+                        testId="history-date-to"
+                        ariaLabel="结束日期"
+                        placeholder="结束日期"
+                        align="right"
                         value={dateRange.preset === 'custom' ? dateRange.to ?? '' : ''}
-                        onChange={(e) => updateCustomDateBound('to', e.target.value)}
-                        className="h-7 min-w-0 flex-1 rounded-lg border border-[#231d17]/18 bg-[#fbf8f1] px-2 text-[11px] tabular-nums text-[#231d17] focus:border-[#8d6833] focus:outline-none dark:border-[#d7b982]/22 dark:bg-[#10151f] dark:text-[#f2ede2] dark:focus:border-[#d7b982]"
+                        onChange={(val) => updateCustomDateBound('to', val)}
                       />
                     </div>
                   </div>
@@ -2169,7 +2176,13 @@ export function BookHistorySpread({
                   className="mt-1.5 inline-flex items-center gap-1 text-[10.5px] tabular-nums tracking-[0.03em] text-[#2f6d40]/92 dark:text-[#89cc98]/92"
                 >
                   <Check className="h-3 w-3 shrink-0 stroke-[2.5]" aria-hidden="true" />
-                  <span>
+                  <span
+                    data-tooltip={
+                      timelineResolvedAt
+                        ? formatUppercaseGregorianDateTime(timelineResolvedAt)
+                        : undefined
+                    }
+                  >
                     {timelineResolvedAt
                       ? `已于 ${formatChineseDate(timelineResolvedAt)} 解决`
                       : '已解决'}
@@ -2427,7 +2440,10 @@ export function BookHistorySpread({
                               ) : null}
                               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                                 <div className="flex items-center justify-between gap-2 text-[10.5px] text-[#6d6051] dark:text-[#98a2b4]">
-                                  <span className="truncate tabular-nums">
+                                  <span
+                                    data-tooltip={formatUppercaseGregorianDateTime(rec.createdAt)}
+                                    className="truncate tabular-nums"
+                                  >
                                     第{toChineseUppercaseNumber(ordinal)}问 · {formatChineseDate(rec.createdAt)}
                                   </span>
                                   {rec.isFavorite ? (
@@ -2663,7 +2679,10 @@ export function BookHistorySpread({
                                               <p className="font-oracle truncate text-[13px] font-medium">
                                                 {child.answer}
                                               </p>
-                                              <p className="truncate text-[10px] tabular-nums text-[#67736a] dark:text-[#8ea096]">
+                                              <p
+                                                data-tooltip={formatUppercaseGregorianDateTime(child.createdAt)}
+                                                className="truncate text-[10px] tabular-nums text-[#67736a] dark:text-[#8ea096]"
+                                              >
                                                 {formatChineseDate(child.createdAt)}
                                               </p>
                                             </div>
@@ -3057,7 +3076,12 @@ export function BookHistorySpread({
         ) : null}
 
         <div className="book-bar-top relative z-10 flex shrink-0 items-center justify-between gap-2 border-b border-[#231d17]/10 text-xs text-[#6a5e50] dark:border-[#d7b982]/14 dark:text-[#98a2b4]">
-          <span className="truncate text-[11px] tabular-nums tracking-[0.04em] [@media(max-height:540px)]:text-[10px]">
+          <span
+            data-tooltip={
+              activeRecord ? formatUppercaseGregorianDateTime(activeRecord.createdAt) : undefined
+            }
+            className="truncate text-[11px] tabular-nums tracking-[0.04em] [@media(max-height:540px)]:text-[10px]"
+          >
             {activeRecord ? formatChineseDate(activeRecord.createdAt) : '页签回看'}
           </span>
           {activeRecord ? (

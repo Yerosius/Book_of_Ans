@@ -345,9 +345,9 @@ test('resolveDateRangeBounds handles presets, custom dates, and swapped custom b
 test('formatHistoryDateRangeLabel formats presets and custom ranges', () => {
   assert.equal(formatHistoryDateRangeLabel({ preset: 'any' }), '');
   assert.equal(formatHistoryDateRangeLabel({ preset: 'today' }), '今天');
-  assert.equal(formatHistoryDateRangeLabel({ preset: '7d' }), '近7天');
-  assert.equal(formatHistoryDateRangeLabel({ preset: '30d' }), '近30天');
-  assert.equal(formatHistoryDateRangeLabel({ preset: '1y' }), '近一年');
+  assert.equal(formatHistoryDateRangeLabel({ preset: '7d' }), '近柒天');
+  assert.equal(formatHistoryDateRangeLabel({ preset: '30d' }), '近叁拾天');
+  assert.equal(formatHistoryDateRangeLabel({ preset: '1y' }), '近壹年');
   assert.equal(
     formatHistoryDateRangeLabel({ preset: 'custom', from: '2026-01-05', to: '2026-02-12' }),
     '1/5–2/12',

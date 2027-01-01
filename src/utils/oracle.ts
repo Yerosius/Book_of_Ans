@@ -442,6 +442,75 @@ export function formatNoteTimestamp(
   return getGanzhiDateInfo(noteUpdatedAt).fullText;
 }
 
+export type CalendarDateFormat = 'ganzhi' | 'gregorian';
+
+function padTwoDigits(num: number): string {
+  return String(Math.max(0, Math.floor(num))).padStart(2, '0');
+}
+
+/**
+ * Formats a timestamp as uppercase Chinese Gregorian date (e.g. `贰零贰陆年伍月拾伍日`).
+ */
+export function formatUppercaseGregorianDate(timestamp: number): string {
+  const date = new Date(timestamp);
+  const year = toChineseUppercaseDigits(date.getFullYear());
+  const month = toChineseUppercaseNumber(date.getMonth() + 1);
+  const day = toChineseUppercaseNumber(date.getDate());
+  return `${year}年${month}月${day}日`;
+}
+
+/**
+ * Formats a timestamp as uppercase Chinese Gregorian date with Arabic HH:MM time
+ * (e.g. `贰零贰陆年伍月拾伍日 14:30`).
+ */
+export function formatUppercaseGregorianDateTime(timestamp: number): string {
+  const date = new Date(timestamp);
+  const hh = padTwoDigits(date.getHours());
+  const mm = padTwoDigits(date.getMinutes());
+  return `${formatUppercaseGregorianDate(timestamp)} ${hh}:${mm}`;
+}
+
+export function formatDateByCalendar(
+  timestamp: number,
+  format: CalendarDateFormat = 'ganzhi',
+): string {
+  return format === 'gregorian'
+    ? formatUppercaseGregorianDateTime(timestamp)
+    : formatChineseDate(timestamp);
+}
+
+export function getDaysInMonth(year: number, month: number): number {
+  return new Date(year, month, 0).getDate();
+}
+
+export function formatGanzhiYearLabel(year: number): string {
+  const midYearMs = new Date(year, 5, 15, 12, 0, 0).getTime();
+  const { yearStr } = getGanzhiDateInfo(midYearMs);
+  return `${yearStr}（${toChineseUppercaseDigits(year)}年）`;
+}
+
+export function formatGanzhiMonthLabel(year: number, month: number): string {
+  const midMonthMs = new Date(year, month - 1, 15, 12, 0, 0).getTime();
+  const { monthStr } = getGanzhiDateInfo(midMonthMs);
+  return `${monthStr}（${toChineseUppercaseNumber(month)}月）`;
+}
+
+export function formatGanzhiDayLabel(year: number, month: number, day: number): string {
+  const safeDay = Math.max(1, Math.min(day, getDaysInMonth(year, month)));
+  const middayMs = new Date(year, month - 1, safeDay, 12, 0, 0).getTime();
+  const { dayStr } = getGanzhiDateInfo(middayMs);
+  return `${dayStr}（${toChineseUppercaseNumber(safeDay)}日）`;
+}
+
+export function formatIsoDateTooltip(isoDate: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  if (!match) return isoDate;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  return formatUppercaseGregorianDate(new Date(year, month - 1, day, 12, 0, 0).getTime());
+}
+
 export function formatPageNumber(page: number): string {
   return `籤 · ${toChineseUppercaseNumber(page > 0 ? page : 1)}`;
 }

@@ -4,11 +4,14 @@ import '@fontsource-variable/noto-serif-sc';
 import App from './App.tsx';
 import './index.css';
 
-if (typeof window !== 'undefined') {
+if (import.meta.env.PROD && typeof window !== 'undefined') {
   registerSW({
-    immediate: true,
+    immediate: false,
     onNeedReload() {
       // Never force-reload mid-session; users receive the updated bundle on next natural visit
+    },
+    onNeedRefresh() {
+      // Version checks in About/reset handle updates calmly without interrupting reading
     },
   });
 }
