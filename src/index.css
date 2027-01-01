@@ -143,9 +143,8 @@ body {
 
 .book-assembly {
   position: relative;
-  left: 0;
   transform-style: preserve-3d;
-  transition: left var(--cover-duration) cubic-bezier(0.28, 0.08, 0.18, 1);
+  transition: transform var(--cover-duration) cubic-bezier(0.28, 0.08, 0.18, 1);
 }
 
 .book-stage[data-phase="open"] .book-assembly,
@@ -157,8 +156,20 @@ body {
   visibility: hidden;
 }
 
+/* Let the spread paint while closed at near-zero opacity: the page display
+   list is built during idle instead of the opening first frame, so the
+   cover swing never stalls on a huge PrePaint (pages stay masked by the
+   cover / 0.004 is below perceptibility) */
+.book-stage[data-phase="closed"] .book-spread-inset.book-open-only {
+  visibility: visible;
+}
+
 .book-assembly-closed {
-  left: calc(var(--book-frame-w) * -0.25);
+  transform: translateX(calc(var(--book-frame-w) * -0.25));
+}
+
+.book-assembly-open {
+  transform: translateX(0);
 }
 
 .book-assembly-open {
@@ -964,6 +975,13 @@ html[data-theme="burgundy"] .theme-dropdown-item[aria-checked="true"] {
   .book-assembly {
     flex-shrink: 0;
     transition: left 560ms cubic-bezier(0.22, 1, 0.36, 1);
+    /* mobile keeps the layout-based dolly; cancel the desktop transform path */
+    transform: none;
+  }
+
+  .book-assembly-closed,
+  .book-assembly-open {
+    transform: none;
   }
 
   .book-stage[data-phase="opening"] .book-assembly,
@@ -1021,7 +1039,6 @@ html[data-theme="burgundy"] .theme-dropdown-item[aria-checked="true"] {
   .book-camera-left {
     left: calc(var(--book-frame-w) * 0.25);
   }
-
   /* Hide off-screen/mobile scrollbar thumb so it never peeks into the spine gutter */
   .paper-scroll {
     scrollbar-width: none;
@@ -1313,9 +1330,11 @@ html[data-theme="burgundy"] .theme-dropdown-item[aria-checked="true"] {
 }
 
 @keyframes left-half-reveal {
+  /* 0.004 (not 0) so the left board paints at animation start instead of
+     rasterizing the whole region at the 50% swap — keeps the reveal compositor-only */
   0%,
   49% {
-    opacity: 0;
+    opacity: 0.004;
   }
   50%,
   100% {
@@ -1330,7 +1349,7 @@ html[data-theme="burgundy"] .theme-dropdown-item[aria-checked="true"] {
   }
   50%,
   100% {
-    opacity: 0;
+    opacity: 0.004;
   }
 }
 
@@ -1338,8 +1357,10 @@ html[data-theme="burgundy"] .theme-dropdown-item[aria-checked="true"] {
    until the cover passes -90deg. Uses opacity/visibility on the left page only, so
    opening never repaints the whole spread with an animated clip-path every frame. */
 .spread-clip-closed {
-  opacity: 0;
-  visibility: hidden;
+  /* 0.004 + visible keeps the pages rasterized while the book is shut
+     (pre-warms the display list & texture for the opening swing); imperceptible */
+  opacity: 0.004;
+  visibility: visible;
   pointer-events: none;
   clip-path: none;
 }
@@ -1367,10 +1388,13 @@ html[data-theme="burgundy"] .theme-dropdown-item[aria-checked="true"] {
 }
 
 @keyframes left-page-reveal {
+  /* Paint the page at animation start (near-invisible) so the 50% swap is a
+     compositor-only opacity change; visibility would defer the first raster
+     to the swap and stall the cover swing mid-flight */
   0%,
   49% {
-    opacity: 0;
-    visibility: hidden;
+    opacity: 0.004;
+    visibility: visible;
   }
   50%,
   100% {
@@ -1387,8 +1411,8 @@ html[data-theme="burgundy"] .theme-dropdown-item[aria-checked="true"] {
   }
   50%,
   100% {
-    opacity: 0;
-    visibility: hidden;
+    opacity: 0.004;
+    visibility: visible;
   }
 }
 
@@ -1822,49 +1846,43 @@ html[data-theme="burgundy"] .theme-dropdown-item[aria-checked="true"] {
 }
 
 @keyframes ribbon-lift-and-tuck {
+  /* filter stays constant (declared on the element) — animating drop-shadow
+     forces a re-filter every frame */
   0% {
     opacity: 1;
     transform: translateX(-50%) translateY(0) scaleX(1) scaleY(1);
     clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 9px), 0 100%);
-    filter: drop-shadow(-2px 4px 7px rgba(0, 0, 0, 0.46)) brightness(1);
   }
   32% {
     opacity: 1;
     transform: translateX(-44%) translateY(-10px) scaleX(1.06) scaleY(0.86) rotate(-1.5deg);
     clip-path: polygon(0 0, 100% 0, 100% 96%, 50% 91%, 0 98%);
-    filter: drop-shadow(-6px 12px 14px rgba(0, 0, 0, 0.56)) brightness(1.16);
   }
   70% {
     opacity: 0.92;
     transform: translateX(-50%) translateY(-18px) scaleX(0.92) scaleY(0.36) rotate(0.6deg);
     clip-path: polygon(0 0, 100% 0, 100% 88%, 50% 80%, 0 88%);
-    filter: drop-shadow(-2px 5px 8px rgba(0, 0, 0, 0.36)) brightness(0.98);
   }
   100% {
     opacity: 0;
     visibility: hidden;
     transform: translateX(-50%) translateY(-22px) scaleX(0.85) scaleY(0.02);
     clip-path: polygon(0 0, 100% 0, 100% 0%, 50% 0%, 0 0%);
-    filter: none;
   }
 }
 
 @keyframes ribbon-drape-and-cover {
   0% {
     clip-path: polygon(0 0, 100% 0, 100% 0%, 50% 0%, 0 0%);
-    filter: drop-shadow(-1px 2px 3px rgba(0, 0, 0, 0.25)) brightness(1.08);
   }
   58% {
     clip-path: polygon(0 0, 100% 0, 100% 94%, 50% 92%, 0 94%);
-    filter: drop-shadow(-3px 6px 10px rgba(0, 0, 0, 0.56)) brightness(1.12);
   }
   82% {
     clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 9px), 0 100%);
-    filter: drop-shadow(-2px 5px 9px rgba(0, 0, 0, 0.52)) brightness(1.04);
   }
   100% {
     clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 9px), 0 100%);
-    filter: drop-shadow(-2px 4px 7px rgba(0, 0, 0, 0.46)) brightness(1);
   }
 }
 
@@ -2224,6 +2242,15 @@ html[data-theme="burgundy"] {
   box-shadow: 0 8px 20px -4px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.12);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
+}
+
+/* During book animations the dock backdrop re-blurs every frame — drop the
+   blur for those brief transitions so cover swing / leaf turns stay smooth */
+.book-stage:not([data-phase='open']):not([data-phase='closed']) .portrait-camera-dock,
+.book-stage[data-reset-anim='burning'] .portrait-camera-dock,
+.book-stage[data-reset-anim='rebirth'] .portrait-camera-dock {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .portrait-camera-btn {
