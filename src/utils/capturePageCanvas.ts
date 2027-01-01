@@ -22,6 +22,14 @@ function parseRgba(color: string): { r: number; g: number; b: number; a: number 
   };
 }
 
+function parseRadiusPx(raw: string, refSize: number): number {
+  if (!raw) return 0;
+  const val = parseFloat(raw);
+  if (!Number.isFinite(val) || val <= 0) return 0;
+  if (raw.includes('%')) return (val / 100) * refSize;
+  return val;
+}
+
 function drawRoundedRectPath(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -343,10 +351,11 @@ function paintElementSubtree(
     const y = rect.top - rootRect.top;
     if (y > cssH || y + rect.height < 0 || x > cssW || x + rect.width < 0) continue;
 
-    const rTL = parseFloat(style.borderTopLeftRadius) || 0;
-    const rTR = parseFloat(style.borderTopRightRadius) || 0;
-    const rBR = parseFloat(style.borderBottomRightRadius) || 0;
-    const rBL = parseFloat(style.borderBottomLeftRadius) || 0;
+    const refRadius = Math.min(rect.width, rect.height);
+    const rTL = parseRadiusPx(style.borderTopLeftRadius, refRadius);
+    const rTR = parseRadiusPx(style.borderTopRightRadius, refRadius);
+    const rBR = parseRadiusPx(style.borderBottomRightRadius, refRadius);
+    const rBL = parseRadiusPx(style.borderBottomLeftRadius, refRadius);
 
     // Background color or CSS gradient (buttons, ribbon tabs, camera dock)
     const bg = parseRgba(style.backgroundColor);
@@ -632,6 +641,8 @@ export interface CaptureTarget {
   element: HTMLElement;
   /** Draw an opaque paper surface behind this target (omit for UI chrome on transparent ground) */
   paper?: 'left' | 'right' | 'spread';
+  /** Paint only this element's own surface (fill/gradient/border), skipping child elements */
+  surfaceOnly?: boolean;
 }
 
 export interface CapturedMultiSnapshot extends CapturedPageSnapshot {
@@ -651,12 +662,22 @@ export function captureTargetsToCanvas(
   if (typeof document === 'undefined') return null;
   const isDark = document.documentElement.classList.contains('dark');
 
-  const measured: Array<{ element: HTMLElement; paper?: CaptureTarget['paper']; rect: DOMRect }> = [];
+  const measured: Array<{
+    element: HTMLElement;
+    paper?: CaptureTarget['paper'];
+    surfaceOnly?: boolean;
+    rect: DOMRect;
+  }> = [];
   for (const target of targets) {
     if (!target.element || !target.element.isConnected) continue;
     const rect = target.element.getBoundingClientRect();
     if (rect.width <= 0.5 || rect.height <= 0.5) continue;
-    measured.push({ element: target.element, paper: target.paper, rect });
+    measured.push({
+      element: target.element,
+      paper: target.paper,
+      surfaceOnly: target.surfaceOnly,
+      rect,
+    });
   }
   if (measured.length === 0) return null;
 
@@ -706,17 +727,36 @@ export function captureTargetsToCanvas(
     ctx.save();
     ctx.translate(item.rect.left - minLeft, item.rect.top - minTop);
     const itemStyle = getCachedStyle(paint, item.element);
-    const itemTL = parseFloat(itemStyle.borderTopLeftRadius) || 0;
-    const itemTR = parseFloat(itemStyle.borderTopRightRadius) || 0;
-    const itemBR = parseFloat(itemStyle.borderBottomRightRadius) || 0;
-    const itemBL = parseFloat(itemStyle.borderBottomLeftRadius) || 0;
-    if (itemTL > 0.5 || itemTR > 0.5 || itemBR > 0.5 || itemBL > 0.5) {
-      drawRoundedRectPath(ctx, 0, 0, item.rect.width, item.rect.height, itemTL, itemTR, itemBR, itemBL);
-    } else {
+    const refRadius = Math.min(item.rect.width, item.rect.height);
+    const itemTL = parseRadiusPx(itemStyle.borderTopLeftRadius, refRadius);
+    const itemTR = parseRadiusPx(itemStyle.borderTopRightRadius, refRadius);
+    const itemBR = parseRadiusPx(itemStyle.borderBottomRightRadius, refRadius);
+    const itemBL = parseRadiusPx(itemStyle.borderBottomLeftRadius, refRadius);
+    const hasItemRadius = itemTL > 0.5 || itemTR > 0.5 || itemBR > 0.5 || itemBL > 0.5;
+    const clipsOverflow =
+      Boolean(item.paper) ||
+      itemStyle.overflow === 'hidden' ||
+      itemStyle.overflow === 'clip' ||
+      itemStyle.overflowX === 'hidden' ||
+      itemStyle.overflowX === 'clip';
+    if (hasItemRadius) {
+      drawRoundedRectPath(
+        ctx,
+        0,
+        0,
+        item.rect.width,
+        item.rect.height,
+        itemTL,
+        itemTR,
+        itemBR,
+        itemBL,
+      );
+      ctx.clip();
+    } else if (clipsOverflow) {
       ctx.beginPath();
       ctx.rect(0, 0, item.rect.width, item.rect.height);
+      ctx.clip();
     }
-    ctx.clip();
 
     if (item.paper === 'spread') {
       const halfW = item.rect.width / 2;
@@ -756,7 +796,26 @@ export function captureTargetsToCanvas(
       drawPaperSurface(ctx, item.rect.width, item.rect.height, item.paper, isDark);
     }
 
-    paintElementSubtree(paint, item.element, item.rect);
+    if (item.surfaceOnly) {
+      const bg = parseRgba(itemStyle.backgroundColor);
+      if (bg && bg.a > 0.02) {
+        drawRoundedRectPath(
+          ctx,
+          0,
+          0,
+          item.rect.width,
+          item.rect.height,
+          itemTL,
+          itemTR,
+          itemBR,
+          itemBL,
+        );
+        ctx.fillStyle = `rgba(${bg.r},${bg.g},${bg.b},${bg.a})`;
+        ctx.fill();
+      }
+    } else {
+      paintElementSubtree(paint, item.element, item.rect);
+    }
     ctx.restore();
   }
 

@@ -1330,13 +1330,13 @@ html[data-theme="burgundy"] .theme-dropdown-item[aria-checked="true"] {
 }
 
 @keyframes left-half-reveal {
-  /* 0.004 (not 0) so the left board paints at animation start instead of
-     rasterizing at the swap. Matches y=0.5 (-90deg) of cubic-bezier(0.42,0.08,0.28,1) at 37.4%. */
+  /* Keep left board hidden until the cover has swung nearly flat (-171deg..-175deg),
+     so neither the board nor its content ever appears floating in empty air before opening. */
   0%,
-  37% {
+  74% {
     opacity: 0.004;
   }
-  37.6%,
+  80%,
   100% {
     opacity: 1;
   }
@@ -1344,10 +1344,10 @@ html[data-theme="burgundy"] .theme-dropdown-item[aria-checked="true"] {
 
 @keyframes left-half-hide {
   0%,
-  37% {
+  18% {
     opacity: 1;
   }
-  37.6%,
+  24%,
   100% {
     opacity: 0.004;
   }
@@ -1374,7 +1374,8 @@ html[data-theme="burgundy"] .theme-dropdown-item[aria-checked="true"] {
   opacity: 1;
 }
 
-.spread-clip-opening .paper-page-left {
+.spread-clip-opening .paper-page-left,
+.spread-clip-opening .book-spine-gutter {
   animation: left-page-reveal var(--cover-duration) linear forwards;
 }
 
@@ -1383,19 +1384,20 @@ html[data-theme="burgundy"] .theme-dropdown-item[aria-checked="true"] {
   pointer-events: none;
 }
 
-.spread-clip-closing .paper-page-left {
+.spread-clip-closing .paper-page-left,
+.spread-clip-closing .book-spine-gutter {
   animation: left-page-hide var(--cover-duration) linear forwards;
 }
 
 @keyframes left-page-reveal {
-  /* Paint the page at animation start (near-invisible) so the 37.4% (-90deg) swap is a
-     compositor-only opacity change directly behind the opaque inner cover. */
+  /* Keep left page painted at 0.004 while the cover lifts & sweeps left; reveal it
+     to 1.0 at 78% when it sits completely underneath the solid opaque inner cover (z-40). */
   0%,
-  37% {
+  76% {
     opacity: 0.004;
     visibility: visible;
   }
-  37.6%,
+  78%,
   100% {
     opacity: 1;
     visibility: visible;
@@ -1404,11 +1406,11 @@ html[data-theme="burgundy"] .theme-dropdown-item[aria-checked="true"] {
 
 @keyframes left-page-hide {
   0%,
-  37% {
+  18% {
     opacity: 1;
     visibility: visible;
   }
-  37.6%,
+  20%,
   100% {
     opacity: 0.004;
     visibility: visible;
@@ -1508,10 +1510,8 @@ html[data-theme="burgundy"] .theme-dropdown-item[aria-checked="true"] {
   37% {
     opacity: 0;
   }
-  37.6% {
-    opacity: 1;
-  }
-  70% {
+  37.6%,
+  80% {
     opacity: 1;
   }
   100% {
@@ -1523,9 +1523,7 @@ html[data-theme="burgundy"] .theme-dropdown-item[aria-checked="true"] {
   0% {
     opacity: 0;
   }
-  18% {
-    opacity: 1;
-  }
+  16%,
   37% {
     opacity: 1;
   }
@@ -1571,19 +1569,19 @@ html[data-theme="burgundy"] .theme-dropdown-item[aria-checked="true"] {
 
 @keyframes cover-swing-open {
   0% {
-    transform: rotateY(0deg) translateZ(2px);
+    transform: translateZ(2px) rotateY(0deg);
   }
   100% {
-    transform: rotateY(-180deg) translateZ(2px);
+    transform: translateZ(2px) rotateY(-180deg);
   }
 }
 
 @keyframes cover-swing-close {
   0% {
-    transform: rotateY(-180deg) translateZ(2px);
+    transform: translateZ(2px) rotateY(-180deg);
   }
   100% {
-    transform: rotateY(0deg) translateZ(2px);
+    transform: translateZ(2px) rotateY(0deg);
   }
 }
 
@@ -2434,7 +2432,22 @@ html[data-theme="burgundy"] .archival-popover-surface {
 }
 
 .interlude-sub-enter {
-  animation: ink-emerge 700ms cubic-bezier(0.16, 1, 0.3, 1) 420ms both;
+  animation: ink-emerge 700ms cubic-bezier(0.16, 1, 0.3, 1) 360ms both;
+}
+
+@keyframes interlude-stage-exit {
+  0% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+.interlude-stage-exit {
+  animation: interlude-stage-exit 420ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
 }
 
 @keyframes copy-toast-in {

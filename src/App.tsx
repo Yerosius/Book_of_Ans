@@ -9,6 +9,7 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 import { ResetAllConfirmDialog } from './components/ResetAllConfirmDialog';
 import {
   ResetInterludeOverlay,
+  type ResetInterludeStage,
   type ResetSequencePhase,
 } from './components/ResetInterludeOverlay';
 import { ORACLE_ANSWERS } from './data/answers';
@@ -103,7 +104,9 @@ import {
   clearAllSiteLocalData,
   clearSiteOfflineCaches,
   loadCycleCount,
+  loadCycleStartedAt,
   saveCycleCount,
+  saveCycleStartedAt,
 } from './utils/storageReset';
 import { startPianoMusic, stopPianoMusic } from './utils/pianoMusic';
 import {
@@ -270,6 +273,7 @@ export default function App() {
   const resetEpochRef = useRef(0);
   const resetRebirthTimerRef = useRef<number | null>(null);
   const resetInterludeTimerRef = useRef<number | null>(null);
+  const resetStageTimerRef = useRef<number | null>(null);
   const captureBookSnapshotRef = useRef<
     | (() => (CapturedPageSnapshot & {
         bounds: { left: number; top: number; width: number; height: number };
@@ -278,9 +282,14 @@ export default function App() {
   >(null);
   const [isResetDialogOpen, setIsResetDialogOpen] = useState(false);
   const [resetAnimState, setResetAnimState] = useState<ResetSequencePhase>('idle');
+  const [resetInterludeStage, setResetInterludeStage] = useState<ResetInterludeStage>('ending');
   const [resetBurnSnapshot, setResetBurnSnapshot] = useState<CapturedPageSnapshot | null>(null);
   const [resetBurnSeed, setResetBurnSeed] = useState<number>(1);
   const [cycleNumber, setCycleNumber] = useState<number>(() => loadCycleCount());
+  const [endingCycleStartedAt, setEndingCycleStartedAt] = useState<number>(
+    () => loadCycleStartedAt() ?? Date.now(),
+  );
+  const [nextCycleStartedAt, setNextCycleStartedAt] = useState<number>(() => Date.now());
   const [resetUpdateText, setResetUpdateText] = useState<string | null>(null);
   const [localVersion] = useState<AppVersionInfo>(() => getRunningAppVersion());
   const [remoteVersion, setRemoteVersion] = useState<AppVersionInfo | null>(null);
@@ -360,10 +369,13 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Save running version into localStorage and quietly check remote version.json on entry
+  // Save running version and ensure the current cycle has a persisted start timestamp on entry
   useEffect(() => {
     if (typeof window === 'undefined') return;
     saveStoredAppVersion(window.localStorage, localVersion);
+    if (loadCycleStartedAt(window.localStorage) === null) {
+      saveCycleStartedAt(Date.now(), window.localStorage);
+    }
 
     // If reloaded right after a reset-triggered version update, play the rebirth entrance once
     try {
@@ -1412,7 +1424,16 @@ export default function App() {
   const handleConfirmResetAll = useCallback(() => {
     setIsResetDialogOpen(false);
     const nextCycle = loadCycleCount() + 1;
+    const storedStart = loadCycleStartedAt();
+    const earliestRecordTs = historyRef.current.reduce<number | null>(
+      (min, rec) => (min === null || rec.createdAt < min ? rec.createdAt : min),
+      null,
+    );
+    const now = Date.now();
+    setEndingCycleStartedAt(storedStart ?? earliestRecordTs ?? now);
+    setNextCycleStartedAt(now);
     setCycleNumber(nextCycle);
+    setResetInterludeStage('ending');
     setResetUpdateText(null);
     if (soundEnabled) {
       playPaperBurnSound(2450, true);
@@ -1437,12 +1458,26 @@ export default function App() {
     setResetAnimState('interlude');
   }, []);
 
-  // Run data wipe + cycle persistence + version update check during the 本回终 / X周目 interlude
+  // Run data wipe + cycle persistence + version update check during the sequential 本回终 -> X周目 interlude
   useEffect(() => {
     if (resetAnimState !== 'interlude') return;
     let cancelled = false;
     const targetCycle = cycleNumber;
+    const targetStartedAt = nextCycleStartedAt;
     const startedAt = Date.now();
+    const endingStageMs = reducedMotion ? 1200 : 2000;
+    const totalInterludeMs = reducedMotion ? 2600 : 4400;
+
+    setResetInterludeStage('ending');
+    if (resetStageTimerRef.current !== null) {
+      window.clearTimeout(resetStageTimerRef.current);
+    }
+    resetStageTimerRef.current = window.setTimeout(() => {
+      resetStageTimerRef.current = null;
+      if (!cancelled) {
+        setResetInterludeStage('starting');
+      }
+    }, endingStageMs);
 
     suppressPersistRef.current = true;
     resetEpochRef.current += 1;
@@ -1495,8 +1530,9 @@ export default function App() {
         checkForAppUpdate({ local: localVersion, timeoutMs: 2200 }),
       ]);
 
-      // Preserve the incremented cycle count and current/target version info across reset
+      // Preserve the incremented cycle count, new cycle start time, and version info across reset
       saveCycleCount(targetCycle);
+      saveCycleStartedAt(targetStartedAt);
       saveStoredAppVersion(
         window.localStorage,
         updateCheck.remote ?? localVersion,
@@ -1508,7 +1544,7 @@ export default function App() {
         setResetUpdateText(`正在更新至 v${updateCheck.remote.version}…`);
         await clearSiteOfflineCaches();
         const elapsed = Date.now() - startedAt;
-        const waitMs = Math.max(400, 2200 - elapsed);
+        const waitMs = Math.max(400, totalInterludeMs - 400 - elapsed);
         resetInterludeTimerRef.current = window.setTimeout(() => {
           try {
             const url = new URL(window.location.href);
@@ -1526,8 +1562,7 @@ export default function App() {
       }
       setUpdateStatus(updateCheck.status);
 
-      const minInterludeMs = reducedMotion ? 1600 : 2500;
-      const remaining = Math.max(0, minInterludeMs - (Date.now() - startedAt));
+      const remaining = Math.max(0, totalInterludeMs - (Date.now() - startedAt));
       resetInterludeTimerRef.current = window.setTimeout(() => {
         if (cancelled) return;
         suppressPersistRef.current = false;
@@ -1547,12 +1582,24 @@ export default function App() {
     void finalize();
     return () => {
       cancelled = true;
+      if (resetStageTimerRef.current !== null) {
+        window.clearTimeout(resetStageTimerRef.current);
+        resetStageTimerRef.current = null;
+      }
       if (resetInterludeTimerRef.current !== null) {
         window.clearTimeout(resetInterludeTimerRef.current);
         resetInterludeTimerRef.current = null;
       }
     };
-  }, [resetAnimState, cycleNumber, localVersion, reducedMotion, announce, clearPhaseTimer]);
+  }, [
+    resetAnimState,
+    cycleNumber,
+    nextCycleStartedAt,
+    localVersion,
+    reducedMotion,
+    announce,
+    clearPhaseTimer,
+  ]);
 
   const handleToggleQuestionResolved = useCallback(
     async (anchorRecord: ReadingRecord) => {
@@ -2084,11 +2131,14 @@ export default function App() {
 
       <ResetInterludeOverlay
         phase={resetAnimState}
+        interludeStage={resetInterludeStage}
         snapshot={resetBurnSnapshot}
         burnSeed={resetBurnSeed}
         isDarkTheme={isDarkMode}
         backdropColor={BOOK_THEME_MAP[activeThemeId].bg}
         cycleNumber={cycleNumber}
+        endingCycleStartedAt={endingCycleStartedAt}
+        nextCycleStartedAt={nextCycleStartedAt}
         reducedMotion={reducedMotion}
         updateStatusText={resetUpdateText}
         onBurnComplete={handleResetBurnFinished}

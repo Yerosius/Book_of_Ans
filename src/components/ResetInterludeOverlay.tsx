@@ -1,17 +1,25 @@
 import { useEffect, useState } from 'react';
 import type { CapturedPageSnapshot } from '../utils/capturePageCanvas';
+import {
+  formatDateByCalendar,
+  formatUppercaseGregorianDateTime,
+} from '../utils/oracle';
 import { formatCycleLabel } from '../utils/storageReset';
 import { BurningPageOverlay } from './BurningPageOverlay';
 
 export type ResetSequencePhase = 'idle' | 'burning' | 'interlude' | 'rebirth';
+export type ResetInterludeStage = 'ending' | 'starting';
 
 interface ResetInterludeOverlayProps {
   phase: ResetSequencePhase;
+  interludeStage: ResetInterludeStage;
   snapshot: CapturedPageSnapshot | null;
   burnSeed: number;
   isDarkTheme: boolean;
   backdropColor: string;
   cycleNumber: number;
+  endingCycleStartedAt: number;
+  nextCycleStartedAt: number;
   reducedMotion: boolean;
   updateStatusText: string | null;
   onBurnComplete: () => void;
@@ -20,21 +28,27 @@ interface ResetInterludeOverlayProps {
 /**
  * Full-viewport ritual overlay for factory reset:
  * 1. GPU WebGL burn sweeps across the entire screen (desk + book) into a hushed theme backdrop.
- * 2. Calm interlude displays "本回终" and "X周目" while storage clears and app version updates.
+ * 2. Sequential interlude shows "本回终" (with ending cycle start time), fades cleanly,
+ *    then shows "X周目" (with the current start time) while storage clears and app updates.
  * 3. Fades away seamlessly as the brand-new 《答案之書》 rises back onto the desk.
  */
 export function ResetInterludeOverlay({
   phase,
+  interludeStage,
   snapshot,
   burnSeed,
   isDarkTheme,
   backdropColor,
   cycleNumber,
+  endingCycleStartedAt,
+  nextCycleStartedAt,
   reducedMotion,
   updateStatusText,
   onBurnComplete,
 }: ResetInterludeOverlayProps) {
   const [fadingOut, setFadingOut] = useState(false);
+  const [displayedStage, setDisplayedStage] = useState<ResetInterludeStage>('ending');
+  const [stageExiting, setStageExiting] = useState(false);
 
   useEffect(() => {
     if (phase === 'rebirth') {
@@ -43,6 +57,29 @@ export function ResetInterludeOverlay({
       setFadingOut(false);
     }
   }, [phase]);
+
+  useEffect(() => {
+    if (phase === 'idle' || phase === 'burning') {
+      setDisplayedStage('ending');
+      setStageExiting(false);
+      return;
+    }
+    if (interludeStage === displayedStage) {
+      setStageExiting(false);
+      return;
+    }
+    if (reducedMotion) {
+      setDisplayedStage(interludeStage);
+      setStageExiting(false);
+      return;
+    }
+    setStageExiting(true);
+    const timer = window.setTimeout(() => {
+      setDisplayedStage(interludeStage);
+      setStageExiting(false);
+    }, 420);
+    return () => window.clearTimeout(timer);
+  }, [displayedStage, interludeStage, phase, reducedMotion]);
 
   if (phase === 'idle') return null;
 
@@ -53,10 +90,19 @@ export function ResetInterludeOverlay({
     ? 'linear-gradient(to right, transparent, rgba(141, 104, 51, 0.55), transparent)'
     : 'linear-gradient(to right, transparent, rgba(215, 185, 130, 0.55), transparent)';
 
+  const isEndingStage = displayedStage === 'ending';
+  const stageTimestamp = isEndingStage ? endingCycleStartedAt : nextCycleStartedAt;
+  const stageTitle = isEndingStage ? '本回终' : formatCycleLabel(cycleNumber);
+  const stageSubtitle = isEndingStage
+    ? `始于 ${formatDateByCalendar(stageTimestamp, 'ganzhi')}`
+    : formatDateByCalendar(stageTimestamp, 'ganzhi');
+  const stageTooltip = formatUppercaseGregorianDateTime(stageTimestamp);
+
   return (
     <div
       data-testid="reset-interlude-overlay"
       data-reset-phase={phase}
+      data-interlude-stage={displayedStage}
       aria-live="polite"
       style={{ backgroundColor: backdropColor }}
       className={`fixed inset-0 z-[90] flex items-center justify-center transition-opacity duration-900 ease-out ${
@@ -89,9 +135,14 @@ export function ResetInterludeOverlay({
         />
       ) : null}
 
-      {/* Calm interlude message: 本回终 / X周目 */}
+      {/* Sequential calm interlude: first 本回终 (+ start time), then X周目 (+ current time) */}
       {phase === 'interlude' || phase === 'rebirth' ? (
-        <div className="relative z-10 flex flex-col items-center px-6 text-center">
+        <div
+          key={displayedStage}
+          className={`relative z-10 flex flex-col items-center px-6 text-center ${
+            stageExiting ? 'interlude-stage-exit' : ''
+          }`}
+        >
           <div
             aria-hidden="true"
             style={{ background: ruleGradient }}
@@ -99,22 +150,23 @@ export function ResetInterludeOverlay({
           />
           <p
             style={{ color: textPrimary }}
-            className="interlude-title-enter font-oracle text-[clamp(1.9rem,4.5vw,2.75rem)] font-semibold tracking-[0.32em] pl-[0.32em]"
+            className="interlude-title-enter font-oracle pl-[0.32em] text-[clamp(1.9rem,4.5vw,2.75rem)] font-semibold tracking-[0.32em]"
           >
-            本回终
+            {stageTitle}
           </p>
           <p
+            data-tooltip={stageTooltip}
             style={{ color: textMuted }}
-            className="interlude-sub-enter font-oracle mt-3.5 text-sm tracking-[0.26em] pl-[0.26em] sm:text-base"
+            className="interlude-sub-enter font-oracle mt-3.5 cursor-default pl-[0.18em] text-xs tracking-[0.18em] sm:text-sm"
           >
-            {formatCycleLabel(cycleNumber)}
+            {stageSubtitle}
           </p>
           <div
             aria-hidden="true"
             style={{ background: ruleGradient }}
             className="mt-6 h-px w-20"
           />
-          {updateStatusText ? (
+          {!isEndingStage && updateStatusText ? (
             <p
               style={{ color: textMuted }}
               className="mt-5 text-[11px] tracking-[0.14em] opacity-80"

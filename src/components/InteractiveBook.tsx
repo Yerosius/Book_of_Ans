@@ -612,16 +612,41 @@ export function InteractiveBook({
   const prevPhaseRef = useRef<BookPhase>(phase);
   const prevRecordIdRef = useRef<string | undefined>(currentRecord?.id);
 
-  // Collect the whole book (spread + right-edge tabs + portrait dock) as burn targets
+  // Collect the whole book in exact z-order:
+  // 1. Each individual right-edge bookmark tab (z-8) so rounded-r-xl corners are never clipped by <nav>
+  // 2. Outer left/right rounded leather boards (z-10) covering the tucked left 20px of each tab
+  // 3. Inner rounded cotton spread (z-20)
+  // 4. Portrait bottom dock & mobile silk tabs if visible
   const collectBurnTargets = (): CaptureTarget[] | null => {
     const stageEl = bookStageRef.current;
+    const assemblyEl = bookAssemblyRef.current;
     const spreadEl = spreadInsetRef.current;
-    if (!stageEl || !spreadEl) return null;
-    const targets: CaptureTarget[] = [{ element: spreadEl, paper: 'spread' }];
-    const tabsEl = bookAssemblyRef.current?.querySelector<HTMLElement>('.book-tabs-nav');
-    if (tabsEl) targets.push({ element: tabsEl });
+    if (!stageEl || !assemblyEl || !spreadEl) return null;
+
+    const targets: CaptureTarget[] = [];
+
+    assemblyEl.querySelectorAll<HTMLElement>('.book-tabs-nav .ribbon-tab').forEach((tabEl) => {
+      targets.push({ element: tabEl });
+    });
+
+    const leftBoardEl = assemblyEl.querySelector<HTMLElement>('.book-board-left-pad');
+    if (leftBoardEl) {
+      targets.push({ element: leftBoardEl, surfaceOnly: true });
+    }
+    const rightBoardEl = assemblyEl.querySelector<HTMLElement>('.book-board-right-pad');
+    if (rightBoardEl) {
+      targets.push({ element: rightBoardEl, surfaceOnly: true });
+    }
+
+    targets.push({ element: spreadEl, paper: 'spread' });
+
     const dockEl = stageEl.querySelector<HTMLElement>('[data-testid="portrait-camera-dock"]');
     if (dockEl) targets.push({ element: dockEl });
+
+    stageEl.querySelectorAll<HTMLElement>('.ribbon-tab-mobile-themed').forEach((tabEl) => {
+      targets.push({ element: tabEl });
+    });
+
     return targets;
   };
 
@@ -654,7 +679,10 @@ export function InteractiveBook({
 
   // Warm the snapshot while the 5s reset countdown is open so confirming never hitches
   useEffect(() => {
-    if (!resetDialogOpen || resetAnimState !== 'idle' || reducedMotion) return;
+    if (!resetDialogOpen || resetAnimState !== 'idle' || reducedMotion) {
+      burnCaptureCacheRef.current = null;
+      return;
+    }
     let cancelled = false;
     let idleId: number | null = null;
     const run = () => {

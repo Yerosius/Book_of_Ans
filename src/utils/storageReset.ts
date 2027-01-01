@@ -169,6 +169,7 @@ export async function clearAllSiteLocalData(): Promise<void> {
 }
 
 export const CYCLE_COUNT_STORAGE_KEY = 'book_of_answers_cycle_v1';
+export const CYCLE_START_STORAGE_KEY = 'book_of_answers_cycle_started_at_v1';
 
 type CycleStorage = Pick<Storage, 'getItem' | 'setItem'>;
 
@@ -196,6 +197,36 @@ export function saveCycleCount(
   const safe = Number.isFinite(cycle) && cycle >= 1 ? Math.floor(cycle) : 1;
   try {
     target.setItem(CYCLE_COUNT_STORAGE_KEY, String(safe));
+  } catch {
+    // Ignore restricted storage environments
+  }
+}
+
+export function loadCycleStartedAt(storage?: CycleStorage | null): number | null {
+  const target =
+    storage ?? (typeof window !== 'undefined' ? window.localStorage : null);
+  if (!target) return null;
+  try {
+    const raw = target.getItem(CYCLE_START_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = Number.parseInt(raw, 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCycleStartedAt(
+  timestamp: number,
+  storage?: CycleStorage | null,
+): void {
+  const target =
+    storage ?? (typeof window !== 'undefined' ? window.localStorage : null);
+  if (!target) return;
+  const safe =
+    Number.isFinite(timestamp) && timestamp > 0 ? Math.floor(timestamp) : Date.now();
+  try {
+    target.setItem(CYCLE_START_STORAGE_KEY, String(safe));
   } catch {
     // Ignore restricted storage environments
   }

@@ -5,7 +5,9 @@ import {
   clearSiteOfflineCaches,
   formatCycleLabel,
   loadCycleCount,
+  loadCycleStartedAt,
   saveCycleCount,
+  saveCycleStartedAt,
 } from './storageReset';
 
 function withMockBrowserGlobals(
@@ -160,4 +162,9 @@ test('cycle count load/save and formatCycleLabel handle playthrough labels', () 
   assert.equal(formatCycleLabel(12), '十二周目');
   assert.equal(formatCycleLabel(23), '二十三周目');
   assert.equal(formatCycleLabel(105), '第 105 周目');
+
+  assert.equal(loadCycleStartedAt(storage), null);
+  const ts = 1767225600000;
+  saveCycleStartedAt(ts, storage);
+  assert.equal(loadCycleStartedAt(storage), ts);
 });
