@@ -24,6 +24,8 @@ interface BurningPageOverlayProps {
   durationMs?: number;
   /** Optional stagger delay before corner ignition starts */
   delayMs?: number;
+  /** Leave opaque charred ash behind consumed pixels so no live DOM can ever bleed through */
+  opaqueCharredBackdrop?: boolean;
   /** Fired once flames, smoke, and embers have completely dissipated */
   onComplete: () => void;
 }
@@ -111,6 +113,7 @@ export function BurningPageOverlay({
   originY = 0.96,
   durationMs = 2150,
   delayMs = 0,
+  opaqueCharredBackdrop = false,
   onComplete,
 }: BurningPageOverlayProps) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -148,6 +151,23 @@ export function BurningPageOverlay({
     const outBytes = outImage.data;
     const isDark = snapshot.isDark;
     const total = simW * simH;
+
+    // For whole-book destruction, consumed pixels become opaque charcoal ash instead of
+    // alpha holes. Even if the underlying DOM ever failed to hide, no original page can
+    // show through the fire.
+    const charBytes = opaqueCharredBackdrop ? new Uint8ClampedArray(total * 4) : null;
+    if (charBytes) {
+      for (let i = 0; i < total; i += 1) {
+        const p4 = i << 2;
+        if (srcBytes[p4 + 3] === 0) continue;
+        const grain = (Math.imul(i ^ (i >>> 5), 2246822519) >>> 28) & 7;
+        const ash = 22 + grain;
+        charBytes[p4] = ash + 6;
+        charBytes[p4 + 1] = ash + 3;
+        charBytes[p4 + 2] = ash + 9;
+        charBytes[p4 + 3] = 255;
+      }
+    }
 
     // Immediately show the untouched snapshot while the burn field builds over a few frames
     pCtx.drawImage(snapshot.canvas, 0, 0);
@@ -292,9 +312,20 @@ export function BurningPageOverlay({
             : 1;
 
       // ─── 1. REAL PER-PIXEL THERMAL COMBUSTION & CARBONIZATION ───
+      if (charBytes) {
+        // Let the charred husk crumble away during the final ember phase instead of
+        // lingering as a solid dark rectangle after the flames pass.
+        paperCanvas.style.opacity = String(Math.max(0, 1 - Math.max(0, normT - 0.72) / 0.28));
+      }
+
       if (normT >= 1) {
         if (!paperCleared) {
-          pCtx.clearRect(0, 0, simW, simH);
+          if (charBytes) {
+            outBytes.set(charBytes);
+            pCtx.putImageData(outImage, 0, 0);
+          } else {
+            pCtx.clearRect(0, 0, simW, simH);
+          }
           paperCleared = true;
         }
       } else if (burnTime && jitter && fiberNoise && fuelNoise && rowMinBT && rowMaxBT && rowMinJit && rowMaxJit) {
@@ -320,7 +351,11 @@ export function BurningPageOverlay({
             continue;
           }
           if (frontT - maxBTArr[y] + minJitArr[y] > 0.095) {
-            outBytes.fill(0, rowStart << 2, rowEnd << 2);
+            if (charBytes) {
+              outBytes.set(charBytes.subarray(rowStart << 2, rowEnd << 2), rowStart << 2);
+            } else {
+              outBytes.fill(0, rowStart << 2, rowEnd << 2);
+            }
             continue;
           }
 
@@ -344,9 +379,16 @@ export function BurningPageOverlay({
               continue;
             }
 
-            // Far behind combustion: completely consumed, show live page underneath
+            // Far behind combustion: completely consumed, reveal charred ash (or live next page)
             if (d > 0.095) {
-              outBytes[p4 + 3] = 0;
+              if (charBytes) {
+                outBytes[p4] = charBytes[p4];
+                outBytes[p4 + 1] = charBytes[p4 + 1];
+                outBytes[p4 + 2] = charBytes[p4 + 2];
+                outBytes[p4 + 3] = 255;
+              } else {
+                outBytes[p4 + 3] = 0;
+              }
               continue;
             }
 
