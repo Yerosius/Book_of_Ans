@@ -94,12 +94,13 @@ export function ResetInterludeOverlay({
     : 'linear-gradient(to right, transparent, rgba(215, 185, 130, 0.55), transparent)';
 
   const isEndingStage = displayedStage === 'ending';
-  const stageTimestamp = isEndingStage ? endingCycleStartedAt : nextCycleStartedAt;
   const stageTitle = isEndingStage ? '本回终' : formatCycleLabel(cycleNumber);
   const stageSubtitle = isEndingStage
-    ? `始于 ${formatDateByCalendar(stageTimestamp, calendarFormat)}`
-    : formatDateByCalendar(stageTimestamp, calendarFormat);
-  const stageTooltip = formatDateTooltipByCalendar(stageTimestamp, calendarFormat);
+    ? `${formatDateByCalendar(endingCycleStartedAt, calendarFormat)} — ${formatDateByCalendar(nextCycleStartedAt, calendarFormat)}`
+    : formatDateByCalendar(nextCycleStartedAt, calendarFormat);
+  const stageTooltip = isEndingStage
+    ? `${formatDateTooltipByCalendar(endingCycleStartedAt, calendarFormat)} — ${formatDateTooltipByCalendar(nextCycleStartedAt, calendarFormat)}`
+    : formatDateTooltipByCalendar(nextCycleStartedAt, calendarFormat);
 
   return (
     <div
@@ -160,7 +161,7 @@ export function ResetInterludeOverlay({
           <p
             data-tooltip={stageTooltip}
             style={{ color: textMuted }}
-            className="interlude-sub-enter font-oracle mt-3.5 cursor-default pl-[0.18em] text-xs tracking-[0.18em] sm:text-sm"
+            className="interlude-sub-enter font-oracle mt-3.5 max-w-2xl cursor-default text-balance pl-[0.14em] text-xs leading-relaxed tracking-[0.14em] sm:text-sm"
           >
             {stageSubtitle}
           </p>

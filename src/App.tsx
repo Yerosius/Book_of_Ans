@@ -1466,7 +1466,7 @@ export default function App() {
     if (typeof window === 'undefined') return null;
     const vw = Math.max(1, window.innerWidth);
     const vh = Math.max(1, window.innerHeight);
-    const maxW = 900;
+    const maxW = 760;
     const scale = Math.min(1, maxW / vw);
     const cw = Math.max(1, Math.round(vw * scale));
     const ch = Math.max(1, Math.round(vh * scale));
@@ -1561,6 +1561,8 @@ export default function App() {
       return;
     }
 
+    // Paint the burn overlay immediately on the next frame with zero pre-clearing
+    // (storage wipe & update check happen strictly during the 本回终 → X周目 interlude)
     const snapshot = buildFullViewportBurnSnapshot();
     setResetBurnSeed(Math.random() * 1000 + (Date.now() % 97));
     setResetBurnSnapshot(snapshot);
@@ -1641,10 +1643,23 @@ export default function App() {
     }
 
     const finalize = async () => {
-      const [, updateCheck] = await Promise.all([
-        clearAllSiteLocalData(),
-        checkForAppUpdate({ local: localVersion, timeoutMs: 2200 }),
-      ]);
+      // Show a calm hint only if clearing/checking runs past the normal X周目 dwell time
+      const slowClearTimer = window.setTimeout(() => {
+        if (!cancelled) {
+          setResetUpdateText('正在清点并开启新卷…');
+        }
+      }, totalInterludeMs + 350);
+
+      let updateCheck: Awaited<ReturnType<typeof checkForAppUpdate>>;
+      try {
+        const [, checkRes] = await Promise.all([
+          clearAllSiteLocalData(),
+          checkForAppUpdate({ local: localVersion, timeoutMs: 2200 }),
+        ]);
+        updateCheck = checkRes;
+      } finally {
+        window.clearTimeout(slowClearTimer);
+      }
 
       // Preserve the incremented cycle count, new cycle start time, and version info across reset
       saveCycleCount(targetCycle);
@@ -1655,6 +1670,7 @@ export default function App() {
         updateCheck.checkedAt,
       );
       if (cancelled) return;
+      setResetUpdateText(null);
 
       if (updateCheck.status === 'update-available' && updateCheck.remote) {
         setResetUpdateText(`正在更新至 v${updateCheck.remote.version}…`);

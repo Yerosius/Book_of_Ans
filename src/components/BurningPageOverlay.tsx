@@ -548,14 +548,6 @@ export function BurningPageOverlay({
     const isDark = snapshot.isDark;
     const total = simW * simH;
 
-    // Grab immutable RGBA bytes once to construct the silhouette mask
-    const srcCtx = snapshot.canvas.getContext('2d');
-    if (!srcCtx) {
-      onCompleteRef.current();
-      return;
-    }
-    const srcBytes = srcCtx.getImageData(0, 0, simW, simH).data;
-
     // Try full-DPR WebGL fragment shader first (silky 60fps+, razor sharp edges)
     let cssW = Math.max(1, root.clientWidth);
     let cssH = Math.max(1, root.clientHeight);
@@ -622,9 +614,43 @@ export function BurningPageOverlay({
       resizeObserver.observe(root);
     }
 
+    // For WebGL, sample the burn-time field at a compact resolution (≤240px wide/tall)
+    // and rely on GPU bilinear filtering + UV-space fBM shader noise for crisp edges.
+    // This eliminates multi-second startup stalls on full-viewport snapshots.
+    const MAX_GL_FIELD_DIM = 240;
+    const useCompactField = Boolean(glState) && Math.max(simW, simH) > MAX_GL_FIELD_DIM;
+    const fieldScale = useCompactField ? MAX_GL_FIELD_DIM / Math.max(simW, simH) : 1;
+    const fieldW = useCompactField ? Math.max(48, Math.round(simW * fieldScale)) : simW;
+    const fieldH = useCompactField ? Math.max(48, Math.round(simH * fieldScale)) : simH;
+    const fieldTotal = fieldW * fieldH;
+
+    let fieldSrcBytes: Uint8ClampedArray;
+    let fallbackSrcBytes: Uint8ClampedArray | null = null;
+    if (useCompactField) {
+      const miniCanvas = document.createElement('canvas');
+      miniCanvas.width = fieldW;
+      miniCanvas.height = fieldH;
+      const miniCtx = miniCanvas.getContext('2d');
+      if (!miniCtx) {
+        onCompleteRef.current();
+        return;
+      }
+      miniCtx.drawImage(snapshot.canvas, 0, 0, fieldW, fieldH);
+      fieldSrcBytes = miniCtx.getImageData(0, 0, fieldW, fieldH).data;
+    } else {
+      const srcCtx = snapshot.canvas.getContext('2d');
+      if (!srcCtx) {
+        onCompleteRef.current();
+        return;
+      }
+      fieldSrcBytes = srcCtx.getImageData(0, 0, simW, simH).data;
+      fallbackSrcBytes = fieldSrcBytes;
+    }
+    const srcBytes = fallbackSrcBytes ?? fieldSrcBytes;
+
     const rng = mulberry32(Math.floor(Math.abs(seed) * 16381) + 7);
-    const solidMask = buildSolidSilhouetteMask(srcBytes, 12);
-    const fieldBuilder = createPaperBurnFieldBuilder(simW, simH, seed, originX, originY, solidMask);
+    const solidMask = buildSolidSilhouetteMask(fieldSrcBytes, 12);
+    const fieldBuilder = createPaperBurnFieldBuilder(fieldW, fieldH, seed, originX, originY, solidMask);
 
     // Pre-rendered soft sprites: zero per-frame gradient allocations
     const smokeSprites = buildSmokeSprites(isDark);
@@ -658,11 +684,11 @@ export function BurningPageOverlay({
       const gxArr = ready.gradX;
       const gyArr = ready.gradY;
 
-      // Upload burnTime/fuel/fiber once to GPU texture
+      // Upload compact burnTime/fuel/fiber once to GPU texture (bilinearly upsampled in shader)
       if (glState) {
         const gl = glState.gl;
-        const fieldBytes = new Uint8Array(total * 4);
-        for (let i = 0; i < total; i += 1) {
+        const fieldBytes = new Uint8Array(fieldTotal * 4);
+        for (let i = 0; i < fieldTotal; i += 1) {
           const p4 = i << 2;
           fieldBytes[p4] = Math.min(255, Math.max(0, Math.round(btArr[i] * 255)));
           fieldBytes[p4 + 1] = Math.min(255, Math.max(0, Math.round(fuelArr[i] * 255)));
@@ -681,8 +707,8 @@ export function BurningPageOverlay({
             gl.TEXTURE_2D,
             0,
             gl.RGBA,
-            simW,
-            simH,
+            fieldW,
+            fieldH,
             0,
             gl.RGBA,
             gl.UNSIGNED_BYTE,
@@ -701,19 +727,19 @@ export function BurningPageOverlay({
       }
 
       // Build sparse O(1)-queryable anchor buckets for flames, smoke & embers
-      const stride = Math.max(4, Math.round(Math.sqrt(total / 2600)));
-      for (let y = 0; y < simH; y += stride) {
-        const ny = (y + 0.5) / simH;
-        const rowOff = y * simW;
-        for (let x = 0; x < simW; x += stride) {
+      const stride = Math.max(2, Math.round(Math.sqrt(fieldTotal / 2200)));
+      for (let y = 0; y < fieldH; y += stride) {
+        const ny = (y + 0.5) / fieldH;
+        const rowOff = y * fieldW;
+        for (let x = 0; x < fieldW; x += stride) {
           const i = rowOff + x;
-          if (srcBytes[(i << 2) + 3] < 128) continue;
+          if (fieldSrcBytes[(i << 2) + 3] < 128) continue;
           const bt = btArr[i];
           const jit = (fiberArr[i] - 0.5) * 0.032 + (fuelArr[i] - 0.5) * 0.044;
           const eff = Math.min(0.9999, Math.max(0, bt - jit));
           const bIdx = Math.min(FRONT_BUCKETS - 1, Math.max(0, Math.floor(eff * FRONT_BUCKETS)));
           buckets[bIdx].push({
-            nx: (x + 0.5) / simW,
+            nx: (x + 0.5) / fieldW,
             ny,
             bt,
             jit,
@@ -789,10 +815,12 @@ export function BurningPageOverlay({
     const tick = (now: number) => {
       if (finished) return;
 
-      // Time-slice initial burn field generation so opening frames never stutter
+      // Compact GL field computes in ~2-5ms; keep snapshot crisp on fxCanvas if a frame yields
       if (!fieldReady) {
-        const ready = fieldBuilder.step(6);
+        const ready = fieldBuilder.step(14);
         if (!ready) {
+          fCtx.clearRect(0, 0, cssW, cssH);
+          fCtx.drawImage(snapshot.canvas, 0, 0, cssW, cssH);
           rafId = window.requestAnimationFrame(tick);
           return;
         }

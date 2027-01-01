@@ -346,7 +346,8 @@ class IncrementalBurnFieldBuilder implements PaperBurnFieldBuilder {
   ) {
     this.intSeed = Math.floor(Math.abs(seed) * 9973) + 13;
     this.total = width * height;
-    this.stepSize = this.total > 40000 ? 2 : 1;
+    this.stepSize =
+      this.total <= 16000 ? 1 : Math.max(2, Math.ceil(Math.sqrt(this.total / 14000)));
     this.cw = Math.ceil(width / this.stepSize);
     this.ch = Math.ceil(height / this.stepSize);
     this.coarseTotal = this.cw * this.ch;
