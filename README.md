@@ -75,6 +75,7 @@
 - **倒计时预热快照**：打开清除数据倒计时弹窗时，利用空闲时间（`requestIdleCallback` / 120ms 延时）先把整书 + 书签 + 移动端切换栏合并快照到离屏 canvas；点击确认时直接复用缓存，避免 DOM→Canvas 抓取造成长任务。快照逐行断点估算 + 整段校验，不再逐字 `measureText`。
 - **烛光大气层节流**：`CandleLighting` 降至 30fps（32ms 节流），书本开合/翻页/焚书/重生期间静默 650ms，投影直接内联 `transform/opacity` 而非 CSS 变量；光束与烛晕使用 2D `translate` 而非强制合成层的 `translate3d`。
 - **纯合成动画**：开合幕布、焚书隐去与重生入场只动画 `opacity` / `transform`，移除了高开销的 `clip-path`、`filter` 与 `drop-shadow` 关键帧。
+- **开书翻页专项（第二轮）**：Trace 定位到左半页在封面转过 50° 时才首次绘制（此前 `visibility: hidden` 不参与绘制），整页 display list 构建 + 光栅化恰好撞上封面旋转中段，这就是“翻到左半页跳帧”的根源。修复后左页与左侧书板从动画起点就以 0.004 近零透明度参与绘制（合上时书页亦常驻光栅化预热），50% 揭幕只剩纯合成的不透明度切换；桌面开合位移从 `left` 布局动画改为 `transform: translateX`（Layout 事件 51 → 28 次、Paint 281 → 224 次）；封面动画期间停用切换坞 `backdrop-filter: blur(12px)`，丝带书签关键帧不再逐帧重算 `drop-shadow`。沙箱无 GPU 的 SwiftShader 合成器每帧需多 blit 提前绘制的页纹理，帧间隔统计会略显保守；真机 GPU 合成下这笔代价趋近于零，主线程削减为纯收益。
 
 沙箱软件渲染基准（Chromium，`--disable-gpu`，无风扇环境存在抖动，取多轮结果）：
 
