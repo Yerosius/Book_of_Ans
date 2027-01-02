@@ -113,6 +113,25 @@ export function buildScriptPathname(
   return `${basePrefix}/${script}${normalizedRest}`;
 }
 
+/**
+ * Removes a leading `/zh-hans` or `/zh-hant` script segment from a pathname
+ * while preserving the app base path and any trailing route.
+ */
+export function stripScriptFromPathname(
+  pathname: string,
+  basePathname: string = getAppBasePathname(),
+): string {
+  const basePrefix = normalizeBasePrefix(basePathname);
+  const trimmed = pathname.trim() || '/';
+  const rel = stripBasePrefix(trimmed, basePrefix);
+  const withoutPrefix = rel.replace(/^\/(zh-hans|zh-hant)(?:\.html)?(?=\/|$)/i, '');
+  const cleanRest = withoutPrefix.replace(/\/+$/, '');
+  if (!cleanRest || cleanRest === '/' || cleanRest === '/index.html') {
+    return basePrefix || '/';
+  }
+  return `${basePrefix}${cleanRest.startsWith('/') ? cleanRest : `/${cleanRest}`}`;
+}
+
 export function resolveEffectiveScript(
   preference: ScriptPreference,
   systemLanguages?: readonly string[],

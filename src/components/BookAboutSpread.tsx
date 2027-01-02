@@ -427,7 +427,7 @@ export function BookAboutSpread({
                 则答复，每则均附英文原版（<em className="font-engraved-italic tracking-wide">The Book of Answers</em>）对应页原文；按主题重编陆卷，页码与原书对应；每次翻页皆为独立随机抽取，如实还原实体书翻阅之感。
               </p>
               <p>
-                在封面写下心中所问或直接点{isPortrait ? '下方' : '右侧'}书签「翻开」见答；内页亦可点「再问一题」合卷重问，或点「再翻一页」续占此问。
+                在封面写下心中所问或直接点{isPortrait ? '下方' : '右侧'}书签「翻开」见答；内页亦可点「再问壹题」合卷重问，或点「再翻壹页」续占此问。
               </p>
               <div className="space-y-1.5 border-t border-[#231d17]/10 pt-2 text-[11.5px] leading-[1.58] text-[#5c5043] dark:border-[#d7b982]/14 dark:text-[#98a2b4] [@media(max-height:540px)]:space-y-1 [@media(max-height:540px)]:pt-1.5 [@media(max-height:540px)]:text-[11px]">
                 <p>

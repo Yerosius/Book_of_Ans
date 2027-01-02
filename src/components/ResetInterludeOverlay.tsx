@@ -89,7 +89,11 @@ void main() {
  *   "本回终 + 起止时间" sheet, leaving crisp transparent void behind it to reveal X周目.
  */
 const FRAG_SRC = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
 precision mediump float;
+#endif
 varying vec2 vUv;
 
 uniform sampler2D uAshTex;
@@ -101,9 +105,10 @@ uniform float uSimmer;
 uniform vec2 uAspect;
 
 float hash21(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
+  p = mod(p, 289.0);
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
 }
 
 float vnoise(vec2 p) {
@@ -174,7 +179,8 @@ void main() {
   float flameWisp = fbm4(advUv * 1.35 + flameWarp * 1.15);
 
   // Arrival time bt across the screen: creeps inward from bottom & corners during sweep
-  float cornerLead = abs(vUv.x - 0.5) * 0.16;
+  float dx = vUv.x - 0.5;
+  float cornerLead = (dx * dx) * 0.18 + sin(vUv.x * 6.28318 + uSeed) * 0.015;
   float waveLead = (macro - 0.5) * 0.22 + (meso - 0.5) * 0.11 + (fine - 0.5) * 0.045;
   float bt = (1.0 - vUv.y) * 0.92 - cornerLead * 0.45 + 0.06 + waveLead;
 
@@ -592,7 +598,8 @@ export function ResetInterludeOverlay({
     let ashAccum = 0;
     let smokeAccum = 0;
     let simmerAlpha = phaseRef.current === 'interlude' ? 1 : 0;
-    let lastNow = performance.now();
+    const startNow = performance.now();
+    let lastNow = startNow;
     let rafId: number | null = null;
     let stopped = false;
 
@@ -600,7 +607,7 @@ export function ResetInterludeOverlay({
       if (stopped) return;
       const dt = Math.min(Math.max((now - lastNow) / 1000, 0.001), 0.05);
       lastNow = now;
-      const t = now * 0.001;
+      const t = Math.min(Math.max((now - startNow) * 0.001, 0), 10000);
 
       const targetSimmer = phaseRef.current === 'interlude' ? 1 : 0.25;
       simmerAlpha += (targetSimmer - simmerAlpha) * Math.min(1, dt * 4.2);
@@ -618,7 +625,7 @@ export function ResetInterludeOverlay({
         const minSide = Math.max(1, Math.min(w, h));
         gl.uniform1f(glState.uSweep, uSweepVal);
         gl.uniform1f(glState.uTime, t);
-        gl.uniform1f(glState.uSeed, (burnSeed % 97) + 3.1);
+        gl.uniform1f(glState.uSeed, (burnSeed % 31) + 1.7);
         gl.uniform1f(glState.uSimmer, simmerAlpha);
         gl.uniform2f(glState.uAspect, w / minSide, h / minSide);
         if (!isSweeping) {

@@ -133,6 +133,7 @@ import {
   isValidScriptPreference,
   resolveEffectiveScript,
   SCRIPT_PREF_STORAGE_KEY,
+  stripScriptFromPathname,
 } from './utils/i18n';
 import { classifyAppRoute, type RouteCheckResult } from './utils/routeMatch';
 
@@ -741,6 +742,22 @@ export default function App() {
 
   const handleChangeScriptPreference = useCallback(
     (pref: ScriptPreference) => {
+      if (pref === 'auto' && typeof window !== 'undefined') {
+        try {
+          if (window.history?.replaceState) {
+            const nextPath = stripScriptFromPathname(window.location.pathname);
+            if (nextPath !== window.location.pathname) {
+              window.history.replaceState(
+                window.history.state,
+                '',
+                `${nextPath}${window.location.search}${window.location.hash}`,
+              );
+            }
+          }
+        } catch {
+          // Ignore URL update errors
+        }
+      }
       setScriptPreference(pref);
       announce(
         pref === 'auto'
@@ -1718,7 +1735,10 @@ export default function App() {
     try {
       if (window.history?.replaceState) {
         const url = new URL(window.location.href);
-        if (url.searchParams.has('page') || url.searchParams.has('q')) {
+        const nextPath = stripScriptFromPathname(url.pathname);
+        const hasQuery = url.searchParams.has('page') || url.searchParams.has('q');
+        if (nextPath !== url.pathname || hasQuery) {
+          url.pathname = nextPath;
           url.searchParams.delete('page');
           url.searchParams.delete('q');
           window.history.replaceState(null, '', url.toString());

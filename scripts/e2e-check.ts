@@ -870,7 +870,7 @@ async function runPerfScenario(
       {
         name: 'flip-again',
         action: async () => {
-          await page.locator('button:visible', { hasText: '再翻一页' }).first().click();
+          await page.locator('button:visible', { hasText: '再翻壹页' }).first().click();
         },
         wait: 1300,
       },

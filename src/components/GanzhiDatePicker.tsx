@@ -155,7 +155,7 @@ export function GanzhiDatePicker({
   }, [ariaLabel, calendarFormat, parsed, value]);
 
   const partLabelClass =
-    'flex w-full cursor-pointer items-center justify-between gap-1.5 rounded-lg border border-[#231d17]/16 bg-[#fbf8f1] px-2 py-1 text-left text-[11px] text-[#231d17] transition-colors hover:border-[#8d6833]/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:border-[#d7b982]/22 dark:bg-[#10151f] dark:text-[#f2ede2] dark:hover:border-[#d7b982]/55 dark:focus-visible:ring-[#d7b982]';
+    'theme-picker-trigger flex w-full cursor-pointer items-center justify-between gap-1.5 rounded-lg border px-2 py-1 text-left text-[11px] transition-colors';
 
   const dropdownListClass =
     'paper-scroll archival-popover-surface absolute top-full right-0 left-0 z-50 mt-1 max-h-40 overflow-y-auto rounded-lg border p-1 shadow-lg';
@@ -177,10 +177,8 @@ export function GanzhiDatePicker({
               return next;
             });
           }}
-          className={`flex h-7 min-w-0 flex-1 cursor-pointer items-center justify-between gap-1 rounded-lg border px-2 text-[10.5px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982] ${
-            parsed
-              ? 'border-[#8d6833]/40 bg-[#fbf8f1] text-[#231d17] dark:border-[#d7b982]/36 dark:bg-[#10151f] dark:text-[#f2ede2]'
-              : 'border-[#231d17]/18 bg-[#fbf8f1] text-[#7c7060] dark:border-[#d7b982]/22 dark:bg-[#10151f] dark:text-[#98a2b4]'
+          className={`flex h-7 min-w-0 flex-1 cursor-pointer items-center justify-between gap-1 rounded-lg border px-2 text-[10.5px] transition-colors ${
+            parsed ? 'theme-picker-date-filled' : 'theme-picker-date-empty'
           }`}
         >
           <span className="inline-flex min-w-0 items-center gap-1 truncate">
@@ -202,7 +200,7 @@ export function GanzhiDatePicker({
               onChange('');
               setOpenPart(null);
             }}
-            className="inline-flex h-6 w-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-[#7c7060] transition-colors hover:bg-[#8d6833]/12 hover:text-[#231d17] dark:text-[#98a2b4] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2]"
+            className="theme-icon-btn inline-flex h-6 w-5 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors"
           >
             <X className="h-3 w-3" aria-hidden="true" />
           </button>
@@ -220,7 +218,7 @@ export function GanzhiDatePicker({
         >
           {/* Year custom dropdown */}
           <div className="relative">
-            <span className="mb-0.5 block text-[10px] tracking-widest text-[#7c7060] dark:text-[#98a2b4]">
+            <span className="theme-muted-text mb-0.5 block text-[10px] tracking-widest">
               年
             </span>
             <button
@@ -255,7 +253,7 @@ export function GanzhiDatePicker({
                       className={`w-full cursor-pointer rounded-md px-2 py-1 text-left text-[11px] transition-colors ${
                         selected
                           ? 'archival-chip-active font-medium'
-                          : 'text-[#3b2f23] hover:bg-[#8d6833]/10 dark:text-[#e6dcc8] dark:hover:bg-[#d7b982]/12'
+                          : 'theme-picker-option-idle'
                       }`}
                     >
                       {opt.label}
@@ -268,7 +266,7 @@ export function GanzhiDatePicker({
 
           {/* Month custom dropdown */}
           <div className="relative">
-            <span className="mb-0.5 block text-[10px] tracking-widest text-[#7c7060] dark:text-[#98a2b4]">
+            <span className="theme-muted-text mb-0.5 block text-[10px] tracking-widest">
               月
             </span>
             <button
@@ -303,7 +301,7 @@ export function GanzhiDatePicker({
                       className={`w-full cursor-pointer rounded-md px-2 py-1 text-left text-[11px] transition-colors ${
                         selected
                           ? 'archival-chip-active font-medium'
-                          : 'text-[#3b2f23] hover:bg-[#8d6833]/10 dark:text-[#e6dcc8] dark:hover:bg-[#d7b982]/12'
+                          : 'theme-picker-option-idle'
                       }`}
                     >
                       {opt.label}
@@ -316,7 +314,7 @@ export function GanzhiDatePicker({
 
           {/* Day custom dropdown */}
           <div className="relative">
-            <span className="mb-0.5 block text-[10px] tracking-widest text-[#7c7060] dark:text-[#98a2b4]">
+            <span className="theme-muted-text mb-0.5 block text-[10px] tracking-widest">
               日
             </span>
             <button
@@ -351,7 +349,7 @@ export function GanzhiDatePicker({
                       className={`w-full cursor-pointer rounded-md px-2 py-1 text-left text-[11px] transition-colors ${
                         selected
                           ? 'archival-chip-active font-medium'
-                          : 'text-[#3b2f23] hover:bg-[#8d6833]/10 dark:text-[#e6dcc8] dark:hover:bg-[#d7b982]/12'
+                          : 'theme-picker-option-idle'
                       }`}
                     >
                       {opt.label}
@@ -362,7 +360,7 @@ export function GanzhiDatePicker({
             ) : null}
           </div>
 
-          <div className="flex items-center justify-between gap-2 border-t border-[#231d17]/10 pt-2 dark:border-[#d7b982]/14">
+          <div className="theme-divider-t flex items-center justify-between gap-2 border-t pt-2">
             <button
               type="button"
               onMouseDown={(e) => e.preventDefault()}
@@ -370,7 +368,7 @@ export function GanzhiDatePicker({
                 commitDate(today.year, today.month, today.day);
                 setOpenPart(null);
               }}
-              className="cursor-pointer rounded-md px-2 py-0.5 text-[10.5px] text-[#785624] transition-colors hover:bg-[#8d6833]/12 dark:text-[#d7b982] dark:hover:bg-[#d7b982]/14"
+              className="theme-accent-btn cursor-pointer rounded-md px-2 py-0.5 text-[10.5px] transition-colors"
             >
               今日
             </button>

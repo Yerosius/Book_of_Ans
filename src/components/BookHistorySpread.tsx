@@ -1758,7 +1758,7 @@ export function BookHistorySpread({
       >
         <div
           ref={searchWrapRef}
-          className="book-bar-top relative z-30 flex shrink-0 items-center justify-between gap-2 border-b border-[#231d17]/10 text-xs text-[#5c5043] dark:border-[#d7b982]/14 dark:text-[#98a2b4]"
+          className="book-bar-top theme-divider-b theme-muted-text relative z-30 flex shrink-0 items-center justify-between gap-2 border-b text-xs"
         >
           {showSearchInput ? (
             /* Active search occupies the entire left-page top bar with inline removable status/date tags */
@@ -1772,17 +1772,17 @@ export function BookHistorySpread({
                   setSearchHistoryOpen(true);
                   searchInputRef.current?.focus();
                 }}
-                className="flex min-h-8 w-full min-w-0 cursor-text items-center gap-1 rounded-full border border-[#8d6833]/35 bg-[#fbf8f1] py-0.5 pr-1 pl-2.5 text-xs text-[#231d17] transition-colors focus-within:border-[#735222] focus-within:ring-2 focus-within:ring-[#735222]/30 dark:border-[#d7b982]/32 dark:bg-[#10151f] dark:text-[#f2ede2] dark:focus-within:border-[#d7b982] dark:focus-within:ring-[#d7b982]/25 [@media(max-height:540px)]:min-h-7"
+                className="theme-input-shell flex min-h-8 w-full min-w-0 cursor-text items-center gap-1 rounded-full border py-0.5 pr-1 pl-2.5 text-xs transition-colors focus-within:ring-2 [@media(max-height:540px)]:min-h-7"
               >
                 <Search
-                  className="h-3.5 w-3.5 shrink-0 text-[#807363] dark:text-[#7e889b]"
+                  className="theme-input-icon h-3.5 w-3.5 shrink-0"
                   aria-hidden="true"
                 />
                 <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                   {viewPrefs.favorite !== 'any' ? (
                     <span
                       data-testid="history-search-tag-favorite"
-                      className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-[#9d3a36]/32 bg-[#9d3a36]/10 py-px pr-0.5 pl-1.5 text-[10.5px] leading-tight text-[#7c2926] dark:border-[#d2655d]/38 dark:bg-[#d2655d]/16 dark:text-[#f5b4ac]"
+                      className="theme-tag-fav inline-flex shrink-0 items-center gap-0.5 rounded-full border py-px pr-0.5 pl-1.5 text-[10.5px] leading-tight"
                     >
                       <Bookmark className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
                       <span>{viewPrefs.favorite === 'only' ? '书签' : '未加书签'}</span>
@@ -1795,7 +1795,7 @@ export function BookHistorySpread({
                           exitMultiSelect();
                           setViewPrefs((prev) => ({ ...prev, favorite: 'any' }));
                         }}
-                        className="inline-flex h-3.5 w-3.5 cursor-pointer items-center justify-center rounded-full hover:bg-[#9d3a36]/18 dark:hover:bg-[#d2655d]/24"
+                        className="theme-tag-fav-x inline-flex h-3.5 w-3.5 cursor-pointer items-center justify-center rounded-full"
                       >
                         <X className="h-2.5 w-2.5" aria-hidden="true" />
                       </button>
@@ -1804,7 +1804,7 @@ export function BookHistorySpread({
                   {viewPrefs.resolved !== 'any' ? (
                     <span
                       data-testid="history-search-tag-resolved"
-                      className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-[#3d7a4c]/34 bg-[#3d7a4c]/11 py-px pr-0.5 pl-1.5 text-[10.5px] leading-tight text-[#255731] dark:border-[#78be8a]/38 dark:bg-[#78be8a]/16 dark:text-[#9de0ad]"
+                      className="theme-tag-res inline-flex shrink-0 items-center gap-0.5 rounded-full border py-px pr-0.5 pl-1.5 text-[10.5px] leading-tight"
                     >
                       <Check className="h-2.5 w-2.5 shrink-0 stroke-[2.5]" aria-hidden="true" />
                       <span>{viewPrefs.resolved === 'only' ? '已解决' : '未解决'}</span>
@@ -1817,7 +1817,7 @@ export function BookHistorySpread({
                           exitMultiSelect();
                           setViewPrefs((prev) => ({ ...prev, resolved: 'any' }));
                         }}
-                        className="inline-flex h-3.5 w-3.5 cursor-pointer items-center justify-center rounded-full hover:bg-[#3d7a4c]/18 dark:hover:bg-[#78be8a]/24"
+                        className="theme-tag-res-x inline-flex h-3.5 w-3.5 cursor-pointer items-center justify-center rounded-full"
                       >
                         <X className="h-2.5 w-2.5" aria-hidden="true" />
                       </button>
@@ -1826,7 +1826,7 @@ export function BookHistorySpread({
                   {hasDateFilter ? (
                     <span
                       data-testid="history-search-tag-date"
-                      className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-[#8d6833]/38 bg-[#c29b5f]/16 py-px pr-0.5 pl-1.5 text-[10.5px] leading-tight tabular-nums text-[#5f4318] dark:border-[#d7b982]/38 dark:bg-[#d7b982]/16 dark:text-[#f2e2c2]"
+                      className="theme-tag-date inline-flex shrink-0 items-center gap-0.5 rounded-full border py-px pr-0.5 pl-1.5 text-[10.5px] leading-tight tabular-nums"
                     >
                       <Calendar className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
                       <span>{dateRangeLabel}</span>
@@ -1839,7 +1839,7 @@ export function BookHistorySpread({
                           exitMultiSelect();
                           setDateRange(DEFAULT_HISTORY_DATE_RANGE);
                         }}
-                        className="inline-flex h-3.5 w-3.5 cursor-pointer items-center justify-center rounded-full hover:bg-[#8d6833]/18 dark:hover:bg-[#d7b982]/24"
+                        className="theme-tag-date-x inline-flex h-3.5 w-3.5 cursor-pointer items-center justify-center rounded-full"
                       >
                         <X className="h-2.5 w-2.5" aria-hidden="true" />
                       </button>
@@ -1889,7 +1889,7 @@ export function BookHistorySpread({
                           ? '搜答案 / 批注 / 意象…'
                           : '搜问题 / 答案 / 原文 / 批注…'
                     }
-                    className="h-6 min-w-[72px] flex-1 bg-transparent text-xs text-[#231d17] placeholder:text-[#7a6b59] focus:outline-none dark:text-[#f2ede2] dark:placeholder:text-[#8a95a8]"
+                    className="theme-input-field h-6 min-w-[72px] flex-1 bg-transparent text-xs focus:outline-none"
                   />
                 </div>
                 <button
@@ -1902,7 +1902,7 @@ export function BookHistorySpread({
                   }}
                   aria-label={query || activeFilterCount > 0 ? '清空并收起搜索' : '收起搜索'}
                   data-tooltip={query || activeFilterCount > 0 ? '清空并收起' : '收起搜索'}
-                  className="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#7a6d5d] transition-colors hover:bg-[#8d6833]/12 hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#735222] dark:text-[#8d98ac] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2] dark:focus-visible:ring-[#d7b982]"
+                  className="theme-icon-btn inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors"
                 >
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -1918,7 +1918,7 @@ export function BookHistorySpread({
                 >
                   {/* Status filters */}
                   <div>
-                    <p className="mb-1.5 text-[10px] tracking-widest text-[#7c7060] dark:text-[#98a2b4]">
+                    <p className="theme-muted-text mb-1.5 text-[10px] tracking-widest">
                       状态筛选
                     </p>
                     <div className="flex flex-wrap gap-1.5">
@@ -1967,7 +1967,7 @@ export function BookHistorySpread({
 
                   {/* Date range filter */}
                   <div>
-                    <p className="mb-1.5 text-[10px] tracking-widest text-[#7c7060] dark:text-[#98a2b4]">
+                    <p className="theme-muted-text mb-1.5 text-[10px] tracking-widest">
                       时间段
                     </p>
                     <div className="flex flex-wrap gap-1.5">
@@ -2002,7 +2002,7 @@ export function BookHistorySpread({
                         value={dateRange.preset === 'custom' ? dateRange.from ?? '' : ''}
                         onChange={(val) => updateCustomDateBound('from', val)}
                       />
-                      <span className="shrink-0 text-[#7c7060] dark:text-[#98a2b4]">至</span>
+                      <span className="theme-muted-text shrink-0">至</span>
                       <GanzhiDatePicker
                         testId="history-date-to"
                         ariaLabel="结束日期"
@@ -2017,9 +2017,9 @@ export function BookHistorySpread({
 
                   {/* Recent searches */}
                   {query.trim().length === 0 && searchHistory.length > 0 ? (
-                    <div className="border-t border-[#231d17]/10 pt-2 dark:border-[#d7b982]/14">
+                    <div className="theme-divider-t border-t pt-2">
                       <div className="mb-1 flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1 text-[10px] tracking-widest text-[#7c7060] dark:text-[#98a2b4]">
+                        <span className="theme-muted-text inline-flex items-center gap-1 text-[10px] tracking-widest">
                           <History className="h-3 w-3" aria-hidden="true" />
                           最近搜索
                         </span>
@@ -2028,7 +2028,7 @@ export function BookHistorySpread({
                           data-testid="history-search-recent-clear"
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={handleClearSearchHistory}
-                          className="cursor-pointer rounded-md px-1 py-0.5 text-[10px] text-[#785624] transition-colors hover:bg-[#8d6833]/12 dark:text-[#d7b982] dark:hover:bg-[#d7b982]/14"
+                          className="theme-accent-btn cursor-pointer rounded-md px-1 py-0.5 text-[10px] transition-colors"
                         >
                           清空
                         </button>
@@ -2042,14 +2042,14 @@ export function BookHistorySpread({
                                 ? `搜索于 ${formatDateByCalendar(entry.searchedAt, calendarFormat)}`
                                 : undefined
                             }
-                            className="inline-flex max-w-full items-center gap-0.5 rounded-full border border-[#8d6833]/24 bg-[#fbf7ee]/70 pr-0.5 dark:border-[#d7b982]/22 dark:bg-white/[0.05]"
+                            className="theme-recent-chip inline-flex max-w-full items-center gap-0.5 rounded-full border pr-0.5"
                           >
                             <button
                               type="button"
                               data-testid="history-search-recent-item"
                               onMouseDown={(e) => e.preventDefault()}
                               onClick={() => applySearchHistoryTerm(entry.term)}
-                              className="max-w-[140px] cursor-pointer truncate py-0.5 pl-2 text-[11px] text-[#4a4138] hover:text-[#231d17] dark:text-[#d6d0c4] dark:hover:text-[#f2ede2]"
+                              className="theme-recent-chip-text max-w-[140px] cursor-pointer truncate py-0.5 pl-2 text-[11px]"
                             >
                               {entry.term}
                             </button>
@@ -2059,7 +2059,7 @@ export function BookHistorySpread({
                               aria-label={`删除最近搜索 ${entry.term}`}
                               onMouseDown={(e) => e.preventDefault()}
                               onClick={() => handleRemoveSearchHistoryTerm(entry.term)}
-                              className="inline-flex h-4 w-4 cursor-pointer items-center justify-center rounded-full text-[#857463] transition-colors hover:bg-[#8d6833]/14 hover:text-[#231d17] dark:text-[#8d98ac] dark:hover:text-[#f2ede2]"
+                              className="theme-recent-chip-x inline-flex h-4 w-4 cursor-pointer items-center justify-center rounded-full transition-colors"
                             >
                               <X className="h-2.5 w-2.5" aria-hidden="true" />
                             </button>
@@ -2069,10 +2069,10 @@ export function BookHistorySpread({
                     </div>
                   ) : null}
 
-                  <div className="flex items-center justify-between gap-2 border-t border-[#231d17]/10 pt-1.5 dark:border-[#d7b982]/14">
+                  <div className="theme-divider-t flex items-center justify-between gap-2 border-t pt-1.5">
                     <span
                       data-testid="history-filter-result-count"
-                      className="tabular-nums text-[#5c5043] dark:text-[#98a2b4]"
+                      className="theme-muted-text tabular-nums"
                     >
                       筛出 {toChineseUppercaseNumber(visibleRecords.length)} 则
                     </span>
@@ -2085,7 +2085,7 @@ export function BookHistorySpread({
                         handleClearStatusFilters();
                         setQuery('');
                       }}
-                      className="cursor-pointer rounded-md px-1.5 py-0.5 text-[11px] font-medium text-[#785624] transition-colors hover:bg-[#8d6833]/12 disabled:cursor-not-allowed disabled:opacity-40 dark:text-[#d7b982] dark:hover:bg-[#d7b982]/14"
+                      className="theme-accent-btn cursor-pointer rounded-md px-1.5 py-0.5 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       重置筛选
                     </button>
@@ -2109,7 +2109,7 @@ export function BookHistorySpread({
                     }}
                     aria-label="返回记录列表"
                     data-tooltip="返回列表"
-                    className="-ml-1.5 inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#735222] transition-colors hover:bg-[#8d6833]/14 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#d7b982] dark:hover:bg-[#d7b982]/18"
+                    className="theme-accent-btn -ml-1.5 inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors"
                   >
                     <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                   </button>
@@ -2119,7 +2119,7 @@ export function BookHistorySpread({
                 </span>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
-                <span className="shrink-0 tabular-nums text-[#735222] dark:text-[#d7b982]">
+                <span className="theme-accent-text shrink-0 tabular-nums">
                   {headerStatsText}
                 </span>
                 {!isTimelineMode && !hasSecondaryTabs && records.length > 0 ? (
@@ -2137,10 +2137,10 @@ export function BookHistorySpread({
                       sortOrder === 'newest' ? '最新在前 · 点击切换最旧' : '最旧在前 · 点击切换最新'
                     }
                     onClick={toggleSortOrder}
-                    className={`inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:focus-visible:ring-[#d7b982] ${
+                    className={`inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 ${
                       sortOrder === 'oldest'
-                        ? 'bg-[#c29b5f]/22 text-[#6e4a18] dark:bg-[#d7b982]/22 dark:text-[#f2e2c2]'
-                        : 'text-[#6a5e50] hover:bg-[#8d6833]/10 hover:text-[#231d17] dark:text-[#a8b3c6] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2]'
+                        ? 'theme-icon-btn-active'
+                        : 'theme-icon-btn'
                     }`}
                   >
                     {sortOrder === 'newest' ? (
@@ -2164,7 +2164,7 @@ export function BookHistorySpread({
                     aria-label={isTimelineMode ? '搜索时间线' : '搜索记录'}
                     aria-expanded={false}
                     data-tooltip={isTimelineMode ? '搜索时间线' : '搜索与筛选'}
-                    className="relative inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#6a5e50] transition-colors hover:bg-[#8d6833]/10 hover:text-[#231d17] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] dark:text-[#a8b3c6] dark:hover:bg-[#d7b982]/14 dark:hover:text-[#f2ede2]"
+                    className="theme-icon-btn relative inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors"
                   >
                     <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   </button>

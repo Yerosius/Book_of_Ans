@@ -2007,6 +2007,57 @@ html[data-reduced-motion="reduce"] .resolved-accordion-panel {
   --chip-active-border: rgba(141, 104, 51, 0.48);
   --chip-active-ink: #533814;
   --chip-active-shadow: inset 0 1px 0 rgba(255, 252, 244, 0.65);
+
+  --dialog-backdrop: rgba(18, 14, 11, 0.65);
+  --dialog-bg: #f7f2e8;
+  --dialog-border: rgba(35, 29, 23, 0.16);
+  --dialog-ink: #231d17;
+  --dialog-ink-secondary: #3d342a;
+  --dialog-ink-muted: #6d6052;
+  --dialog-divider: rgba(35, 29, 23, 0.10);
+  --dialog-shadow: 0 24px 60px rgba(18, 12, 8, 0.28);
+  --dialog-accent: #8d6833;
+  --dialog-accent-bar: rgba(141, 104, 51, 0.75);
+  --dialog-track: rgba(35, 29, 23, 0.12);
+  --dialog-danger-ink: #8f2d25;
+  --dialog-danger-bg: #8f2d25;
+  --dialog-danger-bg-hover: #7d261f;
+  --dialog-danger-border: #7d261f;
+  --dialog-danger-shadow: inset 0 1px 0 rgba(255, 232, 218, 0.24), 0 1px 2px rgba(0, 0, 0, 0.2);
+  --dialog-danger-on: #fbf4ec;
+  --dialog-btn-border: rgba(35, 29, 23, 0.20);
+  --dialog-btn-border-hover: rgba(35, 29, 23, 0.36);
+  --dialog-btn-ink: #4c4237;
+  --dialog-btn-disabled-bg: rgba(35, 29, 23, 0.04);
+  --dialog-btn-disabled-border: rgba(35, 29, 23, 0.12);
+  --dialog-btn-disabled-ink: #847666;
+
+  --input-bg: #fbf8f1;
+  --input-border: rgba(141, 104, 51, 0.35);
+  --input-border-hover: rgba(141, 104, 51, 0.55);
+  --input-focus-border: #735222;
+  --input-focus-ring: rgba(115, 82, 34, 0.30);
+  --input-ink: #231d17;
+  --input-placeholder: #7a6b59;
+  --surface-hover: rgba(141, 104, 51, 0.12);
+  --accent-ink: #735222;
+  --accent-soft-bg: rgba(194, 155, 95, 0.22);
+  --accent-soft-ink: #6e4a18;
+  --tag-fav-bg: rgba(157, 58, 54, 0.10);
+  --tag-fav-border: rgba(157, 58, 54, 0.32);
+  --tag-fav-ink: #7c2926;
+  --tag-fav-hover: rgba(157, 58, 54, 0.18);
+  --tag-res-bg: rgba(61, 122, 76, 0.11);
+  --tag-res-border: rgba(61, 122, 76, 0.34);
+  --tag-res-ink: #255731;
+  --tag-res-hover: rgba(61, 122, 76, 0.18);
+  --tag-date-bg: rgba(194, 155, 95, 0.16);
+  --tag-date-border: rgba(141, 104, 51, 0.38);
+  --tag-date-ink: #5f4318;
+  --tag-date-hover: rgba(141, 104, 51, 0.18);
+  --recent-chip-bg: rgba(251, 247, 238, 0.70);
+  --recent-chip-border: rgba(141, 104, 51, 0.24);
+  --recent-chip-ink: #4a4138;
 }
 
 html[data-theme="celadon"] {
@@ -2044,6 +2095,57 @@ html[data-theme="celadon"] {
   --chip-active-border: rgba(84, 114, 97, 0.48);
   --chip-active-ink: #1e3328;
   --chip-active-shadow: inset 0 1px 0 rgba(250, 255, 252, 0.65);
+
+  --dialog-backdrop: rgba(14, 24, 19, 0.62);
+  --dialog-bg: #edf3ef;
+  --dialog-border: rgba(27, 41, 34, 0.16);
+  --dialog-ink: #1b2922;
+  --dialog-ink-secondary: #2e4338;
+  --dialog-ink-muted: #4c6356;
+  --dialog-divider: rgba(27, 41, 34, 0.12);
+  --dialog-shadow: 0 24px 60px rgba(10, 22, 16, 0.26);
+  --dialog-accent: #547261;
+  --dialog-accent-bar: rgba(84, 114, 97, 0.75);
+  --dialog-track: rgba(27, 41, 34, 0.12);
+  --dialog-danger-ink: #8e322a;
+  --dialog-danger-bg: #8e322a;
+  --dialog-danger-bg-hover: #782720;
+  --dialog-danger-border: #782720;
+  --dialog-danger-shadow: inset 0 1px 0 rgba(255, 232, 222, 0.24), 0 1px 2px rgba(0, 0, 0, 0.18);
+  --dialog-danger-on: #fbf5f1;
+  --dialog-btn-border: rgba(27, 41, 34, 0.22);
+  --dialog-btn-border-hover: rgba(27, 41, 34, 0.38);
+  --dialog-btn-ink: #2e4338;
+  --dialog-btn-disabled-bg: rgba(27, 41, 34, 0.05);
+  --dialog-btn-disabled-border: rgba(27, 41, 34, 0.12);
+  --dialog-btn-disabled-ink: #647b6e;
+
+  --input-bg: #f4f9f6;
+  --input-border: rgba(62, 92, 76, 0.34);
+  --input-border-hover: rgba(62, 92, 76, 0.56);
+  --input-focus-border: #3e5c4c;
+  --input-focus-ring: rgba(62, 92, 76, 0.26);
+  --input-ink: #1b2922;
+  --input-placeholder: #5a7365;
+  --surface-hover: rgba(62, 92, 76, 0.12);
+  --accent-ink: #3e5c4c;
+  --accent-soft-bg: rgba(84, 114, 97, 0.20);
+  --accent-soft-ink: #264234;
+  --tag-fav-bg: rgba(154, 62, 54, 0.10);
+  --tag-fav-border: rgba(154, 62, 54, 0.32);
+  --tag-fav-ink: #7d2c25;
+  --tag-fav-hover: rgba(154, 62, 54, 0.18);
+  --tag-res-bg: rgba(54, 114, 78, 0.12);
+  --tag-res-border: rgba(54, 114, 78, 0.34);
+  --tag-res-ink: #225436;
+  --tag-res-hover: rgba(54, 114, 78, 0.20);
+  --tag-date-bg: rgba(84, 114, 97, 0.16);
+  --tag-date-border: rgba(62, 92, 76, 0.36);
+  --tag-date-ink: #264234;
+  --tag-date-hover: rgba(62, 92, 76, 0.18);
+  --recent-chip-bg: rgba(244, 249, 246, 0.85);
+  --recent-chip-border: rgba(62, 92, 76, 0.24);
+  --recent-chip-ink: #2e4338;
 }
 
 .dark,
@@ -2082,6 +2184,57 @@ html[data-theme="midnight"] {
   --chip-active-border: rgba(215, 185, 130, 0.54);
   --chip-active-ink: #f2dfc0;
   --chip-active-shadow: inset 0 1px 0 rgba(255, 245, 218, 0.28);
+
+  --dialog-backdrop: rgba(8, 10, 15, 0.76);
+  --dialog-bg: #141a26;
+  --dialog-border: rgba(215, 185, 130, 0.22);
+  --dialog-ink: #f2ede2;
+  --dialog-ink-secondary: #cfd5e0;
+  --dialog-ink-muted: #96a0b2;
+  --dialog-divider: rgba(215, 185, 130, 0.14);
+  --dialog-shadow: 0 28px 70px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 244, 220, 0.08);
+  --dialog-accent: #d7b982;
+  --dialog-accent-bar: rgba(215, 185, 130, 0.75);
+  --dialog-track: rgba(215, 185, 130, 0.14);
+  --dialog-danger-ink: #df8d80;
+  --dialog-danger-bg: #9c3830;
+  --dialog-danger-bg-hover: #aa3f36;
+  --dialog-danger-border: rgba(209, 120, 107, 0.65);
+  --dialog-danger-shadow: inset 0 1px 0 rgba(255, 222, 208, 0.26), 0 2px 6px rgba(0, 0, 0, 0.34);
+  --dialog-danger-on: #fff6ef;
+  --dialog-btn-border: rgba(215, 185, 130, 0.24);
+  --dialog-btn-border-hover: rgba(215, 185, 130, 0.42);
+  --dialog-btn-ink: #cfd5e0;
+  --dialog-btn-disabled-bg: rgba(255, 255, 255, 0.03);
+  --dialog-btn-disabled-border: rgba(215, 185, 130, 0.14);
+  --dialog-btn-disabled-ink: #7c879b;
+
+  --input-bg: #10151f;
+  --input-border: rgba(215, 185, 130, 0.32);
+  --input-border-hover: rgba(215, 185, 130, 0.55);
+  --input-focus-border: #d7b982;
+  --input-focus-ring: rgba(215, 185, 130, 0.25);
+  --input-ink: #f2ede2;
+  --input-placeholder: #8a95a8;
+  --surface-hover: rgba(215, 185, 130, 0.14);
+  --accent-ink: #d7b982;
+  --accent-soft-bg: rgba(215, 185, 130, 0.22);
+  --accent-soft-ink: #f2e2c2;
+  --tag-fav-bg: rgba(210, 101, 93, 0.16);
+  --tag-fav-border: rgba(210, 101, 93, 0.38);
+  --tag-fav-ink: #f5b4ac;
+  --tag-fav-hover: rgba(210, 101, 93, 0.24);
+  --tag-res-bg: rgba(120, 190, 138, 0.16);
+  --tag-res-border: rgba(120, 190, 138, 0.38);
+  --tag-res-ink: #9de0ad;
+  --tag-res-hover: rgba(120, 190, 138, 0.24);
+  --tag-date-bg: rgba(215, 185, 130, 0.16);
+  --tag-date-border: rgba(215, 185, 130, 0.38);
+  --tag-date-ink: #f2e2c2;
+  --tag-date-hover: rgba(215, 185, 130, 0.22);
+  --recent-chip-bg: rgba(255, 255, 255, 0.05);
+  --recent-chip-border: rgba(215, 185, 130, 0.22);
+  --recent-chip-ink: #d6d0c4;
 }
 
 html[data-theme="slate"] {
@@ -2119,6 +2272,57 @@ html[data-theme="slate"] {
   --chip-active-border: rgba(201, 176, 134, 0.5);
   --chip-active-ink: #f0dfbe;
   --chip-active-shadow: inset 0 1px 0 rgba(255, 245, 224, 0.24);
+
+  --dialog-backdrop: rgba(12, 14, 18, 0.74);
+  --dialog-bg: #23262e;
+  --dialog-border: rgba(201, 176, 134, 0.24);
+  --dialog-ink: #f2ede4;
+  --dialog-ink-secondary: #d5d9e0;
+  --dialog-ink-muted: #9ca3b0;
+  --dialog-divider: rgba(201, 176, 134, 0.15);
+  --dialog-shadow: 0 28px 70px rgba(0, 0, 0, 0.60), inset 0 1px 0 rgba(255, 246, 228, 0.08);
+  --dialog-accent: #c9b086;
+  --dialog-accent-bar: rgba(201, 176, 134, 0.75);
+  --dialog-track: rgba(201, 176, 134, 0.16);
+  --dialog-danger-ink: #e09386;
+  --dialog-danger-bg: #9e3c34;
+  --dialog-danger-bg-hover: #ad443b;
+  --dialog-danger-border: rgba(214, 128, 114, 0.62);
+  --dialog-danger-shadow: inset 0 1px 0 rgba(255, 228, 214, 0.24), 0 2px 6px rgba(0, 0, 0, 0.30);
+  --dialog-danger-on: #fff6f0;
+  --dialog-btn-border: rgba(201, 176, 134, 0.26);
+  --dialog-btn-border-hover: rgba(201, 176, 134, 0.44);
+  --dialog-btn-ink: #d5d9e0;
+  --dialog-btn-disabled-bg: rgba(255, 255, 255, 0.04);
+  --dialog-btn-disabled-border: rgba(201, 176, 134, 0.14);
+  --dialog-btn-disabled-ink: #848b99;
+
+  --input-bg: #1b1e24;
+  --input-border: rgba(201, 176, 134, 0.32);
+  --input-border-hover: rgba(201, 176, 134, 0.54);
+  --input-focus-border: #c9b086;
+  --input-focus-ring: rgba(201, 176, 134, 0.26);
+  --input-ink: #f2ede4;
+  --input-placeholder: #8e96a3;
+  --surface-hover: rgba(201, 176, 134, 0.14);
+  --accent-ink: #c9b086;
+  --accent-soft-bg: rgba(201, 176, 134, 0.22);
+  --accent-soft-ink: #efe3cb;
+  --tag-fav-bg: rgba(216, 112, 102, 0.16);
+  --tag-fav-border: rgba(216, 112, 102, 0.38);
+  --tag-fav-ink: #f5bcb4;
+  --tag-fav-hover: rgba(216, 112, 102, 0.24);
+  --tag-res-bg: rgba(128, 192, 146, 0.16);
+  --tag-res-border: rgba(128, 192, 146, 0.38);
+  --tag-res-ink: #a8e0b7;
+  --tag-res-hover: rgba(128, 192, 146, 0.24);
+  --tag-date-bg: rgba(201, 176, 134, 0.16);
+  --tag-date-border: rgba(201, 176, 134, 0.36);
+  --tag-date-ink: #efe3cb;
+  --tag-date-hover: rgba(201, 176, 134, 0.22);
+  --recent-chip-bg: rgba(255, 255, 255, 0.06);
+  --recent-chip-border: rgba(201, 176, 134, 0.22);
+  --recent-chip-ink: #d5d9e0;
 }
 
 html[data-theme="burgundy"] {
@@ -2156,6 +2360,57 @@ html[data-theme="burgundy"] {
   --chip-active-border: rgba(212, 171, 130, 0.54);
   --chip-active-ink: #f6e1c6;
   --chip-active-shadow: inset 0 1px 0 rgba(255, 242, 222, 0.26);
+
+  --dialog-backdrop: rgba(16, 7, 11, 0.74);
+  --dialog-bg: #29151c;
+  --dialog-border: rgba(212, 171, 130, 0.28);
+  --dialog-ink: #f9efe3;
+  --dialog-ink-secondary: #e6d5ce;
+  --dialog-ink-muted: #b89ea4;
+  --dialog-divider: rgba(212, 171, 130, 0.16);
+  --dialog-shadow: 0 28px 70px rgba(10, 2, 5, 0.68), inset 0 1px 0 rgba(255, 232, 212, 0.08);
+  --dialog-accent: #d4ab82;
+  --dialog-accent-bar: rgba(212, 171, 130, 0.78);
+  --dialog-track: rgba(212, 171, 130, 0.16);
+  --dialog-danger-ink: #eb9a8c;
+  --dialog-danger-bg: #a83b36;
+  --dialog-danger-bg-hover: #b8423d;
+  --dialog-danger-border: rgba(226, 134, 122, 0.62);
+  --dialog-danger-shadow: inset 0 1px 0 rgba(255, 228, 218, 0.24), 0 2px 6px rgba(0, 0, 0, 0.36);
+  --dialog-danger-on: #fff6f2;
+  --dialog-btn-border: rgba(212, 171, 130, 0.28);
+  --dialog-btn-border-hover: rgba(212, 171, 130, 0.46);
+  --dialog-btn-ink: #e6d5ce;
+  --dialog-btn-disabled-bg: rgba(255, 240, 230, 0.04);
+  --dialog-btn-disabled-border: rgba(212, 171, 130, 0.16);
+  --dialog-btn-disabled-ink: #9c8288;
+
+  --input-bg: #1e0f15;
+  --input-border: rgba(212, 171, 130, 0.34);
+  --input-border-hover: rgba(212, 171, 130, 0.56);
+  --input-focus-border: #d4ab82;
+  --input-focus-ring: rgba(212, 171, 130, 0.28);
+  --input-ink: #f9efe3;
+  --input-placeholder: #a48a90;
+  --surface-hover: rgba(212, 171, 130, 0.16);
+  --accent-ink: #d4ab82;
+  --accent-soft-bg: rgba(212, 171, 130, 0.24);
+  --accent-soft-ink: #f7e4cb;
+  --tag-fav-bg: rgba(235, 132, 122, 0.18);
+  --tag-fav-border: rgba(235, 132, 122, 0.40);
+  --tag-fav-ink: #f8c6be;
+  --tag-fav-hover: rgba(235, 132, 122, 0.28);
+  --tag-res-bg: rgba(134, 198, 152, 0.16);
+  --tag-res-border: rgba(134, 198, 152, 0.38);
+  --tag-res-ink: #b2e4be;
+  --tag-res-hover: rgba(134, 198, 152, 0.26);
+  --tag-date-bg: rgba(212, 171, 130, 0.18);
+  --tag-date-border: rgba(212, 171, 130, 0.40);
+  --tag-date-ink: #f7e4cb;
+  --tag-date-hover: rgba(212, 171, 130, 0.24);
+  --recent-chip-bg: rgba(255, 240, 232, 0.06);
+  --recent-chip-border: rgba(212, 171, 130, 0.26);
+  --recent-chip-ink: #e6d5ce;
 }
 
 .ribbon-tab-themed {
@@ -2352,6 +2607,246 @@ html[data-theme="burgundy"] .archival-popover-surface {
   background: #2c171f;
   border-color: rgba(212, 171, 130, 0.38);
   color: #f9efe3;
+}
+
+.theme-dialog-backdrop {
+  background: var(--dialog-backdrop);
+}
+
+.theme-dialog-panel {
+  background: var(--dialog-bg);
+  border-color: var(--dialog-border);
+  color: var(--dialog-ink);
+  box-shadow: var(--dialog-shadow);
+}
+
+.theme-dialog-divider {
+  border-color: var(--dialog-divider);
+}
+
+.theme-dialog-title {
+  color: var(--dialog-ink);
+}
+
+.theme-dialog-body {
+  color: var(--dialog-ink-secondary);
+}
+
+.theme-dialog-muted {
+  color: var(--dialog-ink-muted);
+}
+
+.theme-dialog-danger-text {
+  color: var(--dialog-danger-ink);
+}
+
+.theme-dialog-icon-btn {
+  color: var(--dialog-ink-muted);
+}
+.theme-dialog-icon-btn:hover {
+  background: var(--surface-hover);
+  color: var(--dialog-ink);
+}
+.theme-dialog-icon-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--dialog-accent);
+}
+
+.theme-dialog-track {
+  background: var(--dialog-track);
+}
+
+.theme-dialog-bar {
+  background: var(--dialog-accent-bar);
+}
+
+.theme-dialog-bar-ready {
+  background: var(--dialog-danger-ink);
+}
+
+.theme-dialog-cancel {
+  border-color: var(--dialog-btn-border);
+  color: var(--dialog-btn-ink);
+}
+.theme-dialog-cancel:hover {
+  border-color: var(--dialog-btn-border-hover);
+  background: var(--surface-hover);
+  color: var(--dialog-ink);
+}
+.theme-dialog-cancel:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--dialog-accent);
+}
+
+.theme-dialog-confirm-ready {
+  border-color: var(--dialog-danger-border);
+  background: var(--dialog-danger-bg);
+  color: var(--dialog-danger-on);
+  box-shadow: var(--dialog-danger-shadow);
+}
+.theme-dialog-confirm-ready:hover {
+  background: var(--dialog-danger-bg-hover);
+}
+.theme-dialog-confirm-ready:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--dialog-danger-ink);
+}
+
+.theme-dialog-confirm-wait {
+  border-color: var(--dialog-btn-disabled-border);
+  background: var(--dialog-btn-disabled-bg);
+  color: var(--dialog-btn-disabled-ink);
+}
+
+.theme-divider-b,
+.theme-divider-t {
+  border-color: var(--dialog-divider);
+}
+
+.theme-muted-text {
+  color: var(--dialog-ink-muted);
+}
+
+.theme-accent-text {
+  color: var(--accent-ink);
+}
+
+.theme-accent-btn {
+  color: var(--accent-ink);
+}
+.theme-accent-btn:hover {
+  background: var(--surface-hover);
+}
+.theme-accent-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--input-focus-border);
+}
+
+.theme-input-shell {
+  border-color: var(--input-border);
+  background: var(--input-bg);
+  color: var(--input-ink);
+}
+.theme-input-shell:focus-within {
+  border-color: var(--input-focus-border);
+  box-shadow: 0 0 0 2px var(--input-focus-ring);
+}
+
+.theme-input-field {
+  color: var(--input-ink);
+}
+.theme-input-field::placeholder {
+  color: var(--input-placeholder);
+}
+
+.theme-input-icon {
+  color: var(--input-placeholder);
+}
+
+.theme-picker-trigger {
+  border-color: var(--input-border);
+  background: var(--input-bg);
+  color: var(--input-ink);
+}
+.theme-picker-trigger:hover {
+  border-color: var(--input-border-hover);
+}
+.theme-picker-trigger:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--input-focus-border);
+}
+
+.theme-picker-date-filled {
+  border-color: var(--input-border-hover);
+  background: var(--input-bg);
+  color: var(--input-ink);
+}
+.theme-picker-date-filled:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--input-focus-border);
+}
+
+.theme-picker-date-empty {
+  border-color: var(--input-border);
+  background: var(--input-bg);
+  color: var(--dialog-ink-muted);
+}
+.theme-picker-date-empty:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--input-focus-border);
+}
+
+.theme-picker-option-idle {
+  color: var(--dialog-ink-secondary);
+}
+.theme-picker-option-idle:hover {
+  background: var(--surface-hover);
+}
+
+.theme-icon-btn {
+  color: var(--dialog-ink-muted);
+}
+.theme-icon-btn:hover {
+  background: var(--surface-hover);
+  color: var(--dialog-ink);
+}
+.theme-icon-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--input-focus-border);
+}
+
+.theme-icon-btn-active {
+  background: var(--accent-soft-bg);
+  color: var(--accent-soft-ink);
+}
+.theme-icon-btn-active:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--input-focus-border);
+}
+
+.theme-tag-fav {
+  border-color: var(--tag-fav-border);
+  background: var(--tag-fav-bg);
+  color: var(--tag-fav-ink);
+}
+.theme-tag-fav-x:hover {
+  background: var(--tag-fav-hover);
+}
+
+.theme-tag-res {
+  border-color: var(--tag-res-border);
+  background: var(--tag-res-bg);
+  color: var(--tag-res-ink);
+}
+.theme-tag-res-x:hover {
+  background: var(--tag-res-hover);
+}
+
+.theme-tag-date {
+  border-color: var(--tag-date-border);
+  background: var(--tag-date-bg);
+  color: var(--tag-date-ink);
+}
+.theme-tag-date-x:hover {
+  background: var(--tag-date-hover);
+}
+
+.theme-recent-chip {
+  border-color: var(--recent-chip-border);
+  background: var(--recent-chip-bg);
+}
+.theme-recent-chip-text {
+  color: var(--recent-chip-ink);
+}
+.theme-recent-chip-text:hover {
+  color: var(--dialog-ink);
+}
+.theme-recent-chip-x {
+  color: var(--input-placeholder);
+}
+.theme-recent-chip-x:hover {
+  background: var(--surface-hover);
+  color: var(--dialog-ink);
 }
 
 /* Full-book burn vanish & pristine new-book rebirth sequence.

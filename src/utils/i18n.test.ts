@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildScriptPathname,
+  stripScriptFromPathname,
   convertToScript,
   detectSystemScript,
   isValidScriptPreference,
@@ -38,6 +39,19 @@ test('parseScriptFromPathname and buildScriptPathname normalize zh-hans/zh-hant 
   assert.equal(buildScriptPathname('/Book_of_Ans/', 'zh-hans', '/Book_of_Ans/'), '/Book_of_Ans/zh-hans');
   assert.equal(buildScriptPathname('/Book_of_Ans/zh-hans/', 'zh-hant', '/Book_of_Ans/'), '/Book_of_Ans/zh-hant');
   assert.equal(buildScriptPathname('/Book_of_Ans/pr-12/zh-hant/index.html', 'zh-hans', '/Book_of_Ans/pr-12/'), '/Book_of_Ans/pr-12/zh-hans');
+});
+
+test('stripScriptFromPathname removes manual zh-hans/zh-hant segment when reverting to auto', () => {
+  assert.equal(stripScriptFromPathname('/'), '/');
+  assert.equal(stripScriptFromPathname('/zh-hans'), '/');
+  assert.equal(stripScriptFromPathname('/zh-hant/'), '/');
+  assert.equal(stripScriptFromPathname('/zh-hant.html'), '/');
+  assert.equal(stripScriptFromPathname('/zh-hans/index.html'), '/');
+  assert.equal(stripScriptFromPathname('/zh-hans/foo'), '/foo');
+  assert.equal(stripScriptFromPathname('/Book_of_Ans/zh-hans', '/Book_of_Ans/'), '/Book_of_Ans');
+  assert.equal(stripScriptFromPathname('/Book_of_Ans/zh-hant/', '/Book_of_Ans/'), '/Book_of_Ans');
+  assert.equal(stripScriptFromPathname('/Book_of_Ans/pr-12/zh-hans/foo', '/Book_of_Ans/pr-12/'), '/Book_of_Ans/pr-12/foo');
+  assert.equal(stripScriptFromPathname('/other'), '/other');
 });
 
 test('resolveEffectiveScript prioritizes explicit preference, then URL path, then system language', () => {

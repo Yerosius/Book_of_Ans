@@ -1207,7 +1207,7 @@ export function InteractiveBook({
 
     return (
       <div className="contents">
-        {/* LEFT PAGE: Question folio & copperplate cameo with "再问一题" directly beneath question */}
+        {/* LEFT PAGE: Question folio & copperplate cameo with "再问壹题" directly beneath question */}
         <section
           aria-label="提问之页"
           className="paper-page-left book-page-pad flex h-full min-h-0 flex-1 flex-col justify-between overflow-clip rounded-l-[12px] text-[#231d17] dark:text-[#ece6d9]"
@@ -1296,14 +1296,14 @@ export function InteractiveBook({
                     className="archival-btn-surface inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-xs tracking-wider transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:opacity-45 dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:px-3 [@media(max-height:540px)]:text-[11px]"
                   >
                     <PenLine className="h-3.5 w-3.5 [@media(max-height:540px)]:h-3 [@media(max-height:540px)]:w-3" aria-hidden="true" />
-                    <span>再问一题</span>
+                    <span>再问壹题</span>
                   </button>
                 </div>
               </div>
             ) : (
               <div className="flex flex-col items-center gap-3 [@media(max-height:540px)]:gap-2">
                 <p className="text-xs text-[#776a5b] dark:text-[#8993a6]">
-                  点击下方「再问一题」，或点{isPortraitPhone ? '下方' : '右侧'}书签。
+                  点击下方「再问壹题」，或点{isPortraitPhone ? '下方' : '右侧'}书签。
                 </p>
                 <button
                   type="button"
@@ -1312,7 +1312,7 @@ export function InteractiveBook({
                   className="archival-btn-surface inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-xs tracking-wider transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:opacity-45 dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:px-3 [@media(max-height:540px)]:text-[11px]"
                 >
                   <PenLine className="h-3.5 w-3.5 [@media(max-height:540px)]:h-3 [@media(max-height:540px)]:w-3" aria-hidden="true" />
-                  <span>再问一题</span>
+                  <span>再问壹题</span>
                 </button>
               </div>
             )}
@@ -1335,7 +1335,7 @@ export function InteractiveBook({
           </div>
         </section>
 
-        {/* RIGHT PAGE: Answer revelation with "再翻一页" directly beneath the answer and "籤 · XXX" in bottom-right */}
+        {/* RIGHT PAGE: Answer revelation with "再翻壹页" directly beneath the answer and "籤 · XXX" in bottom-right */}
         <section
           ref={answerPageRef}
           aria-label="答案之页"
@@ -1447,7 +1447,7 @@ export function InteractiveBook({
                     className="archival-btn-surface inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-xs tracking-wider transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8d6833] disabled:cursor-not-allowed disabled:opacity-45 dark:focus-visible:ring-[#d7b982] [@media(max-height:540px)]:h-7 [@media(max-height:540px)]:px-3 [@media(max-height:540px)]:text-[11px]"
                   >
                     <Shuffle className="h-3.5 w-3.5 [@media(max-height:540px)]:h-3 [@media(max-height:540px)]:w-3" aria-hidden="true" />
-                    <span>再翻一页</span>
+                    <span>再翻壹页</span>
                   </button>
 
                   {currentRecord.resolved ? (

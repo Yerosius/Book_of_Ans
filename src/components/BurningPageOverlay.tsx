@@ -193,7 +193,11 @@ void main() {
 `;
 
 const FRAG_SRC = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
 precision mediump float;
+#endif
 varying vec2 vUv;
 
 uniform sampler2D uPageTex;
@@ -208,9 +212,10 @@ uniform float uNormT;
 uniform vec2 uAspect;
 
 float hash21(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
+  p = mod(p, 289.0);
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
 }
 
 float vnoise(vec2 p) {
@@ -867,7 +872,7 @@ export function BurningPageOverlay({
         gl.uniform1f(glState.uFrontT, frontT);
         gl.uniform1f(glState.uTime, timeSec);
         gl.uniform1f(glState.uFlameEnv, flameEnv);
-        gl.uniform1f(glState.uSeed, seed % 97);
+        gl.uniform1f(glState.uSeed, (seed % 31) + 1.7);
         gl.uniform1f(glState.uIsDark, isDark ? 1.0 : 0.0);
         gl.uniform1f(glState.uOpaqueChar, opaqueCharredBackdrop ? 1.0 : 0.0);
         gl.uniform1f(glState.uNormT, normT);
